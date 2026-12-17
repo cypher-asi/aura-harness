@@ -78,7 +78,8 @@ are server phases the client asks for.
 
 ## The launch record
 
-`vm_launches` (aura-db migration 0012, tenant RLS like `account_vms`):
+`vm_launches` (aura-db migration 0012, tenant RLS like `account_vms`;
+store functions in `aura-db/src/launches.rs`):
 
 | Column | Set by | Meaning |
 |--------|--------|---------|
@@ -86,15 +87,17 @@ are server phases the client asks for.
 | `idempotency_key` | reserve | Client-chosen; unique per user. A repeated `start` returns the same launch. |
 | `member`, `install` | reserve | The agent and install it is for. One open launch per `(user_id, member)`. |
 | `ordinal`, `machine`, `generation` | reserve | Same values as the `account_vms` row written with it. |
-| `release` (build, commit, sha256, snapshot) | reserve | The release pinned for the whole launch. |
 | `node_token_hash` | reserve | BLAKE3 of the client's node token. |
-| `plan` | reserve | Which plan, if any, to attach (no secret). |
-| `instance` | create | The provider's immutable instance id. |
-| `phase`, `state` | every phase | Current phase; `running`, `pending`, `ready_server`, `ready`, `sleeping`, `cleanup_pending`, `failed`, `refused`. |
-| `lease_until`, `lease_owner` | every advance | The 30 s phase lease. |
-| `failure` (json) | on failure | The `LaunchFailure` the user saw. |
-| `cleanup` (json) | cleanup | Each cleanup step and whether it is confirmed. |
+| `instance` | create | The provider's immutable instance id; never cleared. |
+| `phase`, `state` | every phase | `phase` is the next phase to run, or the last one run once the launch stopped; `state` is `running`, `pending`, `ready_server`, `ready`, `sleeping`, `cleanup_pending`, `failed` or `refused`. |
+| `lease_owner`, `lease_until_ms` | every advance | The phase lease, in ms of the caller's clock. Giving it back clears the owner and keeps the time, which dates the launch's last activity for the sweeper. |
+| `body` (JSON text) | every phase | Written by aura-api, never a secret: the pinned release (build, commit, sha256, snapshot), the plan's provider, phase progress (boot start, domain, claim answer, secure sub-steps), the `LaunchFailure` the user saw, and each cleanup step and whether it is confirmed. |
 | `created_at`, `updated_at` | store | Timestamps. |
+
+The columns the store queries or constrains are columns; the rest is one
+JSON body, as aura-db's driver has no JSON type and nothing filters on it.
+An `account_vms` row whose generation has no launch is a legacy row
+(`launch_generations`).
 
 ## Server phases
 

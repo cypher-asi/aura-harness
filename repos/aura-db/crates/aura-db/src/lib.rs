@@ -18,6 +18,8 @@
 //!   large values, content-addressed, in chunks (section 2.4).
 //! - [`note_libraries`], [`commit_notes`] and the note objects: each
 //!   user's synced Notes, which aura-api serves.
+//! - [`reserve_launch`], [`lease_launch`], [`swap_launch`] and the rest of
+//!   `launches`: the cloud VM launch record (`vm_launches`).
 //!
 //! This is the Postgres layer; `aura-store-db` is the local RocksDB store.
 //!
@@ -40,6 +42,11 @@ pub use agents::{
 };
 mod blobs;
 mod codes;
+mod launches;
+pub use launches::{
+    find_launch, launch, launch_generations, lease_launch, open_launches, release_launch_lease,
+    reserve_launch, stale_launches, swap_launch, LaunchRow, LaunchSwap, NewLaunch, Reservation,
+};
 mod config;
 mod error;
 mod fleet;
@@ -69,7 +76,7 @@ pub use notes::{
     touch_note_object, unstore_note_objects, Decision, NoteChange, NoteCommit, NoteFile,
     NoteLibrary, NotePage,
 };
-pub use pool::{check, connect, connect_lazy, migrate, ServerInfo};
+pub use pool::{check, connect, connect_lazy, migrate, migrate_through, ServerInfo};
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };

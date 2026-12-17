@@ -1,7 +1,8 @@
 # Cloud VM launch, rebuilt
 
 Status: being built. Written 2026-12 against `main` at `33abc69f`.
-Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained).
+Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
+B3 (`vm_launches` table and store functions).
 Build phases B1 to B9 below land one at a time through the merge queue.
 
 This folder is the design for launching a managed member VM (a channel

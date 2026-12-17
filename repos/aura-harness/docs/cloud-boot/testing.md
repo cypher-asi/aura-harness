@@ -38,7 +38,9 @@ runs there.
 **`MemoryStore`** implements `LaunchStore` with the same compare-and-swap
 and uniqueness rules as Postgres (one open launch per member, idempotency
 key per user, ordinal and member uniqueness). A shared contract test runs
-against both it and Postgres so they cannot drift.
+against both it and Postgres so they cannot drift. It lives in aura-api
+(B5), whose `LaunchStore` over aura-db is the Postgres side: aura-db cannot
+depend on the trait without tying the client's build to sqlx.
 
 **Clock.** Leases, the boot deadline, `retry_after` and the sweeper read an
 injected clock (as `cloud_hubs::Clock` already is). Tests advance it; no
@@ -86,7 +88,8 @@ In `aura-launch/src/phases/tests/`:
 
 | Layer | Where | What |
 |-------|-------|------|
-| Store | `repos/aura-db/crates/aura-db/tests/it/launches.rs` | Migration 0012 applies on top of 0011 with existing rows; RLS hides other tenants; idempotency key and one-open-launch constraints; lease compare-and-swap; the `MemoryStore` contract test against Postgres. |
+| Store | `repos/aura-db/crates/aura-db/tests/it/launches.rs` | Migration 0012 applies on top of 0011 with existing rows, which stay legacy rows; RLS hides other tenants; idempotency key and one-open-launch constraints; the reservation written with the launch; concurrent reserves of one slot; lease compare-and-swap; stale launches. |
+| Store contract | `repos/aura-api/crates/aura-api/tests/it/launch.rs` (B5) | The same contract cases against `MemoryStore` and against aura-api's Postgres store. |
 | API routes | `repos/aura-api/crates/aura-api/tests/it/launch.rs` | Start, advance, get, delete, enroll, capabilities over HTTP with the fake provider: status per `next`, body shape, request id in logs; old `/vms` and new routes see each other's `account_vms` rows. |
 | Legacy rows | same file, module `legacy` | A sleeping VM with an `account_vms` row and no launch record (EXP294's case): a new launch for another member, a list, a wake, a hibernate and ten sweeper runs leave its row and VM unchanged and never claim it. |
 | Wire | `aura-launch/tests/it/wire.rs` and `aura-engine-cloud` | Golden JSON fixtures for every request, response and every `Code`, read by both server and client tests, so either side changing the wire fails the other's tests. Includes a response with an unknown code and extra fields: the client shows `message`. |
