@@ -38,6 +38,7 @@
 //! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
+mod launch;
 pub mod cloud_hub;
 mod coordinator;
 pub mod devices;
@@ -116,8 +117,17 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             options.request_timeout,
         ))
-        .merge(image_routes())
+        .merge(image_routes());
+    // Launch requests run phases for at most 55 s (`aura_launch::phases`).
+    let launches = launch::router(state.clone())
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            std::time::Duration::from_secs(55),
+        ));
+    let routes = routes
         .with_state(state)
+        .merge(launches)
         .layer(TraceLayer::new_for_http());
     match cors(&options.cors_origins) {
         Some(cors) => routes.layer(cors),

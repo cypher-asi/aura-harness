@@ -43,6 +43,9 @@ impl World {
             coordinator_slots: false,
             boxd: Arc::new(self.boxd.clone()),
             makings: Arc::clone(&self.makings) as Arc<dyn Makings>,
+            launches: Arc::new(crate::launches::MakingsLaunches::new(
+                Arc::clone(&self.makings) as Arc<dyn Makings>
+            )),
             api_origin: "https://api.aura.test".to_string(),
             clock,
             budget: Duration::from_secs(5),

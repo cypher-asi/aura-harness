@@ -36,6 +36,13 @@ impl Schema {
         }
     }
 
+    /// The latest version applied by this process, once [`Self::ensure`]
+    /// has run.
+    #[must_use]
+    pub fn applied(&self) -> Option<i64> {
+        self.applied.get().copied()
+    }
+
     /// Apply every migration the database lacks, the first time it is
     /// called in this process; then return at once. Concurrent first
     /// callers wait for the one run.

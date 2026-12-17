@@ -93,7 +93,7 @@ async fn write(
         .map_err(|_| Error::NoRelease)
 }
 
-pub(super) async fn selected(store: &BlobStore) -> Result<BuildSnapshot, Error> {
+pub(in crate::routes) async fn selected(store: &BlobStore) -> Result<BuildSnapshot, Error> {
     let (layout, head) = current_head(store).await?.ok_or(Error::NoRelease)?;
     if !crate::config::is_sha256(&head.sha256) {
         return Err(Error::NoRelease);
