@@ -1,0 +1,258 @@
+//! `/v1/cloud/launches` over HTTP, served by the real router over the
+//! fakes: status per `next`, the body shape, request ids, and a launch
+//! from start to ready, enroll and cancel.
+
+use aura_launch::fake::{Call, FakeBackend, TOKEN};
+use aura_launch::wire::{ErrorBody, LaunchState, LaunchView, NodeToken, StartRequest};
+use axum::body::Body;
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tower::ServiceExt;
+
+struct Api {
+    backend: Arc<FakeBackend>,
+    token: NodeToken,
+}
+
+impl Api {
+    fn new() -> Self {
+        Self {
+            backend: Arc::new(FakeBackend::default()),
+            token: NodeToken::from_bytes([3; 32]),
+        }
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        signed: bool,
+    ) -> (StatusCode, HeaderMap, Value) {
+        let mut request = Request::builder().method(method).uri(path);
+        if signed {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
+        }
+        let body = body.map_or_else(Body::empty, |value| Body::from(value.to_string()));
+        let response = self
+            .backend
+            .router()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let value = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        (status, headers, value)
+    }
+
+    fn start_body(&self) -> Value {
+        serde_json::to_value(StartRequest {
+            protocol: 1,
+            agent: "a".repeat(64),
+            install: "desktop".into(),
+            idempotency_key: "key-1".into(),
+            node_token_hash: self.token.hash(),
+            plan: None,
+        })
+        .unwrap()
+    }
+
+    fn token_body(&self) -> Value {
+        json!({"protocol": 1, "node_token": self.token.reveal()})
+    }
+
+    async fn start(&self) -> LaunchView {
+        let (status, _, body) = self
+            .call(
+                Method::POST,
+                "/v1/cloud/launches",
+                Some(self.start_body()),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        serde_json::from_value(body).unwrap()
+    }
+
+    async fn advance(&self, view: &LaunchView) -> (StatusCode, Value) {
+        let path = format!("/v1/cloud/launches/{}/advance", view.id);
+        let (status, _, body) = self
+            .call(Method::POST, &path, Some(self.token_body()), true)
+            .await;
+        (status, body)
+    }
+}
+
+/// The failure in a body: its fields, with a request id.
+fn failure(body: Value) -> aura_launch::wire::LaunchFailure {
+    let body: ErrorBody = serde_json::from_value(body).unwrap();
+    assert!(body
+        .error
+        .request_id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("request-")));
+    body.error
+}
+
+#[tokio::test]
+async fn capabilities_answer_the_protocol_without_a_sign_in() {
+    let api = Api::new();
+    let (status, _, body) = api
+        .call(Method::GET, "/v1/cloud/launches/capabilities", None, false)
+        .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({"launch_protocol": 1}))
+    );
+}
+
+#[tokio::test]
+async fn an_unsigned_request_is_asked_to_sign_in() {
+    let api = Api::new();
+    let (status, _, body) = api
+        .call(
+            Method::POST,
+            "/v1/cloud/launches",
+            Some(api.start_body()),
+            false,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(failure(body).code.as_str(), "SIGN_IN_REQUIRED");
+    assert!(api.backend.store.contents().launches.is_empty());
+}
+
+#[tokio::test]
+async fn a_launch_runs_from_start_to_ready_then_cancels() {
+    let api = Api::new();
+    let started = api.start().await;
+    let mut view = started.clone();
+    for _ in 0..20 {
+        let (status, body) = api.advance(&started).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        view = serde_json::from_value(body).unwrap();
+        if view.state == LaunchState::ReadyServer {
+            break;
+        }
+        api.backend
+            .clock
+            .advance_secs(view.retry_after.unwrap_or(1));
+    }
+    assert_eq!(view.state, LaunchState::ReadyServer);
+    let path = format!("/v1/cloud/launches/{}", started.id);
+    let ready = json!({"protocol": 1, "commit": "e".repeat(40)});
+    let (status, _, body) = api
+        .call(Method::POST, &format!("{path}/ready"), Some(ready), true)
+        .await;
+    assert_eq!(
+        (status, body["state"].as_str()),
+        (StatusCode::OK, Some("ready"))
+    );
+    let (status, _, body) = api
+        .call(
+            Method::POST,
+            &format!("{path}/enroll"),
+            Some(api.token_body()),
+            true,
+        )
+        .await;
+    assert_eq!(
+        (status, body["state"].as_str()),
+        (StatusCode::OK, Some("ready"))
+    );
+    assert_eq!(api.backend.provider.state().enrolled.len(), 1);
+    let (status, _, body) = api.call(Method::GET, &path, None, true).await;
+    assert_eq!(
+        (status, body["state"].as_str()),
+        (StatusCode::OK, Some("ready"))
+    );
+    let (status, _, body) = api.call(Method::DELETE, &path, None, true).await;
+    assert_eq!(
+        (status, body["state"].as_str()),
+        (StatusCode::OK, Some("failed"))
+    );
+    assert!(api.backend.provider.state().vms.is_empty());
+    assert_eq!(api.backend.provider.calls_of(Call::Create).len(), 1);
+}
+
+impl Api {
+    /// A start that is refused: its status, headers and failure.
+    async fn refused_start(
+        &self,
+        body: Value,
+    ) -> (StatusCode, HeaderMap, aura_launch::wire::LaunchFailure) {
+        let (status, headers, body) = self
+            .call(Method::POST, "/v1/cloud/launches", Some(body), true)
+            .await;
+        (status, headers, failure(body))
+    }
+}
+
+#[tokio::test]
+async fn each_next_action_has_its_status() {
+    // contact_support 409: the schema is behind.
+    let api = Api::new();
+    api.backend.prerequisites().schema = 11;
+    let (status, _, refused) = api.refused_start(api.start_body()).await;
+    assert_eq!(
+        (status, refused.code.as_str()),
+        (StatusCode::CONFLICT, "SERVICE_NOT_READY")
+    );
+    // retry_after 503 with Retry-After: the snapshot is building.
+    let api = Api::new();
+    api.backend.provider.state().snapshot_ready = false;
+    let (status, headers, refused) = api.refused_start(api.start_body()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(headers[header::RETRY_AFTER], "60");
+    assert_eq!(refused.retry_after, Some(60));
+    // ask_admin 403: not a writer.
+    let api = Api::new();
+    api.backend.caller().access = aura_launch::phases::Access::NotWriter;
+    let (status, _, refused) = api.refused_start(api.start_body()).await;
+    assert_eq!(
+        (status, refused.code.as_str()),
+        (StatusCode::FORBIDDEN, "ACCESS_DENIED")
+    );
+    // update_app 410: a body this API does not read.
+    let api = Api::new();
+    let (status, _, refused) = api.refused_start(json!({"agent": 1})).await;
+    assert_eq!(
+        (status, refused.code.as_str()),
+        (StatusCode::GONE, "REQUEST_INVALID")
+    );
+}
+
+#[tokio::test]
+async fn a_wrong_token_an_unknown_launch_and_a_store_failure_are_told_apart() {
+    let api = Api::new();
+    let view = api.start().await;
+    let path = format!("/v1/cloud/launches/{}/advance", view.id);
+    let other = json!({"protocol": 1, "node_token": NodeToken::from_bytes([4; 32]).reveal()});
+    let (status, _, body) = api.call(Method::POST, &path, Some(other), true).await;
+    let refused = failure(body);
+    assert_eq!(
+        (status, refused.code.as_str()),
+        (StatusCode::FORBIDDEN, "NODE_TOKEN_MISMATCH")
+    );
+    assert_eq!(refused.launch, Some(view.id));
+    let unknown = format!("/v1/cloud/launches/{}", uuid::Uuid::nil());
+    let (status, _, body) = api.call(Method::GET, &unknown, None, true).await;
+    assert_eq!(
+        (status, failure(body).code.as_str()),
+        (StatusCode::NOT_FOUND, "LAUNCH_NOT_FOUND")
+    );
+    api.backend.store.fail("get", 1);
+    let (status, body) = api.advance(&view).await;
+    assert_eq!(
+        (status, failure(body).code.as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "SERVICE_NOT_READY")
+    );
+}

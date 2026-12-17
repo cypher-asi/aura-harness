@@ -133,6 +133,8 @@ pub enum RequestField {
     Name,
     /// The agent and install together, as the old path checks them.
     Member,
+    /// The request body as a whole: not JSON of the expected shape.
+    Body,
 }
 
 impl RequestField {
@@ -150,6 +152,7 @@ impl RequestField {
             Self::Owner => "owner",
             Self::Name => "name",
             Self::Member => "agent and install",
+            Self::Body => "body",
         }
     }
 }

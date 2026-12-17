@@ -3,7 +3,9 @@
 Status: being built. Written 2026-12 against `main` at `33abc69f`.
 Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
 B3 (`vm_launches` table and store functions), B4 (the phase machine,
-its fakes and per-phase tests, and the interrupt-anywhere test).
+its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
+router in `aura-launch`). B5 is built as B5a and B5b, each small enough to
+review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
 
 This folder is the design for launching a managed member VM (a channel
@@ -243,7 +245,8 @@ work in `repos/aura-api`, client work in `repos/aura-harness`.
 | B2 | Old `/vms` refusals gain `phase`, `message`, `next` from a `LaunchFailure`; the client shows `message` when present. `/health/ready` gains an informational `launch` field (never changes its status). | Real causes instead of "refused (403)" on today's path | `cargo test -p aura-api --lib vms`, `cargo test -p aura-engine-cloud managed` |
 | B3 | aura-db migration 0012 `vm_launches` and its store functions, with RLS. Unused. | None | `cargo test -p aura-db --test it launches::` |
 | B4 | `aura-launch::phases` over `Provider` and `LaunchStore`, the fake provider and memory store, per-phase table tests. | None | `cargo test -p aura-launch` |
-| B5 | aura-api `POST /v1/cloud/launches`, `POST .../{id}/advance`, `POST .../{id}/ready`, `POST .../{id}/enroll`, `GET .../{id}`, `DELETE .../{id}`, `GET .../capabilities`. Writes `account_vms` with each launch; legacy rows read-only. RUS1001's tests ported to `reserve`. | Dark: no client calls it | `cargo test -p aura-api --test it launch::` |
+| B5a | In `aura-launch`: the `/v1/cloud/launches` router generic over a `Backend` (start, advance, ready, enroll, get, delete, capabilities), its HTTP tests over the fakes, the `LaunchStore` contract cases, and RUS1001's rules ported to `reserve`. | None | `cargo test -p aura-launch` |
+| B5b | aura-api mounts the router under `routes/launch/`: callers from ZID, `Provider` over its boxd client, `LaunchStore` over aura-db, sharing `account_vms` with `/vms`; the store contract against Postgres; the legacy-row tests. | Dark: no client calls it | `cargo test -p aura-api --test it launch::` |
 | B6 | Client `launch/driver.rs`, client phases (register, sync, probe), boot stage mapping, cancel through `DELETE`, the end-to-end flow test. Uses the new protocol only when capabilities say so. | New launches use the new path once B5 is deployed | `cargo test -p aura-engine-cloud --test it launch_flow::`, `cargo test -p aura-app --lib cloud::hub_e2e_tests::launch` |
 | B7 | Sleep and wake as phases on launch records; the cleanup sweeper; legacy-row tests. | Wake reports node health; leftovers get cleaned | `cargo test -p aura-launch`, `cargo test -p aura-api --test it launch::` |
 | B8 | `repos/aura-harness/scripts/cloud-boot-smoke.sh`, run once by an operator on the disposable fixture. | None in CI | Operator run, output kept in the PR |

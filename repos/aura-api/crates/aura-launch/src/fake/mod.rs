@@ -3,11 +3,14 @@
 //! rules, a node that answers like aura-node, and a hand-driven clock.
 //! Compiled in and hidden, never behind a cargo feature.
 
+mod backend;
+pub mod contract;
 mod env;
 mod node;
 mod provider;
 mod store;
 
+pub use backend::{release, FakeBackend, BASE, BUILD, TOKEN};
 pub use env::{CountingEntropy, FakeClock};
 pub use node::{NodeHandler, ScriptedNode};
 pub use provider::{Call, FakeFault, FakeProvider};

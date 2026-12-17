@@ -110,3 +110,102 @@ async fn a_lost_race_for_the_slot_is_contended_and_writes_nothing() {
     assert!(f.store.contents().launches.is_empty());
     assert_eq!(f.store.contents().rows.len(), 1, "only the winner's row");
 }
+
+/// A legacy machine made before members were recorded, sleeping, for
+/// `agent`, on slot 0 (EXP294's case).
+fn legacy(f: &Fixture, agent: Option<&str>) -> String {
+    let generation = "e".repeat(64);
+    f.store.add_legacy(0, BASE, &generation, None);
+    f.provider.add_foreign(BASE, &generation);
+    let mut state = f.provider.state();
+    let vm = state.vms.get_mut(BASE).unwrap();
+    vm.status = crate::provider::VmStatus::Stopped;
+    if let Some(agent) = agent {
+        vm.labels.insert("aura.agent".into(), agent.into());
+    }
+    vm.instance.clone()
+}
+
+/// Nothing changed the legacy machine: every mutating call named another.
+fn untouched(f: &Fixture, instance: &str) {
+    let state = f.provider.state();
+    assert_eq!(state.vms[BASE].status, crate::provider::VmStatus::Stopped);
+    for (call, what) in &state.calls {
+        if call.mutates() {
+            assert!(
+                what != instance && what != BASE,
+                "{call:?} touched the legacy machine"
+            );
+        }
+    }
+    assert!(!state.enrolled.contains(instance));
+}
+
+/// RUS1001's case, on the reserve phase: a different member takes a
+/// granted slot beside a sleeping legacy primary, which is never adopted,
+/// woken, claimed or enrolled.
+#[tokio::test]
+async fn a_different_member_launches_beside_a_sleeping_legacy_primary() {
+    let f = Fixture::new();
+    let instance = legacy(&f, Some(&"b".repeat(64)));
+    let failure = refused(f.start().await);
+    assert_eq!(failure.code, Code::CapacityExhausted, "no grant yet");
+    assert!(
+        failure.message.contains("no member recorded, sleeping"),
+        "{}",
+        failure.message
+    );
+    f.store.grant(2);
+    let (id, view) = f.launched().await;
+    assert_eq!(view.state, LaunchState::ReadyServer);
+    assert_eq!(f.launch(id).machine, format!("{BASE}-2"));
+    f.cancel(id).await.unwrap();
+    untouched(&f, &instance);
+    assert_eq!(f.store.contents().rows.len(), 1, "the legacy row stays");
+}
+
+#[tokio::test]
+async fn the_legacy_primarys_own_member_is_told_to_wake_it() {
+    let f = Fixture::new();
+    f.store.grant(1);
+    let instance = legacy(&f, Some(&"a".repeat(64)));
+    let failure = refused(f.start().await);
+    assert_eq!(
+        (&failure.code, failure.next),
+        (&Code::MemberAlreadyPlaced, Next::None)
+    );
+    assert!(failure.message.contains("sleeping"), "{}", failure.message);
+    untouched(&f, &instance);
+}
+
+/// A legacy primary whose owner cannot be read blocks the spare grants,
+/// since its member might be the one asking.
+#[tokio::test]
+async fn a_legacy_primary_of_unknown_owner_blocks_spare_slots() {
+    let f = Fixture::new();
+    f.store.grant(1);
+    let instance = legacy(&f, None);
+    let failure = refused(f.start().await);
+    assert_eq!(
+        (&failure.code, failure.next),
+        (&Code::CapacityExhausted, Next::ContactSupport)
+    );
+    untouched(&f, &instance);
+    let f = Fixture::new();
+    f.store.grant(1);
+    legacy(&f, Some(&"b".repeat(64)));
+    f.provider.fail(
+        Call::Get,
+        crate::fake::FakeFault::Error(crate::wire::messages::ProviderStatus::PermissionDenied),
+        2,
+    );
+    let failure = refused(f.start().await);
+    assert!(
+        matches!(
+            failure.code,
+            Code::CapacityExhausted | Code::ServiceNotReady
+        ),
+        "{failure:?}"
+    );
+    assert!(f.provider.calls_of(Call::Create).is_empty());
+}

@@ -66,7 +66,9 @@ On the wire:
 - **One HTTP status per `next`.** `sign_in` 401, `ask_admin` and `none`
   403, `update_app` 410, `retry` and `retry_after` 503 (with
   `Retry-After`), `wait` 202, `contact_support` 409. The body is the same
-  for every status.
+  for every status. Two answers are about the request, not a phase: an
+  unknown launch is 404 `LAUNCH_NOT_FOUND`, and a launch record the API
+  could not read or write is 503 `SERVICE_NOT_READY` (`next: retry`).
 - **Transport failures become the same value on the client.** A timeout or
   dropped connection while waiting on `advance` becomes
   `{phase: <phase it waited on>, code: API_UNREACHABLE, next: retry}`. It
@@ -110,6 +112,7 @@ On the wire:
 | `API_UNREACHABLE` | any (client) | retry | The API did not answer while the launch was in this phase. |
 | `UPDATE_APP` | any | update_app | This app is older than the API supports. |
 | `MODEL_ACCESS` | first turn (not launch) | sign_in or retry | The model or plan the agent uses could not be reached; the VM is kept. |
+| `LAUNCH_NOT_FOUND` | any (request) | none | This account has no such launch. Answered with 404, not the status for `none`. |
 
 New codes are added, never renamed or reused. Removing one bumps the
 launch protocol.

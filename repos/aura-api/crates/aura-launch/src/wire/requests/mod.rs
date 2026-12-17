@@ -110,6 +110,14 @@ pub struct EnrollRequest {
     pub node_token: NodeToken,
 }
 
+impl EnrollRequest {
+    /// # Errors
+    /// [`RequestField::Protocol`] for an unsupported protocol.
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)
+    }
+}
+
 fn check_protocol(protocol: u32) -> Result<(), RequestField> {
     if protocol_supported(protocol) {
         Ok(())

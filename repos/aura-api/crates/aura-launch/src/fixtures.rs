@@ -115,6 +115,7 @@ fn client_failures() -> Vec<LaunchFailure> {
         ),
         messages::api_unreachable(Phase::Boot),
         messages::model_access(false),
+        messages::launch_not_found(),
     ]
 }
 
