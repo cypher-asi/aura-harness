@@ -183,6 +183,7 @@ async fn record(
             owner: caller.owner.clone(),
             plan: start.plan,
             created_ms: None,
+            woke_ms: None,
             unanswered: 0,
             labels: std::collections::BTreeMap::new(),
             domain: None,

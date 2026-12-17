@@ -52,12 +52,19 @@ pub async fn start(
 ) -> Result<LaunchView, Failed> {
     request.validate().map_err(messages::request_invalid)?;
     authorize(caller)?;
+    let owner = format!("start-{}", request.idempotency_key);
     if let Some(found) = env
         .store
         .find(&request.idempotency_key, &request.agent)
         .await?
     {
-        return Ok(found.view(None));
+        if !super::lifecycle::close_if_released(env, &found, &owner).await? {
+            return Ok(found.view(None));
+        }
+    }
+    // Best effort: a sweep that fails leaves its launches for the next.
+    if let Err(error) = super::sweep(env, &request.agent, &owner).await {
+        tracing::warn!(target: "aura_api::launch", ?error, "sweep");
     }
     let primary = Ident::parse_or(&caller.machine_base, "this-machine");
     let release = preflight(env, prerequisites, &primary).await?;
@@ -305,6 +312,7 @@ async fn run_phase(env: Env<'_>, inputs: Inputs<'_>, launch: Launch) -> Step {
         Phase::Plans => super::plans::plans(env, inputs, launch).await,
         Phase::Claim => super::claim::claim(env, inputs, launch).await,
         Phase::Secure => super::secure::secure(env, inputs, launch).await,
+        Phase::Wake => super::lifecycle::woken(env, launch).await,
         // Any other phase on a running launch is a damaged record: undo it.
         _ => super::cleanup::cleanup(env, launch).await,
     }
@@ -321,6 +329,12 @@ fn settle(id: Uuid, ran: Phase, step: Step) -> (Launch, Option<u32>) {
                 LaunchState::Pending
             };
             (launch, Some(secs))
+        }
+        // A machine that will not wake is a placed member's: kept asleep.
+        Step::Fail(mut launch, failure) if ran == Phase::Wake => {
+            launch.body.failure = Some(failure.for_launch(id));
+            launch.state = LaunchState::Sleeping;
+            (launch, None)
         }
         Step::Fail(mut launch, failure) => {
             launch.body.failure = Some(failure.for_launch(id));

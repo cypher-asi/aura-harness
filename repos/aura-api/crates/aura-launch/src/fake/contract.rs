@@ -70,6 +70,7 @@ pub fn sample(key: &str, member: char, ordinal: u16, base: &str) -> Launch {
             owner: "0123abcd".into(),
             plan: None,
             created_ms: None,
+            woke_ms: None,
             unanswered: 0,
             labels: std::collections::BTreeMap::new(),
             domain: None,

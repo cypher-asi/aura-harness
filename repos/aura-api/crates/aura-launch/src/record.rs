@@ -80,6 +80,9 @@ pub struct Body {
     /// When `create` first ran; the boot deadline counts from it.
     #[serde(default)]
     pub created_ms: Option<i64>,
+    /// When the current wake began; its deadline counts from it.
+    #[serde(default)]
+    pub woke_ms: Option<i64>,
     /// Provider calls in a row that did not answer, in this phase.
     #[serde(default)]
     pub unanswered: u32,

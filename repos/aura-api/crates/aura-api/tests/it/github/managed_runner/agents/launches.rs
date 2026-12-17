@@ -185,3 +185,47 @@ async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
     let generation = memory.vm_slots(tenant).await.unwrap()[0].generation.clone();
     only_read(&boxd, calls, &name, &generation);
 }
+
+/// A launched machine sleeps and wakes through its launch, and the old
+/// path sees it asleep and awake.
+#[tokio::test]
+async fn a_launched_machine_sleeps_and_wakes_through_its_launch() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd, _req) = linked_with(Arc::clone(&memory)).await;
+    authorize(&world);
+    let token = NodeToken::from_bytes([9; 32]);
+    let started = world
+        .post_json(LAUNCHES, &start_body('a', "key-1", &token))
+        .await;
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(run(&world, &id, &token).await["state"], "ready_server");
+    let ready = json!({"protocol": 1, "commit": "c".repeat(40)});
+    world
+        .post_json(&format!("{LAUNCHES}/{id}/ready"), &ready)
+        .await;
+    let lifecycle = json!({"protocol": 1});
+    let slept = world
+        .post_json(&format!("{LAUNCHES}/{id}/sleep"), &lifecycle)
+        .await;
+    assert_eq!(slept.json()["state"], "sleeping", "{}", slept.text);
+    let listed = world
+        .post_json(VMS, &json!({"action":"list","name":""}))
+        .await;
+    assert_eq!(listed.json()["machines"][0]["status"], "hibernated");
+    let woken = world
+        .post_json(&format!("{LAUNCHES}/{id}/wake"), &lifecycle)
+        .await;
+    assert_eq!(woken.json()["state"], "pending", "{}", woken.text);
+    assert_eq!(run(&world, &id, &token).await["state"], "ready");
+    let listed = world
+        .post_json(VMS, &json!({"action":"list","name":""}))
+        .await;
+    assert_eq!(listed.json()["machines"][0]["status"], "running");
+    assert_eq!(
+        boxd.calls()
+            .iter()
+            .filter(|c| c.starts_with("StartVm"))
+            .count(),
+        1
+    );
+}

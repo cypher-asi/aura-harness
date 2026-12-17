@@ -9,6 +9,7 @@
 //! carries on from the launch record. Every failure is the server's
 //! [`LaunchFailure`], shown as written.
 
+mod lifecycle;
 mod receipt;
 mod request;
 
@@ -28,18 +29,18 @@ use crate::CloudError;
 
 /// The most advances one launch makes: a 5-minute boot polled every 2 s,
 /// plus every other phase and a cleanup.
-const MAX_ADVANCES: u32 = 240;
+pub(super) const MAX_ADVANCES: u32 = 240;
 /// Requests in a row the API may not answer before the launch is given up
 /// for now (it stays recorded, and the next start finds it).
 const MAX_UNANSWERED: u32 = 3;
 /// The longest wait between advances the client honours.
-const MAX_WAIT: Duration = Duration::from_secs(60);
+pub(super) const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// A launch this client started: what cancel and ready need.
 #[derive(Clone)]
 pub(crate) struct Launched {
-    id: Uuid,
-    token: NodeToken,
+    pub(super) id: Uuid,
+    pub(super) token: NodeToken,
 }
 
 /// The launches of this provider, by machine name.
@@ -183,7 +184,7 @@ impl ManagedProvider {
 
     /// Cancel until the launch is `failed`, which after a cancel means
     /// cleaned: the machine and its reservation are confirmed gone.
-    async fn cancel_launch(&self, name: &str, launched: &Launched) -> CloudResult<()> {
+    pub(super) async fn cancel_launch(&self, name: &str, launched: &Launched) -> CloudResult<()> {
         let advance = AdvanceRequest {
             protocol: LAUNCH_PROTOCOL,
             node_token: launched.token.clone(),
@@ -216,7 +217,7 @@ impl ManagedProvider {
 }
 
 /// A launch that stopped short of ready: its failure, or one saying so.
-fn failed(view: LaunchView) -> CloudError {
+pub(super) fn failed(view: LaunchView) -> CloudError {
     let failure = view
         .failure
         .unwrap_or_else(|| messages::api_unreachable(view.phase).for_launch(view.id));
