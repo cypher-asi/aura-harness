@@ -1103,6 +1103,17 @@ that the exact instance is absent before clearing only the matching tenant
 and generation. A confirmed destroy releases that generation automatically. Runner workflows
 and legacy enrolled machines remain separate.
 
+**Fresh placement is not recovery.** The primary reservation counts against
+capacity even if stopped or never enrolled. A different member can use a
+separately granted free ordinal. For a legacy primary without a member binding
+or recovery receipt, two read-only provider lookups must agree on instance
+and labels, including valid member and install identity. The API checks tenant,
+owner, isolation and generation and rechecks the reservation. This evidence
+only excludes the incumbent: it cannot enroll, adopt, wake or recover it.
+A conflicting receipt, ambiguous identity, provider error, duplicate member or
+lack of capacity blocks placement. Bootstrap repeats selection, rejects a stale
+name and reserves the member and slot atomically before creation.
+
 **Cancelling a managed start before its first turn.** Cancellation targets only
 an allocation claimed by that start. It does not guarantee capacity is free.
 Without a fresh claim, the harness does not look up, adopt, wake or recall a
