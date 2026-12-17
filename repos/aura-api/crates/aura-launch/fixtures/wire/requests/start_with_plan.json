@@ -1,0 +1,8 @@
+{
+  "agent": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+  "idempotency_key": "launch-0192f0c4",
+  "install": "desktop",
+  "node_token_hash": "4f56ba952f3e404b05e66f4c353e87159f912df32b131fc0c297d52ceb7fb5ee",
+  "plan": "claude",
+  "protocol": 1
+}

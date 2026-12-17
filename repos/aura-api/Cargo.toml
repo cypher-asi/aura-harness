@@ -4,7 +4,7 @@
 # or `workspace-hack`, so it needs no `cargo hakari`.
 [workspace]
 resolver = "2"
-members = ["crates/aura-api", "crates/aura-api-vercel", "crates/aura-hub-client", "crates/aura-zauth"]
+members = ["crates/aura-api", "crates/aura-api-vercel", "crates/aura-hub-client", "crates/aura-launch", "crates/aura-zauth"]
 
 [workspace.package]
 version = "0.1.0"
@@ -52,6 +52,9 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "limit"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Launch ids on the wire (`aura-launch`); already in the lockfile through
+# aura-db.
+uuid = { version = "1.7", features = ["serde"] }
 # Vercel's Rust runtime (beta): the bridge between a Vercel Function and
 # the HTTP service in `crates/aura-api-vercel`.
 vercel_runtime = "2.4"

@@ -1,0 +1,23 @@
+[package]
+name = "aura-launch"
+description = "Cloud VM launch, shared by aura-api and the Aura client: the wire types, the one launch error model and its golden JSON fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+# The node token's hash (`wire::NodeToken`), as the old path hashes it.
+blake3 = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
