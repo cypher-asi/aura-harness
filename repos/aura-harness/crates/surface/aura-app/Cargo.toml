@@ -111,6 +111,8 @@ dhat-heap = ["dep:dhat"]
 load-mimalloc = ["dep:mimalloc"]
 
 [dev-dependencies]
+# Builds launch failures for the start-retry tests (`blocked_starts`).
+aura-launch = { path = "../../../../aura-api/crates/aura-launch" }
 # Serves a claimed cloud node in-process for the hub's client tests.
 aura-node = { path = "../aura-node" }
 tower = { workspace = true }

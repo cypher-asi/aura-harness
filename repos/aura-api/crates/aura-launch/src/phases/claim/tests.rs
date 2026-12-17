@@ -28,6 +28,8 @@ async fn each_field_that_differs_is_named() {
         port: 8080,
         protocol: 2,
         sealed: 0,
+        tools: Vec::new(),
+        features: Vec::new(),
     };
     let table: [Change; 5] = [
         (|a| a.node_id = "other".into(), "node_id"),
@@ -81,4 +83,28 @@ async fn a_node_that_never_answers_its_claim_is_unreachable() {
         (&Code::NodeUnreachable, Next::Retry)
     );
     assert_eq!(f.leftovers(), (0, 0));
+}
+
+#[tokio::test]
+async fn the_nodes_tools_and_features_reach_the_client() {
+    let f = Fixture::new();
+    let (_, view) = f.launched().await;
+    let node = view.machine.unwrap().node.unwrap();
+    assert_eq!(
+        node.tools,
+        vec!["git_ship".to_owned(), "git_push".to_owned()]
+    );
+    assert_eq!(node.features, vec!["turn_input".to_owned()]);
+    let f = Fixture::new();
+    f.node.script().answer = Some(Some(NodeAnswer {
+        node_id: crate::phases::tests::BASE.into(),
+        build: crate::phases::tests::BUILD.into(),
+        port: 8080,
+        protocol: 2,
+        sealed: 0,
+        tools: vec!["rm -rf".into()],
+        features: Vec::new(),
+    }));
+    let (id, _) = f.launched().await;
+    assert!(f.failure(id).message.contains("`receipt`"));
 }

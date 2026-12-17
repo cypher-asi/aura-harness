@@ -279,6 +279,17 @@ stated. Timeouts are per call.
 Owner paths are in `repos/aura-harness/crates/engine/aura-engine-cloud/src/launch/`.
 They run after `ready_server`, each as one boot journal stage.
 
+As built in B6, the client driver lives in `managed/launch/` and replaces
+only the old select and bootstrap: once the launch is `ready_server` it
+returns the same validated `BootstrappedAgent`, and register, sync and the
+probe run in the managed placement that runs them today
+(`fleet/managed_start.rs`, `hub/place/managed.rs`), then `ready` is sent.
+Moving them into `launch/` as below is left to B9, when the old path that
+shares them is deleted. Until then `ready` carries the release commit the
+machine runs (`aura.commit`), not the workspace commit the probe prints.
+A failed probe drops the machine as today, which for a launched machine
+is `DELETE` on its launch, advanced until cleanup confirms it gone.
+
 ### 10. register (hub registration)
 
 - **Owner:** `launch/register.rs`, replacing `fleet/managed_start.rs::publish_managed`.

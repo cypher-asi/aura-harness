@@ -59,6 +59,8 @@ impl From<CloudError> for StartFailure {
             | CloudError::VmRefused { .. }
             | CloudError::FleetDenied(_)
             | CloudError::FreshSignInRequired(_) => StartRetry::Manual,
+            CloudError::Launch(_) if err.is_retryable_launch() => StartRetry::Machine,
+            CloudError::Launch(_) => StartRetry::Manual,
             _ if err.is_cloud_binary() => StartRetry::CloudBinary,
             _ if aura_engine_cloud::exec_errors::is_transient(&err) => StartRetry::Machine,
             _ => StartRetry::Project,
@@ -249,6 +251,31 @@ mod tests {
             shown.push(event);
         }
         assert_eq!(shown.len(), 2, "{shown:?}");
+    }
+
+    /// A launch failure is retried by itself only when the server asks for
+    /// a retry and nothing was left behind; its message is shown as sent.
+    #[test]
+    fn launch_failures_retry_only_when_asked_and_clean() {
+        use aura_launch::wire::{messages, CleanupState, Next};
+        let launch = |failure| aura_engine_cloud::CloudError::Launch(Box::new(failure));
+        let clean = messages::slot_contended().with_cleanup(CleanupState::Done);
+        let pending = messages::slot_contended().with_cleanup(messages::pending_cleanup(&[
+            messages::Remaining::Reservation,
+        ]));
+        let mut asks_admin = messages::slot_contended();
+        asks_admin.next = Next::AskAdmin;
+        let table = [
+            (clean, StartRetry::Machine),
+            (pending, StartRetry::Manual),
+            (asks_admin, StartRetry::Manual),
+        ];
+        for (failure, retry) in table {
+            let shown = failure.to_string();
+            let start = StartFailure::from(launch(failure));
+            assert_eq!(start.retry, retry, "{shown}");
+            assert_eq!(start.why, shown);
+        }
     }
 
     #[test]

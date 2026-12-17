@@ -1,4 +1,5 @@
 mod cancellation;
+mod launch;
 mod model;
 mod stages;
 use super::tests::{provider, receipt, sign_in};
@@ -80,9 +81,14 @@ async fn fixture(node: Router) -> Fixture {
 }
 
 async fn serve(app: Router, calls: UnboundedReceiver<Value>) -> Fixture {
+    serve_signed(app, calls, "fleet-token").await
+}
+
+/// As [`serve`], signed in to ZID with `token`.
+async fn serve_signed(app: Router, calls: UnboundedReceiver<Value>, token: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let mut provider = provider(&dir);
-    sign_in(&provider, "fleet-token");
+    sign_in(&provider, token);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     provider.endpoint = format!("{base}/v1/cloud/fleet");

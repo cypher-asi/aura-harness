@@ -30,6 +30,7 @@ pub(crate) async fn create(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch)
         }
         Ok(Some(found)) if found.is_generation(&launch.generation) => {
             launch.instance = Some(found.instance);
+            launch.body.labels = found.labels;
             return done(launch, Phase::Boot);
         }
         Ok(Some(_)) => return Step::Fail(launch, messages::slot_conflict(Phase::Create, &vm)),
@@ -48,6 +49,7 @@ pub(crate) async fn create(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch)
     {
         Ok(made) => {
             launch.instance = Some(made.instance);
+            launch.body.labels = made.labels;
             done(launch, Phase::Boot)
         }
         // An unanswered create is looked up by name on the next advance.
