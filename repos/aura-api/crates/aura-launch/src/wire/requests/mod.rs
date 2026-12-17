@@ -102,6 +102,22 @@ impl ReadyRequest {
     }
 }
 
+/// `POST /v1/cloud/launches/{id}/sleep` and `.../wake`: put the launched
+/// machine to sleep, or wake it. A wake answers `pending` until the node
+/// answers again; the client advances it like a launch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LifecycleRequest {
+    pub protocol: u32,
+}
+
+impl LifecycleRequest {
+    /// # Errors
+    /// [`RequestField::Protocol`] for an unsupported protocol.
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)
+    }
+}
+
 /// `POST /v1/cloud/launches/{id}/enroll`: run recovery enrollment again,
 /// for a launch this API recorded. The node token binds the enrollment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

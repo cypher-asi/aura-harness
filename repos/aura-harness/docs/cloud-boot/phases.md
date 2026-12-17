@@ -337,6 +337,16 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   `NODE_UNREACHABLE` instead, because they are never re-claimed.
 - **On failure:** sleep and wake never destroy anything. The VM and its
   reservation are kept and the failure is reported with `next: retry`.
+- **As built (B7):** `phases/lifecycle.rs`, served as `POST
+  .../{id}/sleep` and `.../wake`. Both act only on the instance the launch
+  recorded, found under its name with its generation. A wake answers
+  `pending` (phase `wake`) and the client advances it until the node
+  answers `/health`, within 3 minutes; a wake that fails or times out
+  leaves the launch `sleeping` with the failure attached. A node that does
+  not answer is not re-claimed in B7: that waits for the client phases to
+  join the driver (B9). Legacy rows still sleep and wake through
+  `/v1/cloud/vms` as today, and so does a launched machine the client did
+  not launch in this run of the app; both paths share the reservation.
 
 ### 14. cleanup
 
@@ -358,6 +368,18 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   cleanup state is attached to it.
 - **Never:** destroy a legacy row's VM unless the user asked to destroy
   that machine, or destroy a VM without this launch's generation label.
+- **The sweeper, as built (B7):** `phases/sweep.rs`. aura-api has no
+  background process on its hosting, so the sweep runs at the start of a
+  caller's own launch, for that tenant, at most two launches per start and
+  within half the start budget. It cleans launches that are `running`,
+  `pending` or `cleanup_pending` and idle for 10 minutes, except the
+  requesting member's own (the start resumes it) and a wake. It never
+  touches a launch that reached `ready_server`, whose client may have
+  published the machine, and never a legacy row, which has no launch.
+- **A launch whose reservation is gone** (the old path destroyed its
+  machine) is closed by the member's next start, recorded `failed` with
+  nothing left, so the start makes a new launch instead of resuming a
+  machine that no longer exists.
 
 ## Request budget, worked through
 

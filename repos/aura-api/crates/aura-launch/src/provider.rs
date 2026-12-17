@@ -186,6 +186,10 @@ pub trait Provider: Send + Sync {
     /// Enroll the machine for recovery when the tenant and member are
     /// configured for it; nothing to do is success. Re-running attaches once.
     async fn enroll_recovery(&self, enrollment: &Enrollment) -> Result<(), ProviderError>;
+    /// Put the instance to sleep; one already asleep is success.
+    async fn hibernate(&self, instance: &str) -> Result<(), ProviderError>;
+    /// Wake the instance; one already running is success.
+    async fn start(&self, instance: &str) -> Result<(), ProviderError>;
     /// Destroy the instance; an absent one is success.
     async fn destroy(&self, instance: &str) -> Result<(), ProviderError>;
 }
