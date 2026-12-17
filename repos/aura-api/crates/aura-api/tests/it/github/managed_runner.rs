@@ -80,14 +80,20 @@ async fn with_makings(
     let roster = json!({(USER): {(name()): {
         "aura.role":"queue-runner", "aura.queue-v1":"11:7:main", "aura.snapshot":"clean"
     }}});
+    let makings: Arc<dyn aura_api::cloud_hubs::Makings> = match &pool {
+        Some(db) => Arc::new(aura_api::cloud_hubs::PgMakings::new(db.clone())),
+        None => memory,
+    };
+    let launches: Arc<dyn aura_api::launches::LaunchStores> = match &pool {
+        Some(db) => Arc::new(aura_api::launches::PgLaunches::new(db.clone())),
+        None => Arc::new(aura_api::launches::MakingsLaunches::new(makings.clone())),
+    };
     let hubs = CloudHubs {
         slots: slots.then(|| Secret::new(roster.to_string())),
         releases: releases.then(|| Secret::new(json!({(USER): build()}).to_string())),
         boxd: Arc::new(boxd.clone()),
-        makings: match &pool {
-            Some(db) => Arc::new(aura_api::cloud_hubs::PgMakings::new(db.clone())),
-            None => memory,
-        },
+        makings,
+        launches,
         api_origin: "https://api.test.invalid".into(),
         recovery: Default::default(),
         vm_accounts: accounts.iter().map(|s| (*s).to_owned()).collect(),

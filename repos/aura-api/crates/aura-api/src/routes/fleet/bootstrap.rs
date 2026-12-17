@@ -96,7 +96,7 @@ sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
 /// return 503 until the new process accepts its claim; waiting on them here
 /// would prevent that claim. Validate the stdin claim reply before retaining
 /// the instance, handing out credentials or probing a managed runner.
-pub(super) fn run_node(bind: &str) -> String {
+pub(in crate::routes) fn run_node(bind: &str) -> String {
     format!(
         r#"export AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
 nohup /usr/local/bin/aura run --ui none </dev/null >/var/lib/aura/node.log 2>&1 &

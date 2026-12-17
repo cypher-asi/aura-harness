@@ -48,6 +48,7 @@ pub mod hub;
 pub mod hub_gateway;
 mod hub_grants;
 mod hub_records;
+mod launch;
 mod media;
 pub mod notes;
 mod uploads;
@@ -116,8 +117,10 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
             StatusCode::REQUEST_TIMEOUT,
             options.request_timeout,
         ))
-        .merge(image_routes())
-        .with_state(state)
+        .merge(image_routes());
+    let routes = routes
+        .with_state(state.clone())
+        .merge(launch_routes(state))
         .layer(TraceLayer::new_for_http());
     match cors(&options.cors_origins) {
         Some(cors) => routes.layer(cors),
@@ -214,6 +217,17 @@ fn cors(origins: &[String]) -> Option<CorsLayer> {
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
     )
+}
+
+/// `/v1/cloud/launches`, with its own state: requests run phases for at
+/// most 55 s (`aura_launch::phases`).
+fn launch_routes(state: AppState) -> Router {
+    launch::router(state)
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            std::time::Duration::from_secs(55),
+        ))
 }
 
 fn image_routes() -> Router<AppState> {

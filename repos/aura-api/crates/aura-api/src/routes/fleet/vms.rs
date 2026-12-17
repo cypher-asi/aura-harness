@@ -6,7 +6,7 @@ mod explain;
 mod slots;
 pub(super) use slots::inventory as account_inventory;
 mod lifecycle;
-mod model;
+pub(in crate::routes) mod model;
 pub(in crate::routes) mod recovery;
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
@@ -77,6 +77,14 @@ struct Account {
     user: String,
     name: String,
     owner: String,
+}
+
+/// The account's primary machine name and owner label for the ZID
+/// `subject`: what the old path names machines by, and the launch routes
+/// too, so both paths name one account's machines alike.
+pub(in crate::routes) fn account_names(subject: &str) -> (String, String) {
+    let account = Account::new(String::new(), subject);
+    (account.name, account.owner)
 }
 
 impl Account {

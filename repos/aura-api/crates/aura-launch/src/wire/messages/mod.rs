@@ -58,6 +58,10 @@ pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
             format!("The cloud API is not ready: its database schema is at {found}, launch needs {needed}."),
             Next::ContactSupport,
         ),
+        Prerequisite::CloudNotConfigured => (
+            "The cloud API is not ready: cloud VMs are not configured on this server.".into(),
+            Next::ContactSupport,
+        ),
         Prerequisite::NoRelease => (
             "The cloud API is not ready: no cloud release is approved for this account.".into(),
             Next::ContactSupport,

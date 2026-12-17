@@ -181,6 +181,25 @@ impl Reservation {
 }
 impl MemoryMakings {
     /// Simulate operator grants in disposable fixtures.
+    /// Every tenant with a reservation, for tests that grant a tenant
+    /// they did not create.
+    #[doc(hidden)]
+    pub fn reserved_tenants(&self) -> Vec<Tenant> {
+        let rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut tenants: Vec<Tenant> = rows
+            .iter()
+            .map(|(&(user_id, _), r)| Tenant {
+                org_id: r.org,
+                user_id,
+            })
+            .collect();
+        tenants.dedup();
+        tenants
+    }
+
     pub fn grant_slots(&self, tenant: Tenant, slots: Vec<i16>) {
         self.grants
             .lock()

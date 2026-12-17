@@ -217,7 +217,7 @@ async fn linked() -> (FakeBlob, World, FakeBoxd, Value) {
     linked_with(Arc::default()).await
 }
 
-async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, Value) {
+pub(super) async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, Value) {
     let blob = FakeBlob::start(Mode::Works).await;
     let (world, boxd) = with_makings(
         false,
@@ -242,7 +242,7 @@ async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, 
     (blob, world, boxd, req)
 }
 
-fn authorize(world: &World) {
+pub(super) fn authorize(world: &World) {
     world
         .fake
         .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
