@@ -146,6 +146,11 @@ impl TestNode {
         )
     }
 
+    /// Apply `claim` as the node's claim socket does, answering `port`.
+    pub(crate) fn apply(&self, claim: NodeClaim, port: u16) -> NodeClaimed {
+        aura_node::test_support::claim(&self.state, claim, port)
+    }
+
     /// A client of it holding `token`.
     pub(crate) fn client(&self, token: &str) -> NodeClient {
         NodeClient::new(NODE_ID, self.base.clone(), BoxdToken::new(token))

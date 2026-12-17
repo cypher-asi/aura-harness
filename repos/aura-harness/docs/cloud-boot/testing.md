@@ -96,7 +96,7 @@ In `aura-launch/src/phases/tests/`:
 | Wire | `aura-launch/tests/it/wire.rs` and `aura-engine-cloud` | Golden JSON fixtures for every request, response and every `Code`, read by both server and client tests, so either side changing the wire fails the other's tests. Includes a response with an unknown code and extra fields: the client shows `message`. |
 | Skew | `aura-engine-cloud/src/managed/launch/tests.rs` (B6) | An API without `/v1/cloud/launches`: the client keeps the old path. A code, next action and cleanup state from a newer server (the shared `unknown_code_extra_fields.json` fixture): the server's message is shown, not a generic denial. |
 | Client flow | `aura-engine-cloud/src/managed/launch/tests.rs` and `managed/provision_tests/launch.rs` (B6) | The real client driver against aura-launch's router over `FakeProvider` and `MemoryStore`, served on a local port: a launch to `ready_server` claimed with this client's token, `ready`, cancel to nothing left; a failure shown as written and retried only when clean; a lost advance reply advanced again with one machine made. Through the fleet: a launched machine probed, published and recorded `ready`; a failed probe cancels the launch clean. In the crate, not `tests/it`, because they share its private provider fixtures. |
-| End to end with a real node | `repos/aura-harness/crates/surface/aura-app/src/cloud/hub_e2e_tests/launch.rs` (B8) | The same launch, with the in-process node from `cloud/test_node.rs` answering health, claim, sync and the shell probe, so aura-node's real claim and workspace code run. Moved from B6 to B8: the hub's e2e harness drives the boxd provider, and a managed-provider harness is its own piece of work. |
+| End to end with a real node | `repos/aura-harness/crates/surface/aura-app/src/cloud/hub_e2e_tests/launch.rs` (B8) | The client's launch driver against aura-launch's router over its fake provider, with the in-process aura-node from `cloud/test_node.rs` answering health and claim: aura-node's real claim code takes the client's own token, the build the release pins is the one it reports, and its API takes that token and refuses an earlier one. Sync and the probe run in the managed placement's own tests until B9. |
 
 Commands, run from each project's folder:
 
@@ -113,22 +113,35 @@ cargo test -p aura-app --lib cloud::hub_e2e_tests::launch
 `repos/aura-harness/scripts/cloud-boot-smoke.sh` (B8) runs
 `cargo run -p aura-engine-cloud --example cloud_boot_smoke`, so the real
 client driver talks to the deployed API. It is never run in CI and never
-on a real user's account.
+on a real user's account. The steps live in `aura_engine_cloud::smoke`.
 
 Steps: capabilities; start a launch for a throwaway agent id; advance to
-`ready`; run the shell probe; hibernate; wake; probe again; destroy; check
-the account lists no machines and the launch is `failed`/cleaned with its
-reservation released. It prints each phase's duration and stops at the
-first failure, printing the `LaunchFailure`.
+`ready_server` and confirm it `ready`; check the node answers `/health`
+with the launch's token (the probe); sleep; wake; probe again; destroy;
+check the account lists no machines. It prints each step's duration and
+stops at the first failure, printing the `LaunchFailure`. Exit 0 passed,
+1 a step failed, 2 a guard refused.
+
+Run it from `repos/aura-harness`, first to sign the dedicated folder in,
+then to check:
+
+```
+AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh --sign-in
+AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh
+```
 
 Guards, all checked before the first request:
 
-- `AURA_SMOKE_ACCOUNT` must equal the signed-in ZID subject, read from a
-  dedicated `AURA_HOME` the script creates; the user's own `~/.aura` is
-  never used.
+- `AURA_SMOKE_ACCOUNT` must equal the signed-in ZID identity, read from a
+  dedicated folder (`AURA_SMOKE_HOME`, default
+  `~/.aura-cloud-boot-smoke`) with a file-only vault; the user's own
+  `~/.aura` is never used, and a folder inside it, containing it or equal
+  to it is refused. (`aura login` always writes `~/.aura`, so the smoke
+  check signs its own folder in with `--sign-in`.)
 - The account's machine list must be empty at the start. Anything there
   means this is not the disposable fixture, and the script stops.
 - It only ever deletes the launch id it created.
+- The guards are unit-tested offline (`aura-engine-cloud/src/smoke/guard.rs`).
 - A failure leaves cleanup to the API's sweeper and prints the launch id;
   the script does not retry destructive calls.
 
