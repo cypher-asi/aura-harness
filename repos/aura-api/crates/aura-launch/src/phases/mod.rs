@@ -34,7 +34,7 @@ mod secure;
 
 pub use authorize::{Access, Caller};
 pub use preflight::{Prerequisites, SCHEMA_NEEDED};
-pub use run::{advance, cancel, mark_ready, start, Failed};
+pub use run::{advance, cancel, enroll, mark_ready, start, view, Failed};
 
 use crate::env::{Clock, Entropy};
 use crate::provider::{Fault, Provider, ProviderError};

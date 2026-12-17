@@ -9,6 +9,9 @@
 //! - [`phases`]: the server phases of a launch, over two traits:
 //!   [`provider::Provider`] (boxd and the node) and
 //!   [`store::LaunchStore`] (the launch record, [`record::Launch`]).
+//! - [`routes`]: the axum router for `/v1/cloud/launches`, generic over the
+//!   caller ([`routes::Backend`]), so aura-api and the client's tests serve
+//!   the same router.
 //! - `fake`: a provider with scripted faults, an in-memory store, a node
 //!   and a clock, for every test layer.
 //! - `fixtures`: golden JSON samples of every request, response and code.
@@ -25,6 +28,7 @@ pub mod env;
 pub mod phases;
 pub mod provider;
 pub mod record;
+pub mod routes;
 pub mod store;
 pub mod wire;
 

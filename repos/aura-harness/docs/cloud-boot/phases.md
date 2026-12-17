@@ -160,6 +160,12 @@ stated. Timeouts are per call.
   second open launch for the same member returns that launch rather than
   making another. The unique constraints of migration 0011 still fence
   ordinals and members across tenants.
+- **Legacy rows without a member** (machines reserved before members
+  were recorded) are identified by their machine's `aura.agent` label,
+  read only and never adopted: the requesting member's own is
+  `MEMBER_ALREADY_PLACED`; one whose owner cannot be read blocks every
+  slot with `CAPACITY_EXHAUSTED` (`next: contact_support`), since a second
+  machine for its member must not be made (RUS1001's rule).
 - **Slot rule:** candidates are ordinal 0 then each granted ordinal, in
   order. An ordinal is free only when it has no `account_vms` row **and**
   the provider has no VM by its name. A provider VM without a row occupies

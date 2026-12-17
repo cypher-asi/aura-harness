@@ -4,13 +4,15 @@
 use super::authorize::{authorize, Caller};
 use super::preflight::{preflight, Prerequisites};
 use super::reserve::reserve;
+use super::timed;
 use super::{worst_case_ms, Env, Inputs, Step, HARD_LIMIT_MS, LEASE_MS, START_WITHIN_MS};
+use crate::provider::Enrollment;
 use crate::record::Launch;
 use crate::store::StoreError;
-use crate::wire::messages;
+use crate::wire::messages::{self, ProviderOp};
 use crate::wire::{
-    AdvanceRequest, Ident, LaunchFailure, LaunchState, LaunchView, Phase, ReadyRequest,
-    StartRequest,
+    AdvanceRequest, EnrollRequest, Ident, LaunchFailure, LaunchState, LaunchView, Phase,
+    ReadyRequest, StartRequest,
 };
 use uuid::Uuid;
 
@@ -147,6 +149,78 @@ pub async fn cancel(env: Env<'_>, id: Uuid, owner: &str) -> Result<LaunchView, F
     release(env, id, owner).await;
     result
 }
+
+/// The launch as it stands.
+///
+/// # Errors
+/// [`Failed::NotFound`] or [`Failed::Store`].
+pub async fn view(env: Env<'_>, id: Uuid) -> Result<LaunchView, Failed> {
+    current(env, id).await
+}
+
+/// Run recovery enrollment again for a machine this launch made and
+/// recorded: never a legacy machine, never one found by label. A failure
+/// is reported and changes nothing.
+///
+/// # Errors
+/// As [`advance`]; `SECURE_FAILED` or `PROVIDER_*` when enrollment fails.
+pub async fn enroll(
+    env: Env<'_>,
+    id: Uuid,
+    request: &EnrollRequest,
+    owner: &str,
+) -> Result<LaunchView, Failed> {
+    request.validate().map_err(messages::request_invalid)?;
+    let launch = env.store.get(id).await?.ok_or(Failed::NotFound)?;
+    if !launch.node_token_hash.matches(&request.node_token) {
+        return Err(messages::node_token_mismatch().for_launch(id).into());
+    }
+    let made = matches!(
+        launch.state,
+        LaunchState::ReadyServer | LaunchState::Ready | LaunchState::Sleeping
+    );
+    let Some(instance) = launch.instance.clone().filter(|_| made) else {
+        return Ok(launch.view(None));
+    };
+    let now = env.clock.now_ms();
+    let Some(held) = env.store.lease(id, owner, now, now + LEASE_MS).await? else {
+        return Ok(launch.view(None));
+    };
+    let enrollment = Enrollment {
+        machine: held.machine.clone(),
+        generation: held.generation.clone(),
+        instance,
+        member: held.member.clone(),
+        install: held.install.clone(),
+        node_token: request.node_token.clone(),
+    };
+    let enrolled = timed(
+        ProviderOp::EnrollRecovery,
+        ENROLL_SECS,
+        env.provider.enroll_recovery(&enrollment),
+    )
+    .await;
+    if let Err(error) = enrolled {
+        release(env, id, owner).await;
+        let vm = super::vm_ident(&held);
+        let failure = if error.is_unanswered() {
+            messages::secure_failed(&vm, messages::SecureStep::RecoveryEnrollment)
+        } else {
+            super::provider_failure(Phase::Secure, error, &vm)
+        };
+        return Err(failure.for_launch(id).into());
+    }
+    let mut next = held.clone();
+    next.body.secured.recovery = true;
+    let swapped = env
+        .store
+        .swap(held.phase, owner, env.clock.now_ms(), &next)
+        .await?;
+    release(env, id, owner).await;
+    Ok(if swapped { next } else { held }.view(None))
+}
+
+const ENROLL_SECS: u32 = 5;
 
 async fn drive(
     env: Env<'_>,
