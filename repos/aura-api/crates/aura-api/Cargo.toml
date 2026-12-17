@@ -19,6 +19,9 @@ aura-db = { workspace = true }
 aura-zauth = { workspace = true }
 # The wire of a cloud hub's record copy, shared with the hub's client.
 aura-hub-client = { path = "../aura-hub-client" }
+# The launch wire and its one error model, shared with the client
+# (`docs/cloud-boot/`): old `/vms` refusals carry its fields (`vms/explain`).
+aura-launch = { path = "../aura-launch" }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }

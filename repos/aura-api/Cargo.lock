@@ -64,6 +64,7 @@ dependencies = [
  "aura-db",
  "aura-db-driver",
  "aura-hub-client",
+ "aura-launch",
  "aura-zauth",
  "axum",
  "base64 0.22.1",

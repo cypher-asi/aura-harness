@@ -47,9 +47,9 @@ impl CaptureLog {
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert!(self.ids.insert(id.into()));
         // Exact allowlist: no request data, credentials or upstream text.
-        let mut expected =
-            json!({"message":"cloud_vm","action":action,"request_id":id,"outcome":"started"});
+        let mut expected = json!({"message":"cloud_vm","action":action,"request_id":id,"protocol":"0","outcome":"started"});
         assert_eq!(events[0], expected);
+        expected.as_object_mut().unwrap().remove("protocol");
         expected["outcome"] = if let Some(stage) = stage {
             expected["stage"] = json!(stage);
             json!("refused")
@@ -82,8 +82,42 @@ impl CaptureLog {
             (_, "none") => "VM_REQUEST_INVALID",
             _ => "VM_START_UNCONFIRMED",
         };
-        assert_eq!(response.json(), json!({"error":{"code":code}}));
+        let body = response.json();
+        assert_eq!(body["error"]["code"], code);
+        explained(&body, cleanup);
         self.terminal("bootstrap", Some(stage), cleanup)
+    }
+}
+
+/// The launch failure beside the old code (B2): a phase, a next action and
+/// a server-written message, with nothing from the request or boxd in it.
+fn explained(body: &Value, cleanup: &str) {
+    let error = &body["error"];
+    assert!(error["phase"].is_string(), "{body}");
+    assert!(error["next"].is_string(), "{body}");
+    assert!(error["launch_code"].is_string(), "{body}");
+    assert!(
+        error["message"].as_str().is_some_and(|m| m.len() > 20),
+        "{body}"
+    );
+    assert_eq!(
+        error["request_id"].as_str().map(str::len),
+        Some(32),
+        "{body}"
+    );
+    let text = body.to_string().to_lowercase();
+    assert!(
+        !text.contains("private") && !text.contains("input"),
+        "{body}"
+    );
+    let state = match cleanup {
+        "none" => "nothing",
+        "destroy_confirmed" => "done",
+        _ => "pending",
+    };
+    assert_eq!(error["cleanup"]["state"], state, "{body}");
+    if state == "pending" {
+        assert_eq!(error["next"], "contact_support", "{body}");
     }
 }
 

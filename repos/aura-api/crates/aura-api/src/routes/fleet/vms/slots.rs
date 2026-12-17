@@ -190,13 +190,16 @@ impl Account {
         if !crate::config::is_sha256(agent) {
             return Err(Error::Fleet);
         }
-        d.stage = "reservation_occupied";
         let rows = hubs.makings.vm_slots(t).await?;
         for row in &rows {
+            d.stage = "reservation_occupied";
+            d.vm = Some(row.machine.clone());
             if self.prior_member(hubs, t, row).await? == agent {
+                d.stage = "member_placed";
                 return Err(Error::Fleet);
             }
         }
+        d.vm = None;
         d.stage = "capacity";
         let grants = hubs.makings.vm_grants(t).await?;
         let n = std::iter::once(0)
@@ -205,6 +208,7 @@ impl Account {
             .ok_or(Error::Fleet)?;
         self.name = self.numbered(n);
         self.ordinal = n;
+        d.vm = Some(self.name.clone());
         Ok(())
     }
 }
@@ -249,6 +253,7 @@ pub(super) async fn launch(
         plan.bind(&mut slot)?;
     }
     diagnostic.stage = "reservation";
+    diagnostic.vm = Some(slot.name.clone());
     if !hubs
         .makings
         .reserve_member(
@@ -281,6 +286,7 @@ async fn check_names(
     // namesake must also fail before we consume any capacity.
     for name in [&account.name, &slot.name] {
         diagnostic.stage = "namesake_lookup";
+        diagnostic.vm = Some(name.clone());
         if hubs
             .boxd
             .get(name)
