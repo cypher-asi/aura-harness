@@ -1,0 +1,133 @@
+# Testing launch, phase by phase
+
+Part of the [cloud VM launch rebuild](README.md). Every phase in
+[`phases.md`](phases.md) has its own tests against fakes, one test drives a
+whole launch end to end against fakes, and one short live check runs only
+on a disposable fixture account. No test in CI touches boxd, a real VM or a
+real account.
+
+## 1. The fakes
+
+Both live in `aura-launch::fake`, compiled in and `#[doc(hidden)]` (no
+test-only cargo feature, per `.cursor/rules.md` 1.6).
+
+**`FakeProvider`** implements `Provider` over an in-memory set of VMs
+(name, instance id, labels, status, domain, exec handlers). Each call can be
+scripted to fail, once or always:
+
+| Fault | Meaning |
+|-------|---------|
+| `Error(kind)` | The call fails and changed nothing (`PermissionDenied`, `ResourceExhausted`, `InvalidArgument`, `Unavailable`). |
+| `Timeout` | The call takes longer than its timeout and changed nothing. |
+| `LostReply` | The call **took effect** and then failed, as a lost reply does. The one that finds idempotency bugs. |
+| `Slow(n)` | The call succeeds after `n` polls (boot, node health). |
+| `Foreign` | A VM of the same name with other labels appears (a namesake). |
+
+It records every mutating call, so a test can assert "exactly one create",
+"destroy named instance X", "nothing touched VM Y".
+
+Exec is answered by pluggable handlers standing in for the node: health,
+start script, `aura node claim --stdin` and recovery provision. The
+default claim handler answers like aura-node's `CloudNode::apply_claim`; aura-launch
+does not depend on aura-node (that would tie the two workspaces together,
+and aura-node already depends on aura-engine-cloud). The end-to-end test in
+aura-app, which depends on both, plugs in the in-process node from
+`crates/surface/aura-app/src/cloud/test_node.rs`, so the real claim code
+runs there.
+
+**`MemoryStore`** implements `LaunchStore` with the same compare-and-swap
+and uniqueness rules as Postgres (one open launch per member, idempotency
+key per user, ordinal and member uniqueness). A shared contract test runs
+against both it and Postgres so they cannot drift.
+
+**Clock.** Leases, the boot deadline, `retry_after` and the sweeper read an
+injected clock (as `cloud_hubs::Clock` already is). Tests advance it; no
+test sleeps.
+
+## 2. Unit tests per phase
+
+In `repos/aura-api/crates/aura-launch/src/phases/<phase>/tests.rs`. Each is a
+table: input state plus fault in, record state plus `LaunchFailure` out.
+Every failing row asserts `phase`, `code`, `next` and `cleanup`, and that
+the message contains the identifying values and no provider text.
+
+| Phase | Cases that must be covered |
+|-------|----------------------------|
+| authorize | stale sign-in; allowlisted; writer; not writer; no GitHub link; GitHub unreachable. |
+| preflight | each prerequisite missing alone (schema 11, no release, snapshot building, GetVm denied); all present. |
+| reserve | first launch takes ordinal 0; idempotency key returns the same launch; second open launch for the member returns it; member already placed; a provider-only VM on ordinal 0 with a grant on 1 takes 1 (RUS1001's cases, ported); no grants and ordinal 0 occupied gives `CAPACITY_EXHAUSTED` listing it; concurrent reserves of one ordinal: one wins, one gets `SLOT_CONTENDED`. |
+| create | no VM: one create; our generation present: adopt, no create; `Foreign`: `SLOT_CONFLICT`, nothing destroyed; `LostReply` then advance: adopts, still one VM; quota error. |
+| boot | running at once; `Slow(3)`: three `pending` with `retry_after`, then done; deadline passes: `BOOT_TIMEOUT`; instance replaced under the name: `SLOT_CONFLICT`. |
+| node | health answers: start skipped; start succeeds; start exits 1: message carries exit code and masked log tail; digest mismatch. |
+| plans | no plan: skipped; attach; already attached; secret setup refused. |
+| claim | valid; token hash mismatch; wrong build, protocol, port, sealed; claim run twice: same result; node unreachable. |
+| secure | each sub-step failing alone; enrollment configured and not; enrollment re-run after a lost reply attaches once. |
+| sleep, wake | already asleep or awake; wake with node alive keeps claim; wake with node down on a launch record re-claims; same on a legacy row: `NODE_UNREACHABLE`, no claim; failures never destroy. |
+| cleanup | each step failing alone leaves `CLEANUP_PENDING` with the right remainder, and the next run finishes it; destroy of an absent instance succeeds; a VM without this generation is never destroyed; the original failure stays the headline. |
+
+## 3. Cross-phase properties
+
+In `aura-launch/src/phases/tests/`:
+
+- **Interrupt anywhere.** For every provider call a full launch makes, run
+  the launch, inject `LostReply` or drop the future at that call (a killed
+  function), expire the lease, and advance again. Assert: it ends `ready`
+  with exactly one VM and one reservation, or `failed` with none. This
+  single loop covers the past "unknown outcome" and orphan-VM failures.
+- **Concurrent advances.** Two advances on one launch at once: exactly one
+  runs each phase; the other returns the current state.
+- **Every failure is cleaned.** For every phase and every fault, the run
+  ends either `ready`, `refused` with nothing made, or `failed` with the
+  provider and store empty, after at most N sweeper runs.
+- **Errors are well formed.** Every `LaunchFailure` the above produce has a
+  non-empty message, a `next`, and no string from a provider reply.
+
+## 4. Integration and end to end
+
+| Layer | Where | What |
+|-------|-------|------|
+| Store | `repos/aura-db/crates/aura-db/tests/it/launches.rs` | Migration 0012 applies on top of 0011 with existing rows; RLS hides other tenants; idempotency key and one-open-launch constraints; lease compare-and-swap; the `MemoryStore` contract test against Postgres. |
+| API routes | `repos/aura-api/crates/aura-api/tests/it/launch.rs` | Start, advance, get, delete, enroll, capabilities over HTTP with the fake provider: status per `next`, body shape, request id in logs; old `/vms` and new routes see each other's `account_vms` rows. |
+| Legacy rows | same file, module `legacy` | A sleeping VM with an `account_vms` row and no launch record (EXP294's case): a new launch for another member, a list, a wake, a hibernate and ten sweeper runs leave its row and VM unchanged and never claim it. |
+| Wire | `aura-launch/tests/it/wire.rs` and `aura-engine-cloud` | Golden JSON fixtures for every request, response and every `Code`, read by both server and client tests, so either side changing the wire fails the other's tests. Includes a response with an unknown code and extra fields: the client shows `message`. |
+| Skew | `aura-engine-cloud/tests/it/launch_flow.rs` | Capabilities 404: the client uses the old path. Protocol older than the client's: old path. A removed action: `UPDATE_APP`. |
+| Client flow | `repos/aura-harness/crates/engine/aura-engine-cloud/tests/it/launch_flow.rs` | The real client driver against an in-process aura-launch server with `FakeProvider` (default node handlers) and `MemoryStore`: launch to `ready` through register, workspace sync of a real history bundle (tempfile git repo) and the shell probe; then sleep, wake, destroy. The boot journal's stages and `failed` field match. Repeated with a fault injected in each client phase: the launch is cancelled and cleaned. |
+| End to end with a real node | `repos/aura-harness/crates/surface/aura-app/src/cloud/hub_e2e_tests/launch.rs` | The same launch, with the in-process node from `cloud/test_node.rs` answering health, claim, sync and the shell probe, so aura-node's real claim and workspace code run. |
+
+Commands, run from each project's folder:
+
+```sh
+cargo test -p aura-launch
+cargo test -p aura-db --test it launches::
+cargo test -p aura-api --test it launch::
+cargo test -p aura-engine-cloud --test it launch_flow::
+cargo test -p aura-app --lib cloud::hub_e2e_tests::launch
+```
+
+## 5. Live smoke check, on a disposable fixture only
+
+`repos/aura-harness/scripts/cloud-boot-smoke.sh` (B8) runs
+`cargo run -p aura-engine-cloud --example cloud_boot_smoke`, so the real
+client driver talks to the deployed API. It is never run in CI and never
+on a real user's account.
+
+Steps: capabilities; start a launch for a throwaway agent id; advance to
+`ready`; run the shell probe; hibernate; wake; probe again; destroy; check
+the account lists no machines and the launch is `failed`/cleaned with its
+reservation released. It prints each phase's duration and stops at the
+first failure, printing the `LaunchFailure`.
+
+Guards, all checked before the first request:
+
+- `AURA_SMOKE_ACCOUNT` must equal the signed-in ZID subject, read from a
+  dedicated `AURA_HOME` the script creates; the user's own `~/.aura` is
+  never used.
+- The account's machine list must be empty at the start. Anything there
+  means this is not the disposable fixture, and the script stops.
+- It only ever deletes the launch id it created.
+- A failure leaves cleanup to the API's sweeper and prints the launch id;
+  the script does not retry destructive calls.
+
+The fixture account (its own ZID account and org, one slot, no other
+machines) is something only the user can create; see the README,
+section 9.
