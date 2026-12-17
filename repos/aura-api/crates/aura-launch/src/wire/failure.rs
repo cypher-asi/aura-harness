@@ -28,9 +28,10 @@ pub struct LaunchFailure {
     /// The launch, when one was recorded.
     #[serde(default)]
     pub launch: Option<Uuid>,
-    /// The server's request id, matching its log line.
+    /// The server's request id, matching its log line. Boxed to keep the
+    /// value under 128 bytes (`a_failure_stays_under_128_bytes`).
     #[serde(default)]
-    pub request_id: Option<String>,
+    pub request_id: Option<Box<str>>,
 }
 
 impl LaunchFailure {
@@ -58,7 +59,7 @@ impl LaunchFailure {
 
     /// The same failure, answered by request `request_id`.
     #[must_use]
-    pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
+    pub fn with_request_id(mut self, request_id: impl Into<Box<str>>) -> Self {
         self.request_id = Some(request_id.into());
         self
     }
@@ -258,7 +259,7 @@ mod tests {
         for (next, retry_after, request_id, shown) in table {
             let mut failure = failure(next);
             failure.retry_after = retry_after;
-            failure.request_id = request_id.map(str::to_owned);
+            failure.request_id = request_id.map(Into::into);
             assert_eq!(failure.to_string(), shown, "{next:?}");
         }
     }
@@ -291,6 +292,13 @@ mod tests {
         assert_eq!(nothing, serde_json::json!({"state":"nothing"}));
         let unknown: CleanupState = serde_json::from_str(r#"{"state":"vaporized"}"#).unwrap();
         assert_eq!(unknown, CleanupState::Unknown);
+    }
+
+    /// Every phase returns it in a `Result`; clippy's `result_large_err`
+    /// fires from 128 bytes, and boxing it everywhere would hide the type.
+    #[test]
+    fn a_failure_stays_under_128_bytes() {
+        assert!(std::mem::size_of::<LaunchFailure>() < 128);
     }
 
     #[test]

@@ -11,12 +11,17 @@ publish = false
 doctest = false
 
 [dependencies]
+# The phases' `Provider` and `LaunchStore` traits (`dyn`, as aura-api's
+# boxd client is).
+async-trait = { workspace = true }
 # The node token's hash (`wire::NodeToken`), as the old path hashes it.
 blake3 = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# Per-call timeouts on provider calls (`phases::timed`) and the fakes' locks.
+tokio = { workspace = true }
 uuid = { workspace = true }
 
 [lints]

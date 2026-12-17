@@ -79,7 +79,7 @@ fn refusal_body(
     let Some(mut failure) = explained else {
         return json!({"error":{"code":code}});
     };
-    failure.request_id = request_id.map(str::to_owned);
+    failure.request_id = request_id.map(Into::into);
     let launch_code = failure.code.to_string();
     let mut body = json!({ "error": failure });
     body["error"]["code"] = json!(code);

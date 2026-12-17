@@ -45,6 +45,13 @@ impl Ident {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// `text` if it is valid, else `fallback`, a constant the caller knows
+    /// to be valid: for names read back from a record.
+    #[must_use]
+    pub fn parse_or(text: &str, fallback: &'static str) -> Self {
+        Self::parse(text).unwrap_or_else(|_| Self(fallback.to_owned()))
+    }
 }
 
 impl TryFrom<String> for Ident {
