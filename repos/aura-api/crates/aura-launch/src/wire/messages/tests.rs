@@ -149,7 +149,9 @@ fn every_sample_failure_is_well_formed() {
             .find(|failure| &failure.code == code)
             .unwrap_or_else(|| panic!("no sample for {code}"));
         assert!(!failure.message.trim().is_empty(), "{code}");
-        assert_ne!(failure.phase, Phase::Unknown, "{code}");
+        if *code != Code::LaunchNotFound {
+            assert_ne!(failure.phase, Phase::Unknown, "{code}");
+        }
         assert_ne!(failure.next, Next::Unknown, "{code}");
         assert_eq!(
             failure.retry_after.is_some(),

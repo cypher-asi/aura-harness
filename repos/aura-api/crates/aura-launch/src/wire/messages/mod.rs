@@ -407,6 +407,28 @@ pub fn update_app(phase: Phase) -> LaunchFailure {
     )
 }
 
+/// The launch a request named is not this account's, or does not exist.
+#[must_use]
+pub fn launch_not_found() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Unknown,
+        Code::LaunchNotFound,
+        Next::None,
+        "This account has no such launch.".into(),
+    )
+}
+
+/// The launch record could not be read or written; nothing changed.
+#[must_use]
+pub fn record_unavailable(phase: Phase) -> LaunchFailure {
+    LaunchFailure::new(
+        phase,
+        Code::ServiceNotReady,
+        Next::Retry,
+        "The cloud API could not read or write the launch record; nothing changed.".into(),
+    )
+}
+
 /// `reconnect` is whether the plan must be reconnected.
 #[must_use]
 pub fn model_access(reconnect: bool) -> LaunchFailure {

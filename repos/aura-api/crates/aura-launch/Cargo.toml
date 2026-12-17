@@ -14,15 +14,24 @@ doctest = false
 # The phases' `Provider` and `LaunchStore` traits (`dyn`, as aura-api's
 # boxd client is).
 async-trait = { workspace = true }
+# The `/v1/cloud/launches` router (`routes`), generic over the caller, so
+# aura-api serves it and the client's tests run the same router.
+axum = { workspace = true }
 # The node token's hash (`wire::NodeToken`), as the old path hashes it.
 blake3 = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# One log line per request (`routes`), under `aura_api::launch`.
+tracing = { workspace = true }
 # Per-call timeouts on provider calls (`phases::timed`) and the fakes' locks.
 tokio = { workspace = true }
 uuid = { workspace = true }
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+tower = { workspace = true }
 
 [lints]
 workspace = true

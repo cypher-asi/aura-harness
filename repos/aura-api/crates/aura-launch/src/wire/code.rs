@@ -33,6 +33,7 @@ pub enum Code {
     ApiUnreachable,
     UpdateApp,
     ModelAccess,
+    LaunchNotFound,
     /// A code newer than this build, kept as sent so it can be logged.
     Other(String),
 }
@@ -66,6 +67,7 @@ impl Code {
         Self::ApiUnreachable,
         Self::UpdateApp,
         Self::ModelAccess,
+        Self::LaunchNotFound,
     ];
 
     /// The code on the wire.
@@ -98,6 +100,7 @@ impl Code {
             Self::ApiUnreachable => "API_UNREACHABLE",
             Self::UpdateApp => "UPDATE_APP",
             Self::ModelAccess => "MODEL_ACCESS",
+            Self::LaunchNotFound => "LAUNCH_NOT_FOUND",
             Self::Other(code) => code,
         }
     }
@@ -160,7 +163,7 @@ mod tests {
             assert!(seen.insert(text), "{text} listed twice");
             assert!(text.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'));
         }
-        assert_eq!(seen.len(), 26);
+        assert_eq!(seen.len(), 27);
     }
 
     #[test]

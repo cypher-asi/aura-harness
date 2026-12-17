@@ -35,6 +35,9 @@ pub(crate) async fn reserve(
         let vm = Ident::parse_or(&slot.machine, "this-machine");
         return Err(messages::member_already_placed(None, &vm, state).into());
     }
+    for slot in slots.iter().filter(|s| s.member.is_none()) {
+        legacy_member(env, slot, &start.agent).await?;
+    }
     let grants = env.store.grants().await?;
     let mut occupied = Vec::new();
     for ordinal in candidates(&grants) {
@@ -55,6 +58,53 @@ pub(crate) async fn reserve(
         }
     }
     Err(messages::capacity_exhausted(&occupied, !grants.is_empty()).into())
+}
+
+/// A legacy row records no member: its machine's `aura.agent` label says
+/// whose it is, read only and never adopted. The requesting member's own
+/// legacy machine is "already placed"; one whose owner cannot be read
+/// blocks every slot, as a second machine for its member must not be made
+/// (RUS1001's rule).
+async fn legacy_member(env: Env<'_>, slot: &Slot, agent: &str) -> Result<(), Failed> {
+    let vm = Ident::parse_or(&slot.machine, "this-machine");
+    let found = timed(
+        ProviderOp::GetVm,
+        CALL_SECS,
+        env.provider.get(&slot.machine),
+    )
+    .await;
+    let owner = match &found {
+        // Gone at boxd: the row still holds its slot, but no member.
+        Ok(None) => return Ok(()),
+        Ok(Some(machine)) => machine.labels.get("aura.agent").filter(|a| is_member(a)),
+        Err(_) => None,
+    };
+    match owner {
+        Some(owner) if owner == agent => {
+            let state = machine_state(env, &slot.machine).await;
+            Err(messages::member_already_placed(None, &vm, state).into())
+        }
+        Some(_) => Ok(()),
+        None => {
+            let occupant = Occupant {
+                ordinal: u32::from(slot.ordinal),
+                vm,
+                by: Occupier::Unassigned {
+                    state: MachineState::Unknown,
+                },
+            };
+            let mut failure = messages::capacity_exhausted(&[occupant], true);
+            failure.next = crate::wire::Next::ContactSupport;
+            Err(failure.into())
+        }
+    }
+}
+
+fn is_member(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Ordinal 0, then each grant, in order, once each.
