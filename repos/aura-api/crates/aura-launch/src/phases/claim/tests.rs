@@ -1,0 +1,84 @@
+use crate::fake::{Call, FakeFault};
+use crate::phases::tests::Fixture;
+use crate::provider::NodeAnswer;
+use crate::wire::{Code, LaunchState, Next, Phase};
+
+#[tokio::test]
+async fn a_valid_claim_is_recorded_with_the_clients_token() {
+    let f = Fixture::new();
+    let (id, view) = f.launched().await;
+    assert_eq!(view.state, LaunchState::ReadyServer);
+    let launch = f.launch(id);
+    let claims = f.node.script().claims.clone();
+    assert_eq!(
+        claims,
+        vec![(launch.machine.clone(), f.token.hash().to_hex())]
+    );
+    assert_eq!(launch.body.claimed.unwrap().protocol, 2);
+}
+
+/// A change to a good answer, and the field it breaks.
+type Change = (fn(&mut NodeAnswer), &'static str);
+
+#[tokio::test]
+async fn each_field_that_differs_is_named() {
+    let good = || NodeAnswer {
+        node_id: crate::phases::tests::BASE.into(),
+        build: crate::phases::tests::BUILD.into(),
+        port: 8080,
+        protocol: 2,
+        sealed: 0,
+    };
+    let table: [Change; 5] = [
+        (|a| a.node_id = "other".into(), "node_id"),
+        (|a| a.build = "0".repeat(16), "build"),
+        (|a| a.port = 9090, "port"),
+        (|a| a.protocol = 3, "protocol"),
+        (|a| a.sealed = 1, "sealed"),
+    ];
+    for (change, field) in table {
+        let f = Fixture::new();
+        let mut answer = good();
+        change(&mut answer);
+        f.node.script().answer = Some(Some(answer));
+        let (id, view) = f.launched().await;
+        assert_eq!(view.state, LaunchState::Failed, "{field}");
+        let failure = f.failure(id);
+        assert_eq!(
+            (failure.phase, &failure.code, failure.next),
+            (Phase::Claim, &Code::ClaimRejected, Next::ContactSupport)
+        );
+        assert!(
+            failure.message.contains(&format!("`{field}`")),
+            "{}",
+            failure.message
+        );
+        assert_eq!(f.leftovers(), (0, 0));
+    }
+}
+
+#[tokio::test]
+async fn a_claim_run_twice_answers_the_same() {
+    let f = Fixture::new();
+    f.provider.fail(Call::Claim, FakeFault::LostReply, 1);
+    let (id, view) = f.launched().await;
+    assert_eq!(view.state, LaunchState::ReadyServer);
+    let claims = f.node.script().claims.clone();
+    assert_eq!(claims.len(), 2);
+    assert_eq!(claims[0], claims[1], "the same claim, so the node keeps it");
+    assert!(f.launch(id).body.claimed.is_some());
+}
+
+#[tokio::test]
+async fn a_node_that_never_answers_its_claim_is_unreachable() {
+    let f = Fixture::new();
+    f.provider.fail(Call::Claim, FakeFault::Timeout, 10);
+    let (id, view) = f.launched().await;
+    assert_eq!(view.state, LaunchState::Failed);
+    let failure = f.failure(id);
+    assert_eq!(
+        (&failure.code, failure.next),
+        (&Code::NodeUnreachable, Next::Retry)
+    );
+    assert_eq!(f.leftovers(), (0, 0));
+}

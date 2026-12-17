@@ -51,7 +51,7 @@ pub fn failures() -> Vec<LaunchFailure> {
     all.extend(client_failures());
     for failure in &mut all {
         failure.launch = Some(LAUNCH);
-        failure.request_id = Some(REQUEST_ID.to_owned());
+        failure.request_id = Some(REQUEST_ID.into());
     }
     all
 }

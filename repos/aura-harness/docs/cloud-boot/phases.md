@@ -75,6 +75,18 @@ are server phases the client asks for.
   mutation.
 - **Secrets stay out of records and logs.** The record holds hashes
   (node token, recovery secret); provider text never reaches a message.
+- **Unanswered calls are tried again, refusals are not.** A provider call
+  that timed out or lost its connection may have taken effect, so the
+  phase answers `pending` (`retry_after: 2`) and the next advance looks
+  again; after 3 unanswered calls in a row the phase fails. A refusal
+  (`PermissionDenied`, `ResourceExhausted`, ...) fails the phase at once.
+- **The lease outlives any phase.** An advance takes a 60 s lease and
+  renews it before each phase, so no phase runs past its lease; a request
+  whose lease ran out can no longer write.
+
+Built in `repos/aura-api/crates/aura-launch/src/phases/` (B4): `start`
+runs authorize, preflight and reserve; `advance` runs the rest under the
+lease; `cancel` and `mark_ready` serve `DELETE` and `.../ready`.
 
 ## The launch record
 
@@ -90,7 +102,7 @@ store functions in `aura-db/src/launches.rs`):
 | `node_token_hash` | reserve | BLAKE3 of the client's node token. |
 | `instance` | create | The provider's immutable instance id; never cleared. |
 | `phase`, `state` | every phase | `phase` is the next phase to run, or the last one run once the launch stopped; `state` is `running`, `pending`, `ready_server`, `ready`, `sleeping`, `cleanup_pending`, `failed` or `refused`. |
-| `lease_owner`, `lease_until_ms` | every advance | The phase lease, in ms of the caller's clock. Giving it back clears the owner and keeps the time, which dates the launch's last activity for the sweeper. |
+| `lease_owner`, `lease_until_ms` | every advance | The 60 s phase lease, renewed before each phase, in ms of the caller's clock. Giving it back clears the owner and keeps the time, which dates the launch's last activity for the sweeper. |
 | `body` (JSON text) | every phase | Written by aura-api, never a secret: the pinned release (build, commit, sha256, snapshot), the plan's provider, phase progress (boot start, domain, claim answer, secure sub-steps), the `LaunchFailure` the user saw, and each cleanup step and whether it is confirmed. |
 | `created_at`, `updated_at` | store | Timestamps. |
 
@@ -224,9 +236,12 @@ stated. Timeouts are per call.
 - **Idempotency:** the node's `CloudNode::apply_claim` overwrites the
   claim with identical values, so a re-run before `ready_server` is
   harmless. A claim is never re-run after `secure` has finished.
-- **On failure:** `NODE_TOKEN_MISMATCH` (the client sent another token,
-  `next: none`, client bug), `CLAIM_REJECTED` with the field that differed
-  (build, protocol, port), `NODE_UNREACHABLE`. Then `cleanup`.
+- **On failure:** `CLAIM_REJECTED` with the field that differed (node id,
+  build, port, protocol, sealed, or `receipt` for an unreadable answer),
+  `NODE_UNREACHABLE` after 3 unanswered claims. Then `cleanup`.
+- **A wrong node token** is refused before any phase runs:
+  `NODE_TOKEN_MISMATCH` (`next: none`, a client bug), and the launch is left
+  as it was. A request that is wrong does not undo the launch.
 
 ### 9. secure
 
