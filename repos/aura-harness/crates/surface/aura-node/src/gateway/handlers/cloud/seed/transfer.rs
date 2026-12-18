@@ -1,5 +1,6 @@
 //! Own the staging path until publication or terminal failure. An HTTP
 //! disconnect cannot cancel a write or leave the confirmed offset ambiguous.
+use super::super::file_lock::FileLock;
 use super::*;
 use tempfile::TempDir;
 
@@ -54,7 +55,7 @@ const STAGE_RANDOM_LEN: usize = 6;
 struct Stage {
     temp: TempDir,
     // Dropped after temp, including on errors in the publication worker.
-    _parent_lock: Option<std::fs::File>,
+    _parent_lock: Option<FileLock>,
 }
 
 impl Stage {
@@ -65,12 +66,12 @@ impl Stage {
 
 // Only the managed parent reserves stage names. Lock its stable inode before
 // inspecting siblings; a crashed writer releases this lock automatically.
-fn lock_and_clean(parent: &Path) -> Result<std::fs::File> {
+fn lock_and_clean(parent: &Path) -> Result<FileLock> {
     if parent.canonicalize().map_err(|_| FAILED)? != parent {
         return Err(StatusCode::CONFLICT);
     }
     let lock = std::fs::File::open(parent).map_err(|_| FAILED)?;
-    lock.try_lock().map_err(|err| match err {
+    let lock = FileLock::try_acquire(lock).map_err(|err| match err {
         std::fs::TryLockError::WouldBlock => StatusCode::LOCKED,
         std::fs::TryLockError::Error(_) => FAILED,
     })?;

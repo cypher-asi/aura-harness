@@ -209,7 +209,7 @@ async fn inspect(root: &Path) -> Result<WorkReply> {
     })
 }
 
-async fn lock_repository(root: &Path) -> Result<std::fs::File> {
+async fn lock_repository(root: &Path) -> Result<super::file_lock::FileLock> {
     let lock = tokio::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -219,7 +219,6 @@ async fn lock_repository(root: &Path) -> Result<std::fs::File> {
         .map_err(|_| UNREADABLE)?
         .into_std()
         .await;
-    lock.try_lock()
-        .map_err(|_| (StatusCode::CONFLICT, "repository busy"))?;
-    Ok(lock)
+    super::file_lock::FileLock::try_acquire(lock)
+        .map_err(|_| (StatusCode::CONFLICT, "repository busy"))
 }
