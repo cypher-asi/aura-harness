@@ -54,9 +54,7 @@ pub(super) struct StartFailure {
 impl From<CloudError> for StartFailure {
     fn from(err: CloudError) -> Self {
         let retry = match &err {
-            CloudError::UnconfirmedBootstrap(_)
-            | CloudError::SlotOccupied(_)
-            | CloudError::VmRefused { .. }
+            CloudError::VmRefused { .. }
             | CloudError::FleetDenied(_)
             | CloudError::FreshSignInRequired(_) => StartRetry::Manual,
             CloudError::Launch(_) if err.is_retryable_launch() => StartRetry::Machine,
@@ -257,7 +255,7 @@ mod tests {
     /// a retry and nothing was left behind; its message is shown as sent.
     #[test]
     fn launch_failures_retry_only_when_asked_and_clean() {
-        use aura_launch::wire::{messages, CleanupState, Next};
+        use aura_launch::wire::{messages, CleanupState, Next, Phase};
         let launch = |failure| aura_engine_cloud::CloudError::Launch(Box::new(failure));
         let clean = messages::slot_contended().with_cleanup(CleanupState::Done);
         let pending = messages::slot_contended().with_cleanup(messages::pending_cleanup(&[
@@ -269,6 +267,24 @@ mod tests {
             (clean, StartRetry::Machine),
             (pending, StartRetry::Manual),
             (asks_admin, StartRetry::Manual),
+            // The API did not answer whether it serves launches.
+            (
+                messages::api_unreachable(Phase::Preflight),
+                StartRetry::Machine,
+            ),
+            // The API serves no launch protocol this build speaks.
+            (
+                messages::service_not_ready(&messages::Prerequisite::LaunchProtocol),
+                StartRetry::Manual,
+            ),
+            // A launch whose machine does not match what was asked for.
+            (
+                messages::claim_rejected(
+                    &aura_launch::wire::Ident::parse_or("vm", "vm"),
+                    messages::ClaimField::Receipt,
+                ),
+                StartRetry::Manual,
+            ),
         ];
         for (failure, retry) in table {
             let shown = failure.to_string();
@@ -280,15 +296,8 @@ mod tests {
 
     #[test]
     fn vm_refusal_never_schedules_another_launch() {
-        assert_eq!(
-            StartFailure::from(aura_engine_cloud::CloudError::SlotOccupied(
-                "occupied".into()
-            ))
-            .retry,
-            StartRetry::Manual
-        );
         let failed = StartFailure::from(aura_engine_cloud::CloudError::VmRefused {
-            action: "bootstrap",
+            action: "list",
             reason: "VM slot occupied.".into(),
         });
         assert_eq!(failed.retry, StartRetry::Manual);

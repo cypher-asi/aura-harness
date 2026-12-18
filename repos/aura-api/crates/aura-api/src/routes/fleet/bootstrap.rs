@@ -1,10 +1,9 @@
 //! One-shot agent installation. Only on a fresh private allocation, never
 //! re-claim a possibly busy machine after timeout or a lost reply. The
 //! operator reconciles ambiguous allocations. No client-controlled script.
-use super::{view, CloudHubs, Error, Vm};
+use super::{Error, Vm};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
-use std::time::Duration;
 
 pub(super) fn token() -> Result<String, Error> {
     let mut key = [0; 32];
@@ -20,37 +19,6 @@ pub(super) fn domain(vm: &Vm) -> Result<&str, Error> {
     } else {
         Err(Error::Fleet)
     }
-}
-
-pub(super) async fn claim(
-    hubs: &CloudHubs,
-    vm: &Vm,
-    instance: &str,
-    build: &str,
-    owner: &str,
-    public_url: &str,
-    plans: Vec<Value>,
-) -> Result<Value, Error> {
-    let boxd = &hubs.boxd;
-    let node_token = token()?;
-    let mut input = json!({"node_id":vm.name,"node_token":node_token,"mesh_token":token()?,"owner":owner,"public_url":public_url,"role":"agent","expires_in_secs":3600});
-    if !plans.is_empty() {
-        input["plans"] = Value::Array(plans);
-    }
-    let out = boxd
-        .exec(
-            instance,
-            "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin",
-            Some(input.to_string().into_bytes()),
-            Duration::from_secs(5),
-        )
-        .await
-        .map_err(|_| Error::Fleet)?;
-    if out.exit_code != 0 || out.stdout.len() > 16384 {
-        return Err(Error::Fleet);
-    }
-    let claimed = checked(&out.stdout, &vm.name, build)?;
-    Ok(json!({"machines":[view(vm)],"claimed":claimed,"node_token":node_token,"build":build}))
 }
 
 pub(super) fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Error> {
