@@ -1,5 +1,5 @@
-//! A cancellation must match the reservation before either provider lookup.
-//! `current` rechecks the labels with the immutable ID used for mutation.
+//! Lifecycle of an account's machines, legacy rows included. `current`
+//! rechecks the labels with the immutable ID used for mutation.
 use super::*;
 
 pub(super) async fn authorize<'a>(
@@ -19,10 +19,8 @@ pub(super) async fn authorize<'a>(
         .find(&caller.user)
         .await?
         .ok_or(Error::Fleet)?;
-    if matches!(
-        request,
-        Request::Bootstrap(_) | Request::Wake { .. } | Request::Model { .. }
-    ) && !hubs.vm_accounts.contains(caller.user.as_str())
+    if matches!(request, Request::Wake { .. } | Request::Model { .. })
+        && !hubs.vm_accounts.contains(caller.user.as_str())
     {
         // A tenant row alone is not spend authority. Existing project writers
         // retain access even when no independent VM policy is configured.
@@ -31,38 +29,9 @@ pub(super) async fn authorize<'a>(
     Ok((hubs, tenant))
 }
 
-pub(super) async fn rollback(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    id: &str,
-    slot: &NewHubVm,
-    owner: &str,
-) -> &'static str {
-    let destroyed = hubs.boxd.destroy(id).await;
-    let removed = model::remove(hubs, owner, &slot.labels).await;
-    if destroyed.is_err() {
-        tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, "unclaimed image instance needs reconciliation");
-        "destroy_uncertain"
-    } else if removed.is_err() {
-        "plan_cleanup_uncertain"
-    } else if let Some(generation) = slot.labels.get(GENERATION) {
-        // An ambiguous commit must not replace the launch error or trigger a retry.
-        match hubs.makings.release_vm(tenant, generation).await {
-            Ok(()) => "destroy_confirmed",
-            Err(_) => "release_uncertain",
-        }
-    } else {
-        "generation_missing"
-    }
-}
-
 fn validate(action: &Request, account: &Account) -> Result<(), Error> {
     match action {
         Request::List { name } if name.is_empty() => (),
-        Request::Cancel { name, generation }
-            if name == &account.name
-                && crate::config::is_sha256(generation)
-                && account.generation.as_ref() == Some(generation) => {}
         Request::Get { name }
         | Request::Destroy { name }
         | Request::Wake { name }
@@ -92,10 +61,7 @@ pub(super) async fn lifecycle(
     };
     let Some((vm, id)) = current(hubs, account).await? else {
         diagnostic.stage = "instance_missing";
-        return if matches!(
-            action,
-            Request::Cancel { .. } | Request::Wake { .. } | Request::Hibernate { .. }
-        ) {
+        return if matches!(action, Request::Wake { .. } | Request::Hibernate { .. }) {
             Err(Error::Fleet)
         } else {
             Ok(empty)
@@ -104,13 +70,13 @@ pub(super) async fn lifecycle(
     diagnostic.stage = "lifecycle_operation";
     match action {
         Request::Get { .. } | Request::List { .. } => return Ok(json!({"machines":[view(&vm)]})),
-        Request::Destroy { .. } | Request::Cancel { .. } => boxd.destroy(&id).await,
+        Request::Destroy { .. } => boxd.destroy(&id).await,
         Request::Hibernate { .. } => boxd.hibernate(&id).await,
         Request::Wake { .. } => boxd.start(&id).await,
         _ => return Err(Error::Fleet),
     }
     .map_err(|_| Error::Fleet)?;
-    if matches!(action, Request::Destroy { .. } | Request::Cancel { .. }) {
+    if matches!(action, Request::Destroy { .. }) {
         if let Some(generation) = &account.generation {
             diagnostic.stage = "plan_cleanup";
             model::remove(hubs, &account.owner, &vm.labels).await?;
@@ -132,8 +98,7 @@ pub(super) async fn named(
     let (Request::Get { name }
     | Request::Destroy { name }
     | Request::Wake { name }
-    | Request::Hibernate { name }
-    | Request::Cancel { name, .. }) = &action
+    | Request::Hibernate { name }) = &action
     else {
         return Err(Error::Fleet);
     };

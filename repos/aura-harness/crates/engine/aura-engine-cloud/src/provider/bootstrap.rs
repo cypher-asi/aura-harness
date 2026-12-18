@@ -24,7 +24,7 @@ pub trait ManagedBootstrap: Send + Sync {
     /// Cancel only the allocation attested by this bootstrap receipt.
     ///
     /// # Errors
-    /// Refuse absent, stale or unverifiable generations. Never retry by name.
+    /// Refuse to cancel a machine without its matching in-memory launch. Never retry by name.
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()>;
 
     /// The client's part of the start is done: the node is registered and

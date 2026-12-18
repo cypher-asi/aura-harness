@@ -29,9 +29,8 @@ pub(in crate::routes) enum Route {
 }
 
 impl Plan {
-    /// The labels binding this plan to the machine of `generation`, as the
-    /// old path's `bind` sets them; `None` for access that is not well
-    /// formed.
+    /// The labels binding this plan to the machine of `generation`, or `None` for
+    /// malformed access.
     pub(in crate::routes) fn launch_labels(
         &self,
         generation: &str,
@@ -105,14 +104,6 @@ impl Plan {
             .to_string())
     }
 
-    pub(super) fn bind(&self, slot: &mut NewHubVm) -> Result<(), Error> {
-        self.access()?;
-        let binding = self.binding(slot.labels.get(GENERATION).ok_or(Error::Fleet)?)?;
-        slot.labels.insert(PLAN.into(), self.kind().id().into());
-        slot.labels.insert(ACCOUNT.into(), binding);
-        Ok(())
-    }
-
     fn template(&self, env: &str) -> Value {
         match self {
             Self::Claude { .. } => json!({
@@ -133,31 +124,6 @@ fn secret_name(owner: &str, generation: &str, plan: ManagedPlan) -> String {
     // Do not reuse a grant across allocations, even for the same VM name.
     let hash = blake3::hash(generation.as_bytes()).to_hex();
     format!("AURA_{owner}_VM_{}_{}", &hash[..32], plan.id()).to_ascii_uppercase()
-}
-
-pub(super) async fn attach(
-    hubs: &CloudHubs,
-    slot: &NewHubVm,
-    account: &Account,
-    id: &str,
-    diagnostic: &mut Diagnostic,
-) -> Result<Vec<Value>, Error> {
-    let Some(plan) = &account.plan else {
-        return Ok(vec![]);
-    };
-    diagnostic.stage = "plan_setup";
-    let generation = slot.labels.get(GENERATION).ok_or(Error::Fleet)?;
-    let name = secret_name(&account.owner, generation, plan.kind());
-    hubs.boxd
-        .set_plan_secret(plan.kind(), &name, plan.access()?)
-        .await
-        .map_err(|_| Error::Fleet)?;
-    diagnostic.stage = "plan_attachment";
-    hubs.boxd
-        .attach_plan_secret(id, &name)
-        .await
-        .map_err(|_| Error::Fleet)?;
-    Ok(vec![plan.template(&name)])
 }
 
 /// Remove the `kind` plan secret of `owner`'s machine of `generation`.

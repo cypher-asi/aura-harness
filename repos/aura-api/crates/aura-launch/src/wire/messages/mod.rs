@@ -62,6 +62,10 @@ pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
             "The cloud API is not ready: cloud VMs are not configured on this server.".into(),
             Next::ContactSupport,
         ),
+        Prerequisite::LaunchProtocol => (
+            "The cloud API does not offer cloud launches at a protocol this version of Aura speaks. The API must be updated before cloud VMs can launch.".into(),
+            Next::ContactSupport,
+        ),
         Prerequisite::NoRelease => (
             "The cloud API is not ready: no cloud release is approved for this account.".into(),
             Next::ContactSupport,
