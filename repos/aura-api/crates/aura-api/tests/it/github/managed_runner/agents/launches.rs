@@ -1,7 +1,8 @@
 //! `/v1/cloud/launches` in aura-api, over the HTTP router with a fake
 //! boxd, GitHub and Blob: a launch runs to ready and the old `/vms` path
 //! sees its machine; a sleeping machine the old path made (EXP294's case)
-//! stays as it was beside a new launch; and the store keeps the contract.
+//! stays as it was beside a new launch, and is still woken and destroyed
+//! through `/vms` after B9; and the store keeps the contract.
 
 use super::diagnostics::{authorize, linked_with};
 use super::*;
@@ -51,7 +52,7 @@ fn old_list(machines: &Value) -> Vec<String> {
 #[tokio::test]
 async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
     let memory = Arc::new(MemoryMakings::default());
-    let (_blob, world, boxd, req) = linked_with(Arc::clone(&memory)).await;
+    let (_blob, world, boxd) = linked_with(Arc::clone(&memory)).await;
     authorize(&world);
     let capabilities = world
         .send("GET", &format!("{LAUNCHES}/capabilities"), false, None)
@@ -66,17 +67,12 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
     let view = run(&world, &id, &token).await;
     assert_eq!(view["state"], "ready_server", "{view}");
     let name = view["machine"]["name"].as_str().unwrap().to_owned();
-    assert_eq!(
-        name,
-        req["name"].as_str().unwrap(),
-        "the account's primary name"
-    );
-    // The old path lists it, and refuses a second machine for its member.
+    assert_eq!(name, primary().0, "the account's primary name");
+    // The old path lists it.
     let listed = world
         .post_json(VMS, &json!({"action":"list","name":""}))
         .await;
     assert_eq!(old_list(&listed.json()), vec![name.clone()]);
-    assert_eq!(world.post_json(VMS, &req).await.code(), "VM_SLOT_OCCUPIED");
     // The claim carried the client's token, not one the server made.
     let claim = boxd
         .state()
@@ -98,28 +94,21 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
     assert!(old_list(&listed.json()).is_empty());
 }
 
-/// A machine the old path made for member `a` and put to sleep: its
-/// name, how it is, its tenant, and the calls so far.
+/// A machine the old path made for member `a`, put to sleep: its name,
+/// how it is, its tenant, and the calls so far.
 async fn sleeping(
     world: &World,
     memory: &MemoryMakings,
     boxd: &FakeBoxd,
-    req: &Value,
 ) -> (String, aura_api::cloud_hubs::Vm, aura_db::Tenant, usize) {
-    assert_eq!(world.post_json(VMS, req).await.status, StatusCode::OK);
-    let name = req["name"].as_str().unwrap().to_owned();
+    let name = legacy_row(world, memory, boxd, false).await;
     let hibernate = json!({"action":"hibernate","name":name});
     assert_eq!(
         world.post_json(VMS, &hibernate).await.status,
         StatusCode::OK
     );
     let before = boxd.state().machines[&name].clone();
-    (
-        name,
-        before,
-        memory.reserved_tenants()[0],
-        boxd.calls().len(),
-    )
+    (name, before, world.tenant(), boxd.calls().len())
 }
 
 /// Since call `from`, the machine `name` of `generation` was only read.
@@ -142,9 +131,9 @@ fn only_read(boxd: &FakeBoxd, from: usize, name: &str, generation: &str) {
 #[tokio::test]
 async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
     let memory = Arc::new(MemoryMakings::default());
-    let (_blob, world, boxd, req) = linked_with(Arc::clone(&memory)).await;
+    let (_blob, world, boxd) = linked_with(Arc::clone(&memory)).await;
     authorize(&world);
-    let (name, before, tenant, calls) = sleeping(&world, &memory, &boxd, &req).await;
+    let (name, before, tenant, calls) = sleeping(&world, &memory, &boxd).await;
     let rows = format!("{:?}", memory.vm_slots(tenant).await.unwrap());
     let token = NodeToken::from_bytes([9; 32]);
     let other = world
@@ -186,12 +175,42 @@ async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
     only_read(&boxd, calls, &name, &generation);
 }
 
+/// After B9 a sleeping legacy row is still listed, woken and destroyed
+/// through `/vms`, and its destroy releases its row.
+#[tokio::test]
+async fn a_legacy_row_is_still_listed_woken_and_destroyed() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd) = linked_with(Arc::clone(&memory)).await;
+    authorize(&world);
+    let (name, _, tenant, _) = sleeping(&world, &memory, &boxd).await;
+    let list = json!({"action":"list","name":""});
+    let listed = world.post_json(VMS, &list).await.json();
+    assert_eq!(old_list(&listed), vec![name.clone()]);
+    assert_eq!(listed["machines"][0]["status"], "hibernated");
+    let wake = world
+        .post_json(VMS, &json!({"action":"wake","name":name}))
+        .await;
+    assert_eq!(wake.status, StatusCode::OK, "{}", wake.text);
+    let listed = world.post_json(VMS, &list).await.json();
+    assert_eq!(listed["machines"][0]["status"], "running");
+    // `/fleet` reaches the same machine.
+    let got = world
+        .post_json(FLEET, &json!({"action":"get","name":name}))
+        .await;
+    assert_eq!(old_list(&got.json()), vec![name.clone()]);
+    let destroy = json!({"action":"destroy","name":name});
+    assert_eq!(world.post_json(VMS, &destroy).await.status, StatusCode::OK);
+    assert!(!boxd.state().machines.contains_key(&name));
+    assert!(memory.vm_slots(tenant).await.unwrap().is_empty());
+    assert!(old_list(&world.post_json(VMS, &list).await.json()).is_empty());
+}
+
 /// A launched machine sleeps and wakes through its launch, and the old
 /// path sees it asleep and awake.
 #[tokio::test]
 async fn a_launched_machine_sleeps_and_wakes_through_its_launch() {
     let memory = Arc::new(MemoryMakings::default());
-    let (_blob, world, boxd, _req) = linked_with(Arc::clone(&memory)).await;
+    let (_blob, world, boxd) = linked_with(Arc::clone(&memory)).await;
     authorize(&world);
     let token = NodeToken::from_bytes([9; 32]);
     let started = world

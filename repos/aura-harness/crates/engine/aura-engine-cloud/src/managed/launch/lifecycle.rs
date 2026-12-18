@@ -1,7 +1,7 @@
 //! Sleep, wake and destroy of a machine this client launched, through its
 //! launch, so the launch record knows its state. Every other machine,
-//! including one launched before this app started, keeps the old path,
-//! which sees the same reservations.
+//! including one launched before this app started, uses the
+//! `/v1/cloud/vms` lifecycle actions, which see the same reservations.
 
 use std::time::Duration;
 

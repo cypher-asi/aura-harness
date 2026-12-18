@@ -163,13 +163,22 @@ the new phases do, so some rows are coarser there than on the new path:
 Stages outside launching (`account_lookup`, `configuration`, `lifecycle_*`,
 `generation`, `reservation`) keep today's body with no added fields.
 
+Since B9 only the stages the kept actions (`list`, `get`, `wake`,
+`hibernate`, `destroy`, `model`) can reach are left in the table. The
+launch stages above are history, for reading old logs. The retired
+actions answer 410 with an `UPDATE_APP` failure in phase `reserve`, and
+no old `code`.
+
 ## Client side
 
-`CloudError::Launch(LaunchFailure)` replaces `FleetDenied`, `VmRefused`,
-`SlotOccupied`, `UnconfirmedBootstrap` and `SelectionUnavailable` in
-`crates/engine/aura-engine-cloud/src/error.rs` (B9 removes the old ones;
-B6 adds the new one). Its `Display` is the `message` followed by the
-sentence for `next`:
+`CloudError::Launch(LaunchFailure)` replaces `SlotOccupied`,
+`UnconfirmedBootstrap` and `SelectionUnavailable` in
+`crates/engine/aura-engine-cloud/src/error.rs` (B6 adds the new one, B9
+removes those three). `FleetDenied` and `VmRefused` stay for the
+`/v1/cloud/vms` actions B9 keeps (wake, model, list), which still refuse
+with old codes. Since B9, an API without launch protocol 1 is
+`SERVICE_NOT_READY` (the client writes it: the API must be updated). Its
+`Display` is the `message` followed by the sentence for `next`:
 
 | Next | Sentence |
 |------|----------|

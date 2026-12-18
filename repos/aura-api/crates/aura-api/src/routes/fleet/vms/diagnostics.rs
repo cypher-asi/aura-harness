@@ -1,12 +1,12 @@
 //! Only static labels and server-generated values may cross this boundary.
 use super::explain::explain;
 use super::{json, private, Error, Request, Response};
+use aura_launch::wire::{messages, Phase};
 use axum::http::StatusCode;
 use std::time::Instant;
 
 pub(super) struct Diagnostic {
     pub(super) stage: &'static str,
-    pub(super) cleanup: &'static str,
     /// The machine the request was about, once known: a server-made name,
     /// shown in the refusal's `message` (`explain`).
     pub(super) vm: Option<String>,
@@ -16,7 +16,6 @@ impl Default for Diagnostic {
     fn default() -> Self {
         Self {
             stage: "freshness",
-            cleanup: "none",
             vm: None,
         }
     }
@@ -29,8 +28,7 @@ pub(super) fn invalid_request() -> Response {
 }
 
 impl Diagnostic {
-    // Expose neither raw Boxd replies nor allocation details. Never imply
-    // that it is safe to retry unless rollback was confirmed.
+    // Expose neither raw Boxd replies nor allocation details.
     pub(super) fn refusal(
         &self,
         error: Error,
@@ -39,26 +37,14 @@ impl Diagnostic {
         if !matches!(error, Error::Fleet) {
             return Err(error);
         }
-        let code = match (self.stage, self.cleanup) {
-            ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
-            ("github_configuration" | "writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
-            ("owner_mismatch" | "name_mismatch" | "slot_validation", _) => "VM_REQUEST_INVALID",
-            ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
-            ("capacity", _) => "VM_CAPACITY_EXHAUSTED",
-            ("namesake_exists" | "reservation_occupied" | "member_placed", _) => "VM_SLOT_OCCUPIED",
-            ("namesake_lookup", _) => "VM_STATUS_UNAVAILABLE",
-            ("plan_validation", _) => "VM_PLAN_INVALID",
-            ("plan_setup", "destroy_confirmed") => "VM_PLAN_SETUP",
-            ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
-            ("plan_claim", "destroy_confirmed") => "VM_PLAN_CLAIM",
-            ("plan_setup" | "plan_attachment" | "plan_claim", _) => "VM_PLAN_UNCONFIRMED",
-            ("model_access", _) => "VM_MODEL_DENIED",
-            ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
-            (_, "destroy_confirmed") => "VM_START_FAILED",
-            (_, "none") => "FLEET_REFUSED",
-            _ => "VM_START_UNCONFIRMED",
+        let code = match self.stage {
+            "github_link_missing" | "writer_denied" => "VM_ACCESS_DENIED",
+            "github_configuration" | "writer_lookup" => "VM_ACCESS_UNAVAILABLE",
+            "reservation_occupied" => "VM_SLOT_OCCUPIED",
+            "model_access" => "VM_MODEL_DENIED",
+            _ => "FLEET_REFUSED",
         };
-        let explained = explain(self.stage, self.cleanup, self.vm.as_deref());
+        let explained = explain(self.stage, self.vm.as_deref());
         if code == "FLEET_REFUSED" && explained.is_none() {
             return Err(error);
         }
@@ -95,19 +81,22 @@ pub(super) struct RequestLog {
 
 impl RequestLog {
     pub(super) fn start(request: &Request) -> Self {
-        use ring::rand::{SecureRandom, SystemRandom};
-        let action = match request {
-            Request::Diagnose {} => "diagnose",
-            Request::Select { .. } => "select",
+        Self::named(match request {
+            Request::Diagnose(_) => "diagnose",
+            Request::Select(_) => "select",
             Request::Bootstrap(_) => "bootstrap",
             Request::Model { .. } => "model",
             Request::List { .. } => "list",
             Request::Get { .. } => "get",
-            Request::Cancel { .. } => "cancel",
+            Request::Cancel(_) => "cancel",
             Request::Destroy { .. } => "destroy",
             Request::Hibernate { .. } => "hibernate",
             Request::Wake { .. } => "wake",
-        };
+        })
+    }
+
+    pub(super) fn named(action: &'static str) -> Self {
+        use ring::rand::{SecureRandom, SystemRandom};
         // Never inherit request fields or trust a client correlation header.
         let mut bytes = [0; 16];
         let id = SystemRandom::new()
@@ -115,7 +104,7 @@ impl RequestLog {
             .ok()
             .map(|()| hex::encode(bytes));
         let request_id = id.as_deref();
-        // `protocol` 0: the old path. B9 waits until no launch arrives here.
+        // `protocol` 0: a request on the old path, not `/v1/cloud/launches`.
         tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, protocol = 0, outcome="started", "cloud_vm");
         Self {
             action,
@@ -123,90 +112,35 @@ impl RequestLog {
             started: Instant::now(),
         }
     }
+
     pub(super) fn id(&self) -> Option<&str> {
         self.id.as_deref()
+    }
+
+    /// The answer to an action of the retired one-request launch path:
+    /// 410 `UPDATE_APP`, so an old client tells its user to update.
+    pub(super) fn retired(self) -> Response {
+        let action = self.action;
+        let request_id = self.id.as_deref();
+        let duration_ms = self.started.elapsed().as_millis();
+        tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, protocol = 0, outcome="retired", duration_ms, "cloud_vm");
+        let mut failure = messages::update_app(Phase::Reserve);
+        failure.request_id = self.id.map(Into::into);
+        let mut response = private(&json!({ "error": failure }));
+        *response.status_mut() =
+            StatusCode::from_u16(failure.http_status()).unwrap_or(StatusCode::GONE);
+        response
     }
 
     pub(super) fn finish(self, diagnostic: &Diagnostic, refused: bool) {
         let action = self.action;
         let request_id = self.id.as_deref();
         let duration_ms = self.started.elapsed().as_millis();
-        let Diagnostic { stage, cleanup, .. } = diagnostic;
+        let stage = diagnostic.stage;
         if refused {
-            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, duration_ms, cleanup, "cloud_vm");
+            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, duration_ms, "cloud_vm");
         } else {
-            tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, cleanup, "cloud_vm");
+            tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, "cloud_vm");
         }
     }
-}
-
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Comparison {
-    Match,
-    Mismatch,
-    Unknown,
-}
-
-// A snapshot, never a claim. Do not query the configured recovery tenant on
-// behalf of another caller, or treat provider labels alone as an assignment.
-pub(super) async fn compare(
-    hubs: &super::CloudHubs,
-    tenant: aura_db::Tenant,
-    account: super::Account,
-) -> serde_json::Value {
-    // Storage and provider failures are indistinguishable from missing proof.
-    let state = comparison(hubs, tenant, account)
-        .await
-        .unwrap_or(Comparison::Unknown);
-    json!({"comparison":state})
-}
-
-async fn comparison(
-    hubs: &super::CloudHubs,
-    tenant: aura_db::Tenant,
-    account: super::Account,
-) -> Result<Comparison, Error> {
-    let account = account.reserved(hubs, tenant).await?;
-    check_snapshot(hubs, tenant, &account).await
-}
-
-pub(super) async fn check_snapshot(
-    hubs: &super::CloudHubs,
-    tenant: aura_db::Tenant,
-    account: &super::Account,
-) -> Result<Comparison, Error> {
-    let generation = account.generation.as_ref().ok_or(Error::Fleet)?;
-    if !crate::config::is_sha256(generation) {
-        return Err(Error::Fleet);
-    }
-    let (vm, instance) = hubs
-        .boxd
-        .runner_instance(&account.name)
-        .await
-        .map_err(|_| Error::Fleet)?;
-    let original = super::recovery::original(hubs, tenant, &account.name, generation).await;
-    if !hubs
-        .makings
-        .account_vm(tenant)
-        .await?
-        .is_some_and(|(name, current)| name == account.name && current == *generation)
-        || account.verify(&vm).is_err()
-    {
-        return Ok(Comparison::Mismatch);
-    }
-    let original = original?;
-    if original
-        .slot
-        .labels
-        .get("aura.install")
-        .is_none_or(String::is_empty)
-        || instance.trim().is_empty()
-    {
-        return Err(Error::Fleet);
-    }
-    if instance != original.instance || super::verify(&vm, &original.slot).is_err() {
-        return Ok(Comparison::Mismatch);
-    }
-    Ok(Comparison::Match)
 }

@@ -284,8 +284,9 @@ only the old select and bootstrap: once the launch is `ready_server` it
 returns the same validated `BootstrappedAgent`, and register, sync and the
 probe run in the managed placement that runs them today
 (`fleet/managed_start.rs`, `hub/place/managed.rs`), then `ready` is sent.
-Moving them into `launch/` as below is left to B9, when the old path that
-shares them is deleted. Until then `ready` carries the release commit the
+Moving them into `launch/` as below was left to B9, when the old path that
+shares them is deleted. B9 deleted the old path but kept the move out of
+scope (README section 4, "Kept, and why"), so it is a follow-up. Until then `ready` carries the release commit the
 machine runs (`aura.commit`), not the workspace commit the probe prints.
 A failed probe drops the machine as today, which for a launched machine
 is `DELETE` on its launch, advanced until cleanup confirms it gone.
@@ -344,7 +345,7 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   answers `/health`, within 3 minutes; a wake that fails or times out
   leaves the launch `sleeping` with the failure attached. A node that does
   not answer is not re-claimed in B7: that waits for the client phases to
-  join the driver (B9). Legacy rows still sleep and wake through
+  join the driver (a follow-up since B9). Legacy rows still sleep and wake through
   `/v1/cloud/vms` as today, and so does a launched machine the client did
   not launch in this run of the app; both paths share the reservation.
 

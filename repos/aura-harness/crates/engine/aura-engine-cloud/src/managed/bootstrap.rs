@@ -1,72 +1,15 @@
-//! A receipt authorizes sending a node bearer only to the requested slot's
-//! API-attested domain. Never retry a one-shot allocation on decode failure.
+//! A managed start runs through `/v1/cloud/launches` (`launch/`), the only
+//! launch path since B9: the old `/v1/cloud/vms` select and bootstrap
+//! answer 410 `UPDATE_APP`. The slot checks here bound where a launch's
+//! node token, plan and cancellation may go.
 
 use aura_config::BoxdToken;
-use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
 
-use super::{
-    invalid, CloudResult, Fleet, MachineInfo, ManagedBootstrap, ManagedProvider, Slot, Status,
-};
-use crate::build_cache::{is_build_id, is_sha256};
-use crate::machine_env::NODE_PORT;
-use crate::names::{LABEL_AGENT, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
+use super::{CloudResult, MachineInfo, ManagedBootstrap, ManagedProvider};
 use crate::provider::BootstrappedAgent;
 use crate::CloudError;
 
-#[derive(serde::Deserialize)]
-struct Receipt {
-    machines: [Slot; 1],
-    build: String,
-    claimed: NodeClaimed,
-    node_token: String,
-}
-
-const GENERATION: &str = "aura.generation";
-
-impl Receipt {
-    fn validate(self, name: &str, agent: &str, owner: &str) -> CloudResult<BootstrappedAgent> {
-        let [slot] = self.machines;
-        let node_token = BoxdToken::new(self.node_token);
-        let labels = [
-            (LABEL_AGENT, agent),
-            (LABEL_OWNER, owner),
-            (LABEL_ROLE, ROLE_AGENT),
-        ];
-        if slot.name != name
-            || slot
-                .labels
-                .get("aura.recovery")
-                .is_some_and(|digest| !is_sha256(digest) || !is_sha256(agent))
-            || !matches!(slot.status, Status::Running)
-            || !is_slot_domain(&slot.domain, name)
-            || !slot
-                .labels
-                .get("aura.release")
-                .is_some_and(|sha| is_sha256(sha))
-            || !labels.iter().all(|&(key, value)| {
-                !value.is_empty() && slot.labels.get(key).map(String::as_str) == Some(value)
-            })
-            || !is_build_id(&self.build)
-            || self.claimed.build.as_deref() != Some(&self.build)
-            || self.claimed.node_id != name
-            || self.claimed.port != NODE_PORT
-            || self.claimed.protocol != NODE_PROTOCOL
-            || self.claimed.sealed != 0
-            || node_token.expose().len() != 64
-            || !node_token
-                .expose()
-                .bytes()
-                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        {
-            return Err(unverified_receipt());
-        }
-        Ok(BootstrappedAgent {
-            machine: slot.into(),
-            node_token,
-            claimed: self.claimed,
-        })
-    }
-}
+pub(super) const GENERATION: &str = "aura.generation";
 
 // Match the API's slot-qualified DNS name, and reject IP literals and hosts
 // the HTTP URL parser rewrites rather than connecting to the attested name.
@@ -89,32 +32,20 @@ fn is_dns_label(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-#[derive(serde::Deserialize)]
-struct Selection {
-    name: String,
-    build: String,
-    commit: String,
-    sha256: String,
-}
-
 #[async_trait::async_trait]
 impl ManagedBootstrap for ManagedProvider {
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()> {
-        if let Some(cancelled) = self.cancel_launched(machine).await {
-            return cancelled;
+        match self.cancel_launched(machine).await {
+            Some(cancelled) => cancelled,
+            // Only a launch this run started can be cancelled: the old
+            // generation cancel is retired, and a name alone must never
+            // release a machine.
+            None => Err(CloudError::BadState {
+                machine: machine.name.clone(),
+                state: "not launched by this app in this run".into(),
+                op: "cancel",
+            }),
         }
-        let generation = machine
-            .labels
-            .get(GENERATION)
-            .filter(|value| is_sha256(value))
-            .ok_or_else(|| invalid("cancel"))?;
-        let body =
-            serde_json::json!({"action": "cancel", "name": machine.name, "generation": generation});
-        let fleet: Fleet = self.request("cancel", &body).await?;
-        if !fleet.machines.is_empty() {
-            return Err(invalid("cancel"));
-        }
-        Ok(())
     }
 
     async fn ready(&self, machine: &MachineInfo) -> CloudResult<()> {
@@ -141,78 +72,15 @@ impl ManagedBootstrap for ManagedProvider {
         model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent> {
         let plan = model.map(super::model::plan_for).transpose()?.flatten();
-        if self.uses_launches().await {
-            return self
-                .bootstrap_launch(name, agent, owner, install, plan)
-                .await;
-        }
-        self.bootstrap_vms(name, agent, owner, install, plan).await
-    }
-}
-
-impl ManagedProvider {
-    /// The old path: select, then bootstrap through `/v1/cloud/vms`.
-    async fn bootstrap_vms(
-        &self,
-        name: &str,
-        agent: &str,
-        owner: &str,
-        install: &str,
-        plan: Option<aura_core_auth::ProviderKind>,
-    ) -> CloudResult<BootstrappedAgent> {
-        // Pin the answer across the two requests: a promotion in between
-        // must never silently substitute a different executable.
-        tracing::info!(operation = "select", "selecting managed release");
-        let pin: Selection = self
-            .request(
-                "select",
-                &serde_json::json!({"action":"select","agent":agent}),
-            )
+        self.require_launches().await?;
+        self.bootstrap_launch(name, agent, owner, install, plan)
             .await
-            .map_err(selection_error)?;
-        if !account_slot(name, &pin.name)
-            || !is_build_id(&pin.build)
-            || !is_sha256(&pin.sha256)
-            || pin.commit.len() != 40
-            || !pin.commit.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(invalid("select"));
-        }
-        let name = pin.name.as_str();
-        tracing::info!(
-            operation = "bootstrap",
-            "selected release; requesting managed slot"
-        );
-        let mut body = serde_json::json!({
-            "action": "bootstrap", "name": name, "agent": agent,
-            "owner": owner, "install": install, "sha256": pin.sha256,
-        });
-        if let Some(kind) = plan {
-            body["plan"] = self.plan(name, kind).await?;
-        }
-        let receipt = self.request_slot(&body).await?;
-        tracing::info!(operation = "receipt", "validating managed slot");
-        let labels = &receipt.machines[0].labels;
-        if receipt.build != pin.build
-            || !labels.get(GENERATION).is_some_and(|value| is_sha256(value))
-            || labels.get("aura.release") != Some(&pin.sha256)
-            || labels.get("aura.commit") != Some(&pin.commit)
-            || labels.get("aura.install").map(String::as_str) != Some(install)
-        {
-            return Err(unverified_receipt());
-        }
-        let slot = receipt.validate(name, agent, owner)?;
-        if let Some(grant) = body.get("plan") {
-            let generation = &slot.machine.labels[GENERATION];
-            *self.published_plan.lock() = Some(super::model::fingerprint(generation, grant));
-        }
-        Ok(slot)
     }
 }
 
 impl ManagedProvider {
-    /// The new path: the server phases through `/v1/cloud/launches`. The
-    /// plan's access is sent with each advance and never recorded.
+    /// The server phases through `/v1/cloud/launches`. The plan's access is
+    /// sent with each advance and never recorded.
     async fn bootstrap_launch(
         &self,
         name: &str,
@@ -224,79 +92,20 @@ impl ManagedProvider {
         let (access, grant) = match plan {
             Some(kind) => {
                 let grant = self.plan(name, kind).await?;
-                let access = serde_json::from_value(grant.clone()).map_err(|_| invalid("plan"))?;
+                let access =
+                    serde_json::from_value(grant.clone()).map_err(|_| super::invalid("plan"))?;
                 (Some(access), Some(grant))
             }
             None => (None, None),
         };
         let slot = self.launch(name, agent, owner, install, access).await?;
         if let Some(grant) = grant {
-            let generation = &slot.machine.labels[GENERATION];
-            *self.published_plan.lock() = Some(super::model::fingerprint(generation, &grant));
+            // `launch` checked the receipt, which requires a generation.
+            if let Some(generation) = slot.machine.labels.get(GENERATION) {
+                *self.published_plan.lock() = Some(super::model::fingerprint(generation, &grant));
+            }
         }
         Ok(slot)
-    }
-}
-
-fn selection_error(err: CloudError) -> CloudError {
-    let reason = match err {
-        CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        CloudError::Transport { .. } => "service unreachable".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "HTTP 503".into(),
-        other => return other,
-    };
-    CloudError::SelectionUnavailable(reason)
-}
-
-fn unverified_receipt() -> CloudError {
-    CloudError::UnconfirmedBootstrap("returned an invalid or mismatched slot receipt".into())
-}
-
-// A dropped connection or invalid response is not proof that allocation failed.
-fn bootstrap_error(err: CloudError) -> CloudError {
-    let reason = match err {
-        CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        CloudError::Transport { .. } => "lost contact with the service".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "returned HTTP 503".into(),
-        CloudError::Rpc { code, .. } => format!("returned HTTP {code}"),
-        CloudError::InvalidResponse { .. } => return unverified_receipt(),
-        other => return other,
-    };
-    CloudError::UnconfirmedBootstrap(reason)
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Diagnosis {
-    comparison: Comparison,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Comparison {
-    Match,
-    Mismatch,
-    Unknown,
-}
-
-impl ManagedProvider {
-    async fn request_slot(&self, body: &serde_json::Value) -> CloudResult<Receipt> {
-        match self.request("bootstrap", body).await {
-            Err(CloudError::SlotOccupied(_)) => Err(self.occupied().await),
-            result => result.map_err(bootstrap_error),
-        }
-    }
-
-    // Always return an error, even when the original assignment is intact.
-    pub(crate) async fn occupied(&self) -> CloudError {
-        let result: CloudResult<Diagnosis> = self
-            .request("diagnose", &serde_json::json!({"action":"diagnose"}))
-            .await;
-        CloudError::SlotOccupied(std::borrow::Cow::Borrowed(match result.map(|d| d.comparison) {
-            Ok(Comparison::Match) => "The account VM matches its original assignment. Check that assignment in the original hub.",
-            Ok(Comparison::Mismatch) => "VM identity or assignment conflicts with the reservation. Contact support for reconciliation.",
-            _ => "The original assignment could not be verified. Contact support for reconciliation.",
-        }))
     }
 }
 
@@ -311,4 +120,41 @@ pub(super) fn account_slot(base: &str, selected: &str) -> bool {
                 n.parse::<u8>()
                     .is_ok_and(|ordinal| (1..=63).contains(&ordinal) && ordinal.to_string() == n)
             })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_numbered_extra_slots_of_the_base_belong_to_the_account() {
+        for (selected, belongs) in [
+            ("one", true),
+            ("one-2", true),
+            ("one-63", true),
+            ("one-0", false),
+            ("one-02", false),
+            ("one-64", false),
+            ("two-1", false),
+            ("one-1-2", false),
+        ] {
+            assert_eq!(account_slot("one", selected), belongs, "{selected}");
+        }
+    }
+
+    #[test]
+    fn a_slot_domain_is_the_slot_name_under_a_plain_dns_name() {
+        for (domain, ok) in [
+            ("one.fleet.example.invalid", true),
+            ("one..invalid", false),
+            ("one.", false),
+            ("one.example/path", false),
+            ("one.example:80", false),
+            ("http://one.example", false),
+            ("one.boxd.sh@attacker.invalid", false),
+            ("other.boxd.sh", false),
+        ] {
+            assert_eq!(is_slot_domain(domain, "one"), ok, "{domain}");
+        }
+    }
 }
