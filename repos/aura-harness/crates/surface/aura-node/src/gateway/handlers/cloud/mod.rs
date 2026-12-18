@@ -65,6 +65,7 @@ use crate::cloud_node::CloudNode;
 use crate::gateway::RouterState;
 
 mod builds;
+mod file_lock;
 mod keepalive;
 mod mesh;
 mod patch;

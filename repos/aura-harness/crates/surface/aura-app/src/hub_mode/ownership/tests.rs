@@ -60,6 +60,18 @@ fn duplicate_dispatch_is_blocked_during_and_after_a_run() {
     assert_eq!(desktop.open().status(), run);
 }
 
+/// A child forked by another thread holds a copy of every descriptor until
+/// it execs; `try_clone` shares the open file description the same way.
+#[test]
+fn lock_is_released_while_an_inherited_handle_is_still_open() {
+    let (desktop, _) = paired();
+    let peer = desktop.open();
+    let inherited = peer._lock.0.try_clone().unwrap();
+    drop(peer);
+    assert!(Peer::open(desktop.root.path(), desktop.mode).is_ok());
+    drop(inherited);
+}
+
 #[test]
 fn reconciliation_only_clears_the_exact_outstanding_run() {
     let (desktop, _) = paired();

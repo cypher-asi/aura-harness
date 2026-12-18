@@ -96,8 +96,7 @@ pub fn pair(desktop: &Path, cloud: &Path) -> Result<(), Error> {
         let dir = root.join(DIRECTORY);
         fs::create_dir(&dir)?;
         File::open(root)?.sync_all()?;
-        let lock = File::create_new(dir.join("lock"))?;
-        lock.try_lock()?;
+        let lock = Lock::acquire(File::create_new(dir.join("lock"))?)?;
         let journal = Journal {
             key,
             cloud: is_cloud,
@@ -119,11 +118,33 @@ pub fn pair(desktop: &Path, cloud: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Exclusive local lock, released when the guard drops.
+///
+/// `flock` belongs to the open file description, and a child forked by any
+/// thread shares it until it execs, so closing our descriptor alone can leave
+/// the hub locked for that window. An explicit unlock releases it regardless.
+struct Lock(File);
+
+impl Lock {
+    fn acquire(file: File) -> Result<Self, Error> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Drop cannot report failure; the close that follows still releases
+        // the lock once any inherited copies are closed.
+        let _ = self.0.unlock();
+    }
+}
+
 /// Exclusive local transition. Drop before starting a session or making RPCs.
 pub struct Peer {
     dir: PathBuf,
     journal: Journal,
-    _lock: File,
+    _lock: Lock,
 }
 
 impl Peer {
@@ -133,11 +154,12 @@ impl Peer {
     /// Refuses a busy, unreadable or wrong-side journal.
     pub fn open(root: &Path, mode: HubMode) -> Result<Self, Error> {
         let dir = root.join(DIRECTORY);
-        let lock = File::options()
-            .read(true)
-            .write(true)
-            .open(dir.join("lock"))?;
-        lock.try_lock()?;
+        let lock = Lock::acquire(
+            File::options()
+                .read(true)
+                .write(true)
+                .open(dir.join("lock"))?,
+        )?;
         let file = File::open(dir.join("state"))?;
         if file.metadata()?.len() > 4096 {
             return Err(Error::Refused("oversized journal"));
