@@ -1,6 +1,5 @@
-//! Account reservations commit before create across both name schemes.
-//! Unknown create outcomes stay reserved until operator reconciliation.
-//! Only a fresh create receipt authorizes claim; never adopt a namesake.
+//! Account inventory and lifecycle. Mutations recheck ownership against the
+//! immutable instance ID; a retired launch request never touches a machine.
 mod diagnostics;
 mod explain;
 mod slots;
@@ -9,27 +8,27 @@ mod lifecycle;
 pub(in crate::routes) mod model;
 pub(in crate::routes) mod recovery;
 use super::{
-    bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
+    configured, private, verify, view, AppState, Caller, CloudHubs, Error,
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
 };
-use crate::cloud_hubs::boxd::BuildSnapshot;
 use axum::{extract::State, response::Response, Json};
 use diagnostics::Diagnostic;
 #[cfg(test)]
 use lifecycle::lifecycle;
+use serde::de::IgnoredAny;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use slots::launch;
-use std::time::Duration;
 
+/// One `/v1/cloud/vms` request. `Select`, `Diagnose`, `Bootstrap` and
+/// `Cancel` were the one-request launch path, retired for
+/// `/v1/cloud/launches`: they accept whatever an old client sends, so that
+/// it is told to update instead of getting a parse error.
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(in crate::routes) enum Request {
-    Select {
-        agent: Option<String>,
-    },
-    Diagnose {},
-    Bootstrap(Bootstrap),
+    Select(IgnoredAny),
+    Diagnose(IgnoredAny),
+    Bootstrap(IgnoredAny),
     Model {
         name: String,
         agent: String,
@@ -42,10 +41,7 @@ pub(in crate::routes) enum Request {
     Get {
         name: String,
     },
-    Cancel {
-        name: String,
-        generation: String,
-    },
+    Cancel(IgnoredAny),
     Destroy {
         name: String,
     },
@@ -57,22 +53,18 @@ pub(in crate::routes) enum Request {
     },
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(in crate::routes) struct Bootstrap {
-    name: String,
-    agent: String,
-    owner: String,
-    install: String,
-    sha256: String,
-    plan: Option<model::Plan>,
+impl Request {
+    /// Whether this action belonged to the retired launch path.
+    fn is_retired(&self) -> bool {
+        matches!(
+            self,
+            Self::Select(_) | Self::Diagnose(_) | Self::Bootstrap(_) | Self::Cancel(_)
+        )
+    }
 }
 
 struct Account {
-    ordinal: i16,
     binding: Option<(String, String)>,
-    plan: Option<model::Plan>,
-    recovery: Option<crate::config::Secret>,
     generation: Option<String>,
     user: String,
     name: String,
@@ -80,8 +72,7 @@ struct Account {
 }
 
 /// The account's primary machine name and owner label for the ZID
-/// `subject`: what the old path names machines by, and the launch routes
-/// too, so both paths name one account's machines alike.
+/// `subject`. Launch and lifecycle routes must derive the same names.
 pub(in crate::routes) fn account_names(subject: &str) -> (String, String) {
     let account = Account::new(String::new(), subject);
     (account.name, account.owner)
@@ -91,70 +82,12 @@ impl Account {
     fn new(user: String, subject: &str) -> Self {
         let hash = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
         Self {
-            ordinal: 0,
             binding: None,
-            plan: None,
-            recovery: None,
             generation: None,
             user,
             name: format!("aura-vm-{}", &hash[..32]),
             owner: hash[..8].into(),
         }
-    }
-
-    fn validate_pin(
-        &self,
-        owner: &str,
-        name: &str,
-        sha256: &str,
-        image: &BuildSnapshot,
-        diagnostic: &mut Diagnostic,
-    ) -> Result<(), Error> {
-        diagnostic.stage = "owner_mismatch";
-        if owner != self.owner {
-            return Err(Error::Fleet);
-        }
-        diagnostic.stage = "name_mismatch";
-        if name != self.name {
-            return Err(Error::Fleet);
-        }
-        diagnostic.stage = "digest_mismatch";
-        if sha256 != image.sha256 {
-            return Err(Error::Fleet);
-        }
-        Ok(())
-    }
-
-    fn validate_member(agent: &str, install: &str) -> Result<(), Error> {
-        if !crate::config::is_sha256(agent)
-            || !(1..=32).contains(&install.len())
-            || !install
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        {
-            return Err(Error::Fleet);
-        }
-        Ok(())
-    }
-
-    fn slot(&self, agent: &str, install: &str, image: &BuildSnapshot) -> Result<NewHubVm, Error> {
-        Self::validate_member(agent, install)?;
-        Ok(NewHubVm {
-            name: self.name.clone(),
-            size: "2x8".into(),
-            labels: [
-                (LABEL_USER.into(), self.user.clone()),
-                (LABEL_ROLE.into(), "agent".into()),
-                ("aura.managed".into(), "image-v1".into()),
-                ("aura.owner".into(), self.owner.clone()),
-                ("aura.install".into(), install.into()),
-                ("aura.agent".into(), agent.into()),
-                ("aura.release".into(), image.sha256.clone()),
-                ("aura.build".into(), image.build.clone()),
-                ("aura.commit".into(), image.commit.clone()),
-            ]
-            .into(),
-        })
     }
 
     fn verify(&self, vm: &Vm) -> Result<(), Error> {
@@ -192,11 +125,20 @@ pub(in crate::routes) async fn handle(
         return Ok(diagnostics::invalid_request());
     };
     let log = diagnostics::RequestLog::start(&request);
+    if request.is_retired() {
+        return Ok(log.retired());
+    }
     let mut diagnostic = Diagnostic::default();
     let result = dispatch(&state, caller, request, &mut diagnostic).await;
     let request_id = log.id().map(str::to_owned);
     log.finish(&diagnostic, result.is_err());
     result.or_else(|err| diagnostic.refusal(err, request_id.as_deref()))
+}
+
+/// The answer to `/v1/cloud/fleet`'s retired `bootstrap`, the same 410
+/// `UPDATE_APP` as the retired `/vms` actions.
+pub(super) fn retired_bootstrap() -> Response {
+    diagnostics::RequestLog::named("fleet_bootstrap").retired()
 }
 
 async fn dispatch(
@@ -206,23 +148,9 @@ async fn dispatch(
     diagnostic: &mut Diagnostic,
 ) -> Result<Response, Error> {
     let (hubs, tenant) = lifecycle::authorize(state, &caller, &request, diagnostic).await?;
-    let mut account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
+    let account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     diagnostic.vm = Some(account.name.clone());
     let result = match request {
-        Request::Diagnose {} => {
-            diagnostic.stage = "slot_comparison";
-            diagnostics::compare(hubs, tenant, account).await
-        }
-        Request::Select { agent } => {
-            account
-                .selection(state, hubs, tenant, agent.as_deref(), diagnostic)
-                .await?
-        }
-        Request::Bootstrap(bootstrap) => {
-            bootstrap
-                .launch(state, hubs, tenant, account, diagnostic)
-                .await?
-        }
         Request::Model {
             name,
             agent,
@@ -265,30 +193,6 @@ async fn writer(
     Ok(())
 }
 
-/// The old client attests the requested name, DNS host and node ID together.
-pub(super) async fn legacy_start(
-    state: &AppState,
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    subject: &str,
-    request: super::Request,
-) -> Result<Response, Error> {
-    let account = Account::new(tenant.user_id.to_string(), subject);
-    let agent = request.agent.ok_or(Error::Fleet)?;
-    let install = super::agents::install(&request.name, &agent)?;
-    if request.owner.as_deref() != Some(&account.owner) {
-        return Err(Error::Fleet);
-    }
-    let mut diagnostic = Diagnostic::default();
-    writer(state, tenant, &mut diagnostic).await?;
-    let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-    let mut slot = account.slot(&agent, &install, &image)?;
-    slot.name = request.name;
-    Ok(private(
-        &launch(hubs, tenant, &account, slot, &image, &mut diagnostic).await?,
-    ))
-}
-
 const GENERATION: &str = "aura.generation";
 
 async fn current(hubs: &CloudHubs, account: &Account) -> Result<Option<(Vm, String)>, Error> {
@@ -303,139 +207,6 @@ async fn current(hubs: &CloudHubs, account: &Account) -> Result<Option<(Vm, Stri
         .map_err(|_| Error::Fleet)?;
     account.verify(&vm)?;
     Ok(Some((vm, id)))
-}
-
-async fn ready(hubs: &CloudHubs, image: &BuildSnapshot) -> Result<(), Error> {
-    if !hubs
-        .boxd
-        .ready(&image.snapshot)
-        .await
-        .map_err(|_| Error::NoRelease)?
-    {
-        return Err(Error::NoRelease);
-    }
-    Ok(())
-}
-
-async fn restore(
-    hubs: &CloudHubs,
-    slot: &NewHubVm,
-    image: &BuildSnapshot,
-    account: &Account,
-    tenant: aura_db::Tenant,
-    diagnostic: &mut Diagnostic,
-) -> Result<Value, Error> {
-    diagnostic.stage = "restore";
-    diagnostic.cleanup = "create_uncertain";
-    let (vm, id) = hubs
-        .boxd
-        .build_machine(slot, Some(&image.snapshot))
-        .await
-        .map_err(|_| Error::Fleet)?;
-    diagnostic.cleanup = "none";
-    let result = async {
-        diagnostic.stage = "restore_binding";
-        verify(&vm, slot)?;
-        diagnostic.stage = "snapshot_recheck";
-        ready(hubs, image).await?;
-        diagnostic.stage = "running";
-        let vm = running(hubs, slot, &id, diagnostic).await?;
-        let url = start_node(hubs, &vm, &id, image, diagnostic).await?;
-        let plans = model::attach(hubs, slot, account, &id, diagnostic).await?;
-        diagnostic.stage = "running_recheck";
-        let vm = running(hubs, slot, &id, diagnostic).await?;
-        diagnostic.stage = if plans.is_empty() {
-            "claim"
-        } else {
-            "plan_claim"
-        };
-        let receipt =
-            bootstrap::claim(hubs, &vm, &id, &image.build, &account.owner, &url, plans).await?;
-        configure_node_proxy(hubs, &id, diagnostic).await?;
-        diagnostic.stage = "retain";
-        hubs.boxd
-            .retain_claimed(&id)
-            .await
-            .map_err(|_| Error::Fleet)?;
-        recovery::provision(hubs, tenant, slot, &id, account, &receipt).await?;
-        Ok(receipt)
-    }
-    .await;
-    if result.is_err() {
-        diagnostic.cleanup = lifecycle::rollback(hubs, tenant, &id, slot, &account.owner).await;
-    }
-    result
-}
-
-// The claim is local. Pin the public route to the authenticated node
-// before removing any browser challenge inherited from the snapshot.
-async fn configure_node_proxy(
-    hubs: &CloudHubs,
-    id: &str,
-    diagnostic: &mut Diagnostic,
-) -> Result<(), Error> {
-    diagnostic.stage = "proxy_port";
-    hubs.boxd
-        .pin_node_port(id)
-        .await
-        .map_err(|_| Error::Fleet)?;
-    diagnostic.stage = "proxy_challenge";
-    hubs.boxd
-        .disable_node_challenge(id)
-        .await
-        .map_err(|_| Error::Fleet)
-}
-
-async fn start_node(
-    hubs: &CloudHubs,
-    vm: &Vm,
-    id: &str,
-    image: &BuildSnapshot,
-    diagnostic: &mut Diagnostic,
-) -> Result<String, Error> {
-    diagnostic.stage = "domain";
-    let url = format!("https://{}", bootstrap::domain(vm)?);
-    let command = format!(
-        "set -eu\numask 077\necho '{}  /usr/local/bin/aura' | sha256sum -c --status\n{}",
-        image.sha256,
-        bootstrap::run_node("0.0.0.0")
-    );
-    diagnostic.stage = "node_exec";
-    let out = hubs
-        .boxd
-        .exec(id, &command, None, Duration::from_secs(14))
-        .await
-        .map_err(|_| Error::Fleet)?;
-    diagnostic.stage = "node_start";
-    if !out.success() {
-        return Err(Error::Fleet);
-    }
-    Ok(url)
-}
-
-async fn running(
-    hubs: &CloudHubs,
-    slot: &NewHubVm,
-    id: &str,
-    diagnostic: &mut Diagnostic,
-) -> Result<Vm, Error> {
-    for _ in 0..10 {
-        let (vm, current) = hubs
-            .boxd
-            .runner_instance(&slot.name)
-            .await
-            .map_err(|_| Error::Fleet)?;
-        verify(&vm, slot)?;
-        if current != id {
-            return Err(Error::Fleet);
-        }
-        if vm.status == VmStatus::Running && !vm.domain.is_empty() {
-            return Ok(vm);
-        }
-        tokio::time::sleep(Duration::from_millis(400)).await;
-    }
-    diagnostic.stage = "running_timeout";
-    Err(Error::Fleet)
 }
 
 #[cfg(test)]
