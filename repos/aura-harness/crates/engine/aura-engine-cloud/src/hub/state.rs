@@ -215,7 +215,7 @@ impl CloudHub {
         self.config.github_app.is_some()
     }
 
-    pub(super) fn repo_sync(&self) -> Arc<RepoSync> {
+    pub(crate) fn repo_sync(&self) -> Arc<RepoSync> {
         Arc::clone(&self.repos.lock())
     }
 
@@ -327,7 +327,7 @@ impl CloudHub {
         self.send_directories(&agent.project);
     }
 
-    pub(super) fn node(&self, agent: &str) -> CloudResult<NodeClient> {
+    pub(crate) fn node(&self, agent: &str) -> CloudResult<NodeClient> {
         let view = self.fleet.view(agent).ok_or_else(|| CloudError::NotFound {
             what: "machine",
             name: agent.to_string(),
@@ -340,11 +340,14 @@ impl CloudHub {
                 state: view.state.label().to_string(),
                 op: "call its node before it is claimed",
             })?;
-        Ok(NodeClient::new(
-            view.machine.name.clone(),
-            view.machine.url(),
-            token,
-        ))
+        let url = view.machine.url();
+        #[cfg(test)]
+        let url = self
+            .managed
+            .as_ref()
+            .and_then(|managed| managed.node_base.clone())
+            .unwrap_or(url);
+        Ok(NodeClient::new(view.machine.name.clone(), url, token))
     }
 
     pub(super) async fn awake_node(

@@ -46,11 +46,7 @@ impl CloudHub {
         self.check_new_placement(&request, &hex).await?;
         let owner_tag = names::owner_tag(&request.owner);
         boot.fact("agent", request.name.clone());
-        let stages = PLACE_STAGES.map(|stage| match stage {
-            BootStage::Claim if self.managed_fleet() => BootStage::Readiness,
-            other => other,
-        });
-        boot.plan(&stages);
+        boot.plan(&place_stages(self.managed_fleet()));
         let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
         let view = self
             .provision_start(prepared.provision.clone(), boot, claim)
@@ -94,7 +90,7 @@ impl CloudHub {
         let remote_url = prepared.github.canonical.as_ref().map(RepoRef::https_url);
         if let Some(bundle) = prepared.bundle.clone() {
             return self
-                .seed_managed(request, view, bundle, &prepared.branch, boot)
+                .finish_launch(request, view, bundle, &prepared.branch, boot)
                 .await;
         }
         self.seed(

@@ -48,9 +48,7 @@ pub async fn run(
     let started = Instant::now();
     let listed = names(&provider).await?;
     check_empty(&listed)?;
-    if !provider.uses_launches().await {
-        return Err(SmokeError::NoLaunches);
-    }
+    require_launches(&provider).await?;
     time("guards", started, &mut steps);
     let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
     let name = format!("aura-vm-{}", &hash[..32]);
@@ -88,7 +86,9 @@ async fn lifecycle(
     time: &mut impl FnMut(&'static str, Instant),
 ) -> Result<(), SmokeError> {
     let started = Instant::now();
-    ManagedBootstrap::ready(provider, machine)
+    // No workspace is seeded here: the machine's release commit stands in.
+    let commit = machine.labels.get("aura.commit").map_or("", String::as_str);
+    ManagedBootstrap::ready(provider, machine, commit)
         .await
         .map_err(|e| step("ready", e))?;
     healthy(node, "probe").await?;
@@ -132,4 +132,20 @@ async fn names(provider: &ManagedProvider) -> Result<Vec<String>, SmokeError> {
 
 fn step(step: &'static str, error: crate::CloudError) -> SmokeError {
     SmokeError::Step { step, error }
+}
+
+/// The API must serve launch protocol 1; an API that did not answer is a
+/// failed step, not a guard refusal.
+async fn require_launches(provider: &ManagedProvider) -> Result<(), SmokeError> {
+    provider
+        .require_launches()
+        .await
+        .map_err(|error| match error {
+            crate::CloudError::Launch(failure)
+                if failure.code == aura_launch::wire::Code::ServiceNotReady =>
+            {
+                SmokeError::NoLaunches
+            }
+            error => step("capabilities", error),
+        })
 }

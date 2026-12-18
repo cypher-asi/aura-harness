@@ -1,30 +1,41 @@
+//! Managed starts through the fleet against `aura-launch`'s fake API and a
+//! stub node, served in process: what is published, when, and what a
+//! failed or abandoned start cleans up. Every request is recorded, so a
+//! test can check that no `/v1/cloud/vms` launch request is made.
+
 mod cancellation;
+mod client;
 mod launch;
 mod model;
-mod stages;
-use super::tests::{provider, receipt, sign_in};
+mod probe;
+
+use super::tests::{provider, sign_in};
 use super::*;
 use crate::fleet::{FleetSettings, MemoryLedger, ProvisionRequest, VmFleet, VmState};
 use aura_core_types::VmEvent;
+use aura_launch::fake::{FakeBackend, BASE, TOKEN};
+use aura_launch::wire::LaunchState;
 use axum::{
+    extract::Request,
     http::HeaderMap,
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, post},
     Json, Router,
 };
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
-const SLOT: &str = "one";
-const OWNER: &str = "owner";
-const BUILD: &str = "0123456789abcdef";
+const AGENT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const OWNER: &str = "0123abcd";
 
 fn request() -> ProvisionRequest {
     ProvisionRequest {
-        agent: "agent-id".into(),
+        agent: AGENT.into(),
         agent_zns: "0://terminal/test".into(),
         code: None,
         project: "project".into(),
-        name: SLOT.into(),
+        name: BASE.into(),
         owner: OWNER.into(),
         model: None,
         origin: MachineOrigin::Fresh,
@@ -38,10 +49,14 @@ fn request() -> ProvisionRequest {
     }
 }
 
+/// Every request the fake API and node received, as `METHOD path`.
+type Seen = Arc<parking_lot::Mutex<Vec<String>>>;
+
 struct Fixture {
     fleet: VmFleet,
     ledger: Arc<MemoryLedger>,
-    calls: UnboundedReceiver<Value>,
+    backend: Arc<FakeBackend>,
+    seen: Seen,
     server: tokio::task::JoinHandle<()>,
     _dir: tempfile::TempDir,
 }
@@ -52,55 +67,77 @@ impl Drop for Fixture {
     }
 }
 
+impl Fixture {
+    fn seen(&self) -> Vec<String> {
+        self.seen.lock().clone()
+    }
+
+    fn launch_state(&self) -> Option<LaunchState> {
+        let contents = self.backend.store.contents();
+        contents.launches.values().last().map(|launch| launch.state)
+    }
+
+    /// The start left nothing: no machine, reservation, fleet entry or
+    /// ledger row, its launch cancelled, and no old-path request made.
+    async fn discarded(&self) {
+        for _ in 0..500 {
+            if self.backend.provider.state().vms.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(self.backend.provider.state().vms.is_empty(), "cancelled");
+        assert!(self.backend.store.contents().rows.is_empty());
+        assert_eq!(self.launch_state(), Some(LaunchState::Failed));
+        assert!(self.fleet.view(AGENT).is_none());
+        assert!(self.fleet.node_token(AGENT).is_none());
+        assert!(self.ledger.rows().is_empty());
+        self.no_old_path();
+    }
+
+    fn no_old_path(&self) {
+        let seen = self.seen();
+        assert!(
+            !seen.iter().any(|call| call.contains("/v1/cloud/vms")),
+            "{seen:?}"
+        );
+    }
+}
+
+async fn record(seen: Seen, request: Request, next: Next) -> Response {
+    seen.lock()
+        .push(format!("{} {}", request.method(), request.uri().path()));
+    next.run(request).await
+}
+
+/// The fake API with `node` on one local port, and a fleet signed in to it
+/// that probes `node` there.
 async fn fixture(node: Router) -> Fixture {
-    let (tx, calls) = mpsc::unbounded_channel();
-    let app = node.route(
-        "/v1/cloud/{service}",
-        post(
-            move |headers: HeaderMap, Json(body): Json<Value>| async move {
-                if body["action"] == "select" {
-                    return (StatusCode::OK, Json(super::tests::selection()));
-                }
-                tx.send(body.clone()).unwrap();
-                assert_eq!(headers["authorization"], "Bearer fleet-token");
-                if body["name"] != SLOT {
-                    return (StatusCode::FORBIDDEN, Json(json!({})));
-                }
-                (
-                    StatusCode::OK,
-                    Json(match body["action"].as_str() {
-                        Some("bootstrap") => receipt(),
-                        Some("cancel") => json!({"machines": []}),
-                        other => panic!("unexpected fleet action: {other:?}"),
-                    }),
-                )
-            },
-        ),
-    );
-    serve(app, calls).await
+    let backend = Arc::new(FakeBackend::default());
+    serve(Arc::clone(&backend), backend.router().merge(node)).await
 }
 
-async fn serve(app: Router, calls: UnboundedReceiver<Value>) -> Fixture {
-    serve_signed(app, calls, "fleet-token").await
-}
-
-/// As [`serve`], signed in to ZID with `token`.
-async fn serve_signed(app: Router, calls: UnboundedReceiver<Value>, token: &str) -> Fixture {
+async fn serve(backend: Arc<FakeBackend>, app: Router) -> Fixture {
+    let seen = Seen::default();
+    let recorded = Arc::clone(&seen);
+    let app = app.layer(middleware::from_fn(move |r, n| {
+        record(Arc::clone(&recorded), r, n)
+    }));
     let dir = tempfile::tempdir().unwrap();
     let mut provider = provider(&dir);
-    sign_in(&provider, token);
+    sign_in(&provider, TOKEN);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     provider.endpoint = format!("{base}/v1/cloud/fleet");
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let ledger = Arc::new(MemoryLedger::default());
-    let settings = fixture_settings();
-    let mut fleet = VmFleet::new(Arc::new(provider), ledger.clone(), settings);
+    let mut fleet = VmFleet::new(Arc::new(provider), ledger.clone(), fixture_settings());
     fleet.managed_probe_base = Some(base);
     Fixture {
         fleet,
         ledger,
-        calls,
+        backend,
+        seen,
         server,
         _dir: dir,
     }
@@ -108,7 +145,7 @@ async fn serve_signed(app: Router, calls: UnboundedReceiver<Value>, token: &str)
 
 #[tokio::test]
 async fn managed_request_guards_reject_each_unsupported_input_before_bootstrap() {
-    let mut f = fixture(Router::new()).await;
+    let f = fixture(Router::new()).await;
     type Mutate = fn(&mut ProvisionRequest);
     let cases: &[(&str, Mutate)] = &[
         ("fork", |r| r.origin = MachineOrigin::Fork("source".into())),
@@ -144,47 +181,19 @@ async fn managed_request_guards_reject_each_unsupported_input_before_bootstrap()
             ),
             "{field}"
         );
-        assert!(f.calls.try_recv().is_err(), "{field} reached the API");
+        assert!(f.seen().is_empty(), "{field} reached the API");
     }
-    assert!(f.fleet.view(&request().agent).is_none());
+    assert!(f.fleet.view(AGENT).is_none());
     assert!(f.ledger.rows().is_empty());
-}
-
-fn bootstrap_call() -> Value {
-    json!({"action":"bootstrap","install":"test","sha256":"a".repeat(64), "name": SLOT, "agent":request().agent, "owner":OWNER})
-}
-
-#[tokio::test]
-async fn managed_failed_probe_discards_the_slot_without_publishing_it() {
-    let deleting = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    release.notify_one();
-    let (stub, mut calls) = probe_stub("failure", deleting, release);
-    let mut f = fixture(stub).await;
-    let agent = request().agent;
-    assert!(matches!(
-        f.fleet.provision(request()).await,
-        Err(CloudError::Node { .. })
-    ));
-    check_probe_calls(&mut calls);
-    assert!(f.fleet.view(&agent).is_none());
-    assert!(f.fleet.node_token(&agent).is_none());
-    assert!(f.ledger.rows().is_empty());
-    assert_eq!(f.calls.try_recv().unwrap(), bootstrap_call());
-    let cleanup = tokio::time::timeout(Duration::from_secs(5), f.calls.recv())
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        cleanup,
-        json!({"action":"cancel", "name":SLOT, "generation":"c".repeat(64)})
-    );
 }
 
 const PROCESS: &str = "31a21f7c-8970-43da-b711-a68abf635946";
 
 const RUN: &str = "66cd060a-98c7-4966-a989-1b49c74e442a";
 
+/// The node's processes API as the probe uses it, its runs ending
+/// `status`. Delete signals `deleting` and waits until `release` is
+/// first notified.
 fn probe_stub(
     status: &'static str,
     deleting: Arc<tokio::sync::Notify>,
@@ -228,10 +237,19 @@ fn probe_stub(
                 remove.send("delete").unwrap();
                 deleting.notify_one();
                 release.notified().await;
+                // Released once, released for every later probe too.
+                release.notify_one();
                 Json(json!({"ok":true}))
             }),
         );
     (app, calls)
+}
+
+/// A probe stub whose delete answers at once.
+fn released_probe(status: &'static str) -> (Router, UnboundedReceiver<&'static str>) {
+    let release = Arc::new(tokio::sync::Notify::new());
+    release.notify_one();
+    probe_stub(status, Arc::default(), release)
 }
 
 fn run(status: &str) -> Value {
@@ -249,58 +267,14 @@ fn check_probe_calls(calls: &mut UnboundedReceiver<&'static str>) {
     assert!(calls.try_recv().is_err());
 }
 
+/// The node is called with the launch's node token, never the ZID token.
 fn check_node_auth(headers: &HeaderMap) {
-    assert_eq!(
-        headers["authorization"].to_str().unwrap(),
-        format!("Bearer {}", "a".repeat(64))
+    let value = headers["authorization"].to_str().unwrap();
+    let token = value.strip_prefix("Bearer ").unwrap();
+    assert!(
+        token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{value}"
     );
-}
-
-#[tokio::test]
-async fn managed_publishes_the_ready_claim_only_after_probe_cleanup() {
-    let deleting = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let (stub, mut calls) = probe_stub("success", deleting.clone(), release.clone());
-    let mut f = fixture(stub).await;
-    let agent = request().agent;
-    let check_unpublished = async {
-        tokio::time::timeout(Duration::from_secs(5), deleting.notified())
-            .await
-            .expect("the probe reached its last step");
-        assert!(f.fleet.view(&agent).is_none());
-        assert!(f.fleet.node_token(&agent).is_none());
-        assert!(f.ledger.rows().is_empty());
-        release.notify_one();
-    };
-    let (result, ()) = tokio::join!(f.fleet.provision(request()), check_unpublished);
-    let view = result.unwrap();
-    check_probe_calls(&mut calls);
-    assert_eq!(view.state, VmState::Ready);
-    assert_eq!(view.machine.name, SLOT);
-    assert_eq!(view.owner, OWNER);
-    assert_eq!(f.fleet.node_token(&agent).unwrap().expose(), "a".repeat(64));
-    assert_eq!(f.fleet.node_build(&agent).as_deref(), Some(BUILD));
-    assert_eq!(
-        f.ledger.events(&view.ledger),
-        [VmEvent::Created, VmEvent::Claimed]
-    );
-    assert_eq!(f.calls.try_recv().unwrap(), bootstrap_call());
-    assert!(f.calls.try_recv().is_err());
-}
-
-#[tokio::test]
-async fn managed_selection_mismatch_never_allocates() {
-    let mut f = fixture(Router::new()).await;
-    let mut req = request();
-    req.name = "another-slot".into();
-    let agent = req.agent.clone();
-    assert!(matches!(
-        f.fleet.provision(req).await,
-        Err(CloudError::InvalidResponse { op: "select", .. })
-    ));
-    assert!(f.calls.try_recv().is_err());
-    assert!(f.fleet.view(&agent).is_none());
-    assert!(f.ledger.rows().is_empty());
 }
 
 fn fixture_settings() -> FleetSettings {

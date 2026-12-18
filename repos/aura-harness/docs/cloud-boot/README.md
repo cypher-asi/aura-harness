@@ -7,7 +7,12 @@ its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
 router in `aura-launch`), B5b (the endpoint served, dark), B6 (the client
 uses it when the API offers it), B7 (sleep, wake and the sweeper), B8 (the smoke check, built and not yet
 run: its run is the operator's, on the fixture account only the user can
-create). B9 waits for the user's approval. B5 is built as B5a and B5b, each small enough to
+create). B9 (the old path deleted) is built and its PR is open but not
+queued: it waits for the two conditions in section 7, the 14-day log
+window (about 2026-12-31 at the earliest) and a passing smoke run.
+Follow-up 1 (the client phases in `managed/launch/`) is built on B9 as
+its own draft PR, queued only after B9 lands.
+B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
 
@@ -165,9 +170,10 @@ tests, to serve the router in process over the fakes.
 
 **The client phases stay in the client.** Hub registration, workspace sync
 and the first shell command need the hub's state and the project's history,
-so they live in a new `crates/engine/aura-engine-cloud/src/launch/` module
-and report through the existing boot journal (`docs/boot-logs.md`), one
-`BootStage` per phase.
+so they live in the client's launch module, built as
+`crates/engine/aura-engine-cloud/src/managed/launch/` beside the B6 driver
+(follow-up 1), and report through the existing boot journal
+(`docs/boot-logs.md`), one `BootStage` per phase that talks to the node.
 
 **Launch proves the machine, not the model.** The disposable model turn
 (`fleet/managed_probe.rs`, `BootStage::Readiness`) leaves launch. Launch
@@ -179,7 +185,12 @@ error (`MODEL_ACCESS`), and a plan outage no longer destroys a working VM.
 
 Measured on `33abc69f`. The current launch path is about 4,500 lines
 including tests; the replacement is expected at 2,500 to 3,000, most of it
-tests. Re-measure in B9.
+tests.
+
+**Re-measured in B9:** the deletion PR removes 3,823 lines and adds 1,611
+(the 410 answer, the client's protocol check, tests ported to the launch
+path and seeded legacy rows), a net cut of about 2,200 lines. The rows
+below that it does not delete are listed after the table, with why.
 
 | Today | Lines | Becomes |
 |-------|------:|---------|
@@ -192,6 +203,47 @@ tests. Re-measure in B9.
 | Client error table `managed/model.rs::refusal` and `CloudError::{FleetDenied, VmRefused, SlotOccupied, UnconfirmedBootstrap, SelectionUnavailable}` | ~60 | `CloudError::Launch(LaunchFailure)`, shown verbatim |
 | Launch-time model probe in `fleet/managed_probe.rs` and `BootStage::Readiness` at launch | ~400 | First-turn `MODEL_ACCESS` check; the probe's process code is kept only if the first turn reuses it |
 | Tests for all of the above (`vms/tests*.rs`, `managed/provision_tests*`) | ~1,950 | Per-phase table tests and one end-to-end flow |
+
+**As built (B9).** Deleted: the old bootstrap (`restore`, `start_node`,
+`running`, `configure_node_proxy`, `legacy_start`, `slots::launch`,
+`check_names`, `choose` and RUS1001's `unenrolled_member` and
+`prior_member`), the old claim helpers in `fleet/bootstrap.rs` (only
+`run_node` is left, which the launch routes use), `Diagnose` with
+`Comparison`, `Select` with its pin, the generation `Cancel` and
+`lifecycle::rollback`, the stages only those set from the refusal table
+and `explain.rs`, `recovery::{prepare, provision}`, the `/fleet`
+bootstrap forwarding, the client's `bootstrap_vms`, its receipt, select
+and diagnose calls and `ManagedProvider::occupied`,
+`CloudError::{SlotOccupied, UnconfirmedBootstrap, SelectionUnavailable}`,
+their tests, and the legacy-startup replay (`repos/aura-api/scripts/legacy-startup.*`
+and its ignored test), which replayed an old client's bootstrap.
+`select`, `diagnose`, `bootstrap` and `cancel` on `/v1/cloud/vms`, and
+`bootstrap` on `/v1/cloud/fleet`, answer 410 with an `UPDATE_APP`
+launch failure before any account lookup or provider call, whatever
+fields an old client sends. A client whose API does not answer launch
+protocol 1 fails the launch with `SERVICE_NOT_READY` (the API must be
+updated) and sends no `/vms` launch request.
+
+Kept, and why:
+
+- `fleet/agents.rs`'s `aura-agent-*` names. Legacy rows named that way
+  must still be listed, woken and destroyed (section 6, which outranks
+  this table). Only the launch through them is gone.
+- `CloudError::{FleetDenied, VmRefused}` and the `wake`, `model` and
+  `list` arms of `managed/model.rs::refusal`. Those actions stay on
+  `/v1/cloud/vms` for legacy rows and for model access.
+- `fleet/managed_start.rs`, `StartClaim`, `cancel_managed_start` and the
+  managed arm of `fleet/unkept.rs`. They hold a managed start's claim
+  gate, its unkept guard and its cancel. A cancel of a machine this run
+  did not launch now fails and touches nothing. It is never a destroy by
+  name. Register, sync and the probe, which ran there and in
+  `hub/place/managed.rs`, moved into `managed/launch/` in follow-up 1
+  (phases.md, "Client phases"), and `ready` now carries the seeded
+  workspace commit.
+- The launch-time model probe (`fleet/managed_probe.rs`,
+  `BootStage::Readiness`). Replacing it with the first-turn
+  `MODEL_ACCESS` check changes what a launch proves. That is its own
+  follow-up, not a deletion.
 
 Three error mappings (server stage table, server code table, client code
 table) become one struct. Two client providers' worth of special cases for
@@ -208,9 +260,12 @@ The API deploys before any client that needs it, always.
 
 - `GET /v1/cloud/launches/capabilities` answers `{"launch_protocol": 1}`.
   A client that gets 404 or an older protocol uses the old `/v1/cloud/vms`
-  path, unchanged, so a new client works against an old API.
-- The old `/v1/cloud/vms` actions stay until B9, so an old client works
-  against a new API. Machines either path makes have an `account_vms` row
+  path, unchanged, so a new client works against an old API. From B9 the
+  client has no old path: it fails the launch with `SERVICE_NOT_READY`
+  (the API must be updated), which is why the API deploys first.
+- The old `/v1/cloud/vms` launch actions stay until B9, so an old client
+  works against a new API. From B9 they answer 410 `UPDATE_APP`, while
+  list, get, wake, hibernate, destroy and model stay for every row. Machines either path makes have an `account_vms` row
   and are listed, woken and destroyed by both.
 - Wire types change additively within a protocol version. Clients ignore
   unknown response fields. Requests carry `protocol`; the server accepts the
@@ -260,6 +315,19 @@ protocol 1 for 14 days (the client sends `protocol` from B6 on, and B2 logs
 requests without it), and the smoke check in B8 has passed on the deployed
 API.
 
+**B9's status (2026-12-18).** The user asked for the whole plan to be
+finished, and COO2 took that as approval to build B9. Neither condition
+holds yet, so B9 is built with its PR open and **not queued**:
+
+- **The 14-day log window.** B6 merged on 2026-12-17, and the user's own
+  app still calls `/v1/cloud/vms`. The window can close on about
+  2026-12-31 at the earliest, and only once released clients carry B6.
+- **The smoke run.** It has not run, because the disposable fixture
+  account (section 9) does not exist yet.
+
+When both hold, the PR is updated from `main` and queued. Until then the
+old actions keep working on `main`.
+
 ## 8. Decisions
 
 Each can be changed later; the alternative is named.
@@ -298,10 +366,32 @@ Each can be changed later; the alternative is named.
   labels, keeping `docs/managed-node-broker.md`'s rules.
 - **Out of scope:** cloud hub making, direct boxd provisioning and runner
   slots (section 1).
+- **The probe is the node's workspace inspection, not a new shell
+  route** (follow-up 1). It runs `git status --porcelain` in the agent's
+  workspace through the node's authenticated `/v1/workspace/work`, the
+  route the hub already uses to check unsaved work. Rejected: a new node
+  exec route, one more way into the machine; boxd exec, which only the
+  API holds for managed machines.
+- **The fleet keeps the register write** (follow-up 1). The rule (same
+  instance reused, another a `HUB_STATE_CONFLICT`) lives in
+  `managed/launch/register.rs`; the entry and its rows are still written
+  by the fleet, which its invariants name as their only writer. Rejected:
+  opening the fleet's entries to the launch module.
+- **B9 is built ahead of its conditions and held open, not queued.**
+  The user's "finish the entire plan" counts as approval to build it.
+  Landing still waits for the log window and the smoke run (section 7),
+  because an app older than B6 cannot launch once it merges. Rejected:
+  landing on approval alone, which would cut off clients still on the old
+  path.
+- **`aura-agent-*` compatibility stays after B9.** Legacy rows with those
+  names are still listed, woken and destroyed (section 6). Only the launch
+  through them is retired. Rejected: removing it with the launch, which
+  would strand those machines.
 
 ## 9. What only the user can do
 
 - Create the disposable fixture account the smoke check runs against
   (`testing.md`, section 5): a ZID account in its own org with one slot
   grant and nothing else on it.
-- Approve the B9 deletion once its two conditions hold.
+- Approve the B9 deletion once its two conditions hold. It is built and
+  approved to build (section 7), and its PR waits unqueued for them.

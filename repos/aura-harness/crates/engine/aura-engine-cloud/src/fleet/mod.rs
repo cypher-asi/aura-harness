@@ -45,6 +45,7 @@ mod claim;
 mod configure;
 mod domain;
 mod keep;
+mod launched;
 mod machine_claim;
 mod managed_probe;
 mod managed_start;
