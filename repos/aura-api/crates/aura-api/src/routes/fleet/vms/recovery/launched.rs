@@ -2,8 +2,7 @@
 //! (`docs/cloud-boot/phases.md`, secure): only for the instance a launch
 //! created and recorded, never a legacy machine or one found by label.
 //!
-//! The old path draws a random bearer per fresh bootstrap and can enroll
-//! only in that one request. A launch enrolls as a re-runnable step, so
+//! A launch enrolls as a re-runnable step, so
 //! its bearer is derived per generation from aura-api's hub signing key:
 //! independent of the client, the same on every run, and never stored.
 
