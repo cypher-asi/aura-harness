@@ -1,5 +1,6 @@
-//! A managed agent starts empty. Seed committed history over authenticated
-//! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
+//! A managed agent starts empty: prepare its history bundle and model route
+//! here, not the desktop's provider, secrets, build or snapshot paths. The
+//! launch's client phases seed it (`managed/launch/client.rs`).
 use super::*;
 use crate::delta::HistoryBundle;
 use crate::managed::model::plan_for;
@@ -133,52 +134,7 @@ impl CloudHub {
             None => provider.gateway(&view.machine).await.map(Some),
         }
     }
-
-    pub(super) async fn seed_managed(
-        &self,
-        request: &PlaceRequest,
-        view: &MachineView,
-        bundle: HistoryBundle,
-        branch: &str,
-        boot: &BootReporter,
-    ) -> CloudResult<()> {
-        boot.run(BootStage::SyncFiles, async {
-            // The node receives a bundle, not a GitHub clone. Do not seed an
-            // enrolled slot from an unverified local project. The API separately
-            // checks the exact completed seed; this hub is not grant authority.
-            if view.machine.labels.contains_key("aura.recovery") {
-                let dir = request.project_dir.clone();
-                let repo = tokio::task::spawn_blocking(move || delta::origin_url(&dir))
-                    .await
-                    .ok()
-                    .flatten()
-                    .as_deref()
-                    .and_then(RepoRef::from_remote)
-                    .ok_or_else(|| {
-                        CloudError::Auth("Recovery requires a verified project".into())
-                    })?;
-                if !self.repo_sync().binding(&repo).await?.is_some_and(|b| {
-                    b.id == 1_127_937_869 && b.canonical.full_name() == "cypher-asi/aura-harness"
-                }) {
-                    return Err(CloudError::Auth(
-                        "Recovery project selection mismatch".into(),
-                    ));
-                }
-            }
-            let node = self.node(&view.agent)?;
-            upload(&node, bundle, branch).await
-        })
-        .await?;
-        boot.run(
-            BootStage::ImportRecord,
-            self.import_record(request, view, boot),
-        )
-        .await
-    }
 }
-
-mod upload;
-use upload::upload;
 
 #[cfg(test)]
 mod tests {

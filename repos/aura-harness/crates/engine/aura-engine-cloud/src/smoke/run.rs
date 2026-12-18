@@ -86,7 +86,12 @@ async fn lifecycle(
     time: &mut impl FnMut(&'static str, Instant),
 ) -> Result<(), SmokeError> {
     let started = Instant::now();
-    ManagedBootstrap::ready(provider, machine)
+    // No workspace is seeded here: the machine's release commit stands in.
+    let commit = machine
+        .labels
+        .get("aura.commit")
+        .map_or("", String::as_str);
+    ManagedBootstrap::ready(provider, machine, commit)
         .await
         .map_err(|e| step("ready", e))?;
     healthy(node, "probe").await?;

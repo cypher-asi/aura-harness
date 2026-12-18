@@ -296,7 +296,7 @@ impl CloudHub {
     }
 
     /// Give the machine's node the agent's record, page by page.
-    pub(super) async fn import_record(
+    pub(crate) async fn import_record(
         &self,
         request: &PlaceRequest,
         view: &MachineView,

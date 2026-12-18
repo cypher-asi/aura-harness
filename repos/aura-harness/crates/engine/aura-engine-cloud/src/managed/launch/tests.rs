@@ -170,7 +170,7 @@ async fn a_launch_runs_to_ready_with_this_clients_token_and_cancels_clean() {
     let token =
         aura_launch::wire::NodeToken::try_from(slot.node_token.expose().to_owned()).unwrap();
     assert_eq!(claimed, vec![(BASE.to_owned(), token.hash().to_hex())]);
-    fleet.ready(&slot.machine).await.unwrap();
+    fleet.ready(&slot.machine, &"d".repeat(40)).await.unwrap();
     let state = backend
         .store
         .contents()
@@ -300,7 +300,7 @@ async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
     let dir = tempfile::tempdir().unwrap();
     let fleet = serve(&dir, backend.router()).await;
     let slot = launch(&fleet).await.unwrap();
-    fleet.ready(&slot.machine).await.unwrap();
+    fleet.ready(&slot.machine, &"d".repeat(40)).await.unwrap();
     let state = |b: &FakeBackend| b.store.contents().launches.values().next().unwrap().state;
     VmProvider::hibernate(&fleet, BASE).await.unwrap();
     assert_eq!(state(&backend), LaunchState::Sleeping);

@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 use aura_config::BoxdToken;
 use axum::{
     body::Bytes,
