@@ -110,6 +110,9 @@ pub enum Prerequisite {
     SnapshotBuilding { snapshot: Ident },
     /// This API has no cloud VM configuration (boxd key, origin).
     CloudNotConfigured,
+    /// The API does not serve `/v1/cloud/launches` at a protocol this
+    /// client speaks. Written by the client: since B9 it has no other path.
+    LaunchProtocol,
     /// The API's boxd key could not read the account's VMs.
     ProviderReach {
         op: ProviderOp,

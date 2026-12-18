@@ -1,12 +1,14 @@
-//! Old `/vms` refusals carry a launch failure beside their old code (B2).
+//! Refusals of the kept `/vms` actions keep their old code and carry a
+//! launch failure beside it where the stage has one (B2).
 use super::explain::explain;
 use super::*;
-use aura_launch::wire::{CleanupState, Code, Next, Phase};
+use aura_launch::wire::{Code, Next, Phase};
 
 const VM: &str = "aura-vm-0123456789abcdef0123456789abcdef";
 
-/// Each launch stage, and the phase, code and next action it now names.
-const STAGES: [(&str, Phase, Code, Next); 22] = [
+/// Each stage a kept action can refuse at with a failure, and the phase,
+/// code and next action it names.
+const STAGES: [(&str, Phase, Code, Next); 7] = [
     (
         "github_link_missing",
         Phase::Authorize,
@@ -26,40 +28,16 @@ const STAGES: [(&str, Phase, Code, Next); 22] = [
         Next::Retry,
     ),
     (
-        "owner_mismatch",
-        Phase::Reserve,
-        Code::RequestInvalid,
-        Next::UpdateApp,
-    ),
-    (
-        "slot_validation",
-        Phase::Reserve,
-        Code::RequestInvalid,
-        Next::UpdateApp,
-    ),
-    (
-        "digest_mismatch",
-        Phase::Preflight,
-        Code::ServiceNotReady,
+        "github_link_lookup",
+        Phase::Authorize,
+        Code::AccessUnavailable,
         Next::Retry,
     ),
     (
-        "capacity",
-        Phase::Reserve,
-        Code::CapacityExhausted,
-        Next::AskAdmin,
-    ),
-    (
-        "member_placed",
-        Phase::Reserve,
-        Code::MemberAlreadyPlaced,
-        Next::None,
-    ),
-    (
-        "namesake_exists",
-        Phase::Reserve,
-        Code::SlotConflict,
-        Next::ContactSupport,
+        "github_configuration",
+        Phase::Authorize,
+        Code::AccessUnavailable,
+        Next::Retry,
     ),
     (
         "reservation_occupied",
@@ -67,62 +45,6 @@ const STAGES: [(&str, Phase, Code, Next); 22] = [
         Code::SlotConflict,
         Next::ContactSupport,
     ),
-    (
-        "namesake_lookup",
-        Phase::Reserve,
-        Code::ProviderUnavailable,
-        Next::Retry,
-    ),
-    (
-        "plan_validation",
-        Phase::Plans,
-        Code::PlanSetupFailed,
-        Next::SignIn,
-    ),
-    (
-        "plan_attachment",
-        Phase::Plans,
-        Code::PlanSetupFailed,
-        Next::Retry,
-    ),
-    (
-        "restore",
-        Phase::Create,
-        Code::ProviderRefused,
-        Next::ContactSupport,
-    ),
-    (
-        "running_timeout",
-        Phase::Boot,
-        Code::BootTimeout,
-        Next::Retry,
-    ),
-    (
-        "domain",
-        Phase::Boot,
-        Code::SlotConflict,
-        Next::ContactSupport,
-    ),
-    (
-        "node_start",
-        Phase::Node,
-        Code::NodeStartFailed,
-        Next::Retry,
-    ),
-    (
-        "claim",
-        Phase::Claim,
-        Code::ClaimRejected,
-        Next::ContactSupport,
-    ),
-    (
-        "plan_claim",
-        Phase::Claim,
-        Code::ClaimRejected,
-        Next::ContactSupport,
-    ),
-    ("proxy_port", Phase::Secure, Code::SecureFailed, Next::Retry),
-    ("retain", Phase::Secure, Code::SecureFailed, Next::Retry),
     (
         "model_access",
         Phase::FirstTurn,
@@ -132,85 +54,55 @@ const STAGES: [(&str, Phase, Code, Next); 22] = [
 ];
 
 #[test]
-fn launch_stages_map_to_the_new_codes() {
+fn kept_stages_map_to_their_failures() {
     for (stage, phase, code, next) in STAGES {
-        let failure = explain(stage, "none", Some(VM)).unwrap_or_else(|| panic!("{stage}"));
+        let failure = explain(stage, Some(VM)).unwrap_or_else(|| panic!("{stage}"));
         assert_eq!(
             (failure.phase, &failure.code, failure.next),
             (phase, &code, next),
             "{stage}"
         );
-        assert_eq!(failure.cleanup, CleanupState::Nothing, "{stage}");
         assert!(!failure.message.is_empty(), "{stage}");
     }
+    let occupied = explain("reservation_occupied", Some(VM)).unwrap();
+    assert!(occupied.message.contains(VM), "{}", occupied.message);
 }
 
 #[test]
-fn machine_stages_name_the_machine() {
-    for stage in ["namesake_exists", "running_timeout", "claim", "retain"] {
-        let failure = explain(stage, "none", Some(VM)).unwrap();
-        assert!(failure.message.contains(VM), "{stage}: {}", failure.message);
-    }
-}
-
-#[test]
-fn stages_outside_launch_add_nothing() {
+fn other_stages_add_nothing() {
     for stage in [
-        "account_lookup",
-        "lifecycle_name",
+        "freshness",
         "configuration",
-        "generation",
+        "account_lookup",
+        "reservation_lookup",
+        "lifecycle_name",
+        "current_instance",
+        "instance_missing",
+        "lifecycle_operation",
+        "plan_cleanup",
+        "reservation_release",
     ] {
-        assert!(explain(stage, "none", Some(VM)).is_none(), "{stage}");
+        assert!(explain(stage, Some(VM)).is_none(), "{stage}");
     }
     // A machine stage with no known machine has nothing safe to name.
-    assert!(explain("claim", "none", None).is_none());
+    assert!(explain("reservation_occupied", None).is_none());
 }
 
-#[test]
-fn rollback_outcomes_become_cleanup_states() {
-    let done = explain("claim", "destroy_confirmed", Some(VM)).unwrap();
-    assert_eq!(done.cleanup, CleanupState::Done);
-    assert_eq!(done.next, Next::ContactSupport);
-    let table = [
-        ("create_uncertain", format!("VM `{VM}` still exists")),
-        ("destroy_uncertain", format!("VM `{VM}` still exists")),
-        (
-            "plan_cleanup_uncertain",
-            "plan secret not yet removed".to_owned(),
-        ),
-        (
-            "release_uncertain",
-            "reservation not yet released".to_owned(),
-        ),
-    ];
-    for (cleanup, remaining) in table {
-        let failure = explain("retain", cleanup, Some(VM)).unwrap();
-        assert_eq!(
-            failure.code,
-            Code::SecureFailed,
-            "the cause stays the headline"
-        );
-        assert_eq!(
-            failure.cleanup,
-            CleanupState::Pending {
-                remaining: vec![remaining]
-            },
-            "{cleanup}"
-        );
-        assert_eq!(failure.next, Next::ContactSupport, "{cleanup}");
-    }
-}
-
-#[test]
-fn refusal_keeps_the_old_code_and_adds_the_failure() {
+#[tokio::test]
+async fn refusal_keeps_the_old_code_and_adds_the_failure() {
     let diagnostic = Diagnostic {
-        stage: "capacity",
-        cleanup: "none",
+        stage: "writer_denied",
         vm: None,
     };
     let response = diagnostic.refusal(Error::Fleet, Some("r1")).unwrap();
     assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+    let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["error"]["code"], "VM_ACCESS_DENIED");
+    assert_eq!(body["error"]["launch_code"], "ACCESS_DENIED");
+    assert_eq!(body["error"]["request_id"], "r1");
     let unexplained = Diagnostic {
         stage: "account_lookup",
         ..diagnostic
@@ -218,5 +110,9 @@ fn refusal_keeps_the_old_code_and_adds_the_failure() {
     assert!(matches!(
         unexplained.refusal(Error::Fleet, None),
         Err(Error::Fleet)
+    ));
+    assert!(matches!(
+        unexplained.refusal(Error::NotFresh, None),
+        Err(Error::NotFresh)
     ));
 }

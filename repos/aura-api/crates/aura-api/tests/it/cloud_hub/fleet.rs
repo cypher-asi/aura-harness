@@ -170,15 +170,27 @@ async fn an_existing_unbound_vm_cannot_be_adopted_woken_or_destroyed() {
 #[tokio::test]
 async fn static_agent_slot_cannot_create_or_claim_a_machine() {
     let world = World::new().await;
-    for request in [
-        json!({"action":"ensure","name":"agent-slot"}),
-        json!({"action":"bootstrap","name":"agent-slot","agent":"alice","owner":"sample"}),
-        json!({"action":"bootstrap","name":"queue-slot","agent":"alice","owner":"sample"}),
+    let ensure = json!({"action":"ensure","name":"agent-slot"});
+    assert_eq!(
+        world.post_to(USER, &ensure, PATH, 0).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // `bootstrap` is retired: an old client is told to update, even with
+    // a stale sign-in.
+    for (request, age) in [
+        (
+            json!({"action":"bootstrap","name":"agent-slot","agent":"alice","owner":"sample"}),
+            0,
+        ),
+        (
+            json!({"action":"bootstrap","name":"queue-slot","agent":"alice","owner":"sample"}),
+            900,
+        ),
     ] {
-        assert_eq!(
-            world.post_to(USER, &request, PATH, 0).await.0,
-            StatusCode::FORBIDDEN
-        );
+        let (status, body) = world.post_to(USER, &request, PATH, age).await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_eq!(body["error"]["code"], "UPDATE_APP");
+        assert_eq!(body["error"]["next"], "update_app");
     }
     assert!(world.boxd.calls().is_empty());
 }

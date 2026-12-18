@@ -14,8 +14,9 @@ use axum::{
 };
 use serde::Serialize;
 use std::sync::Arc;
+use std::time::Duration;
 
-pub(super) const HASH: &str = "aura.recovery";
+const HASH: &str = "aura.recovery";
 const PATH: &str = "/v1/cloud/recovery/grant";
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -203,43 +204,6 @@ pub(super) async fn original(
         instance: r.instance,
         seed_grant: r.seed_grant,
     })
-}
-
-pub(super) fn prepare(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    slot: &mut NewHubVm,
-) -> Result<Option<Secret>, Error> {
-    let Some(seed) = &hubs.recovery.seed else {
-        return Ok(None);
-    };
-    if seed.org != tenant.org_id
-        || seed.user != tenant.user_id
-        || slot.labels.get("aura.agent") != Some(&seed.member)
-    {
-        return Ok(None);
-    }
-    let secret = bootstrap::token()?;
-    slot.labels.insert(
-        HASH.into(),
-        blake3::hash(secret.as_bytes()).to_hex().to_string(),
-    );
-    Ok(Some(Secret::new(secret)))
-}
-
-pub(super) async fn provision(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    slot: &NewHubVm,
-    id: &str,
-    account: &Account,
-    receipt: &Value,
-) -> Result<(), Error> {
-    let Some(secret) = &account.recovery else {
-        return Ok(());
-    };
-    let node_token = receipt["node_token"].as_str().ok_or(Error::Fleet)?;
-    provision_with(hubs, tenant, slot, id, secret, node_token).await
 }
 
 /// Hand `secret` to the machine `id` and record its assignment, bound to

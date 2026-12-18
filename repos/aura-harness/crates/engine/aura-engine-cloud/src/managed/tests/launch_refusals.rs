@@ -17,33 +17,31 @@ async fn launch_failure_messages_replace_fixed_refusal_text() {
             .unwrap()
             .into()
     };
-    let said = "No free cloud VM slot. Every slot this account is granted is in use.";
-    let capacity = provider
-        .decode::<Value>("bootstrap", refusal("VM_CAPACITY_EXHAUSTED", said), 4096)
+    let said = "This account may not wake cloud VMs.";
+    let denied = provider
+        .decode::<Value>("wake", refusal("VM_ACCESS_DENIED", said), 4096)
         .await
         .unwrap_err();
-    assert!(matches!(&capacity, CloudError::VmRefused { reason, .. } if reason == said));
+    assert!(matches!(&denied, CloudError::VmRefused { reason, .. } if reason == said));
     let newer = provider
-        .decode::<Value>(
-            "bootstrap",
-            refusal("VM_SOMETHING_NEW", "A newer cause."),
-            4096,
-        )
+        .decode::<Value>("list", refusal("VM_SOMETHING_NEW", "A newer cause."), 4096)
         .await
         .unwrap_err();
     assert_eq!(
         newer.to_string(),
-        "Cloud VM bootstrap refused (403). A newer cause."
+        "Cloud VM list refused (403). A newer cause."
     );
     let occupied = provider
         .decode::<Value>(
-            "select",
+            "list",
             refusal("VM_SLOT_OCCUPIED", "VM `a` is not this launch's."),
             4096,
         )
         .await
         .unwrap_err();
-    assert!(matches!(&occupied, CloudError::SlotOccupied(text) if text.contains("VM `a`")));
+    assert!(
+        matches!(&occupied, CloudError::VmRefused { action: "list", reason } if reason.contains("VM `a`"))
+    );
 }
 
 #[test]
@@ -72,13 +70,30 @@ fn only_launch_failures_are_explained() {
 
 #[test]
 fn a_refusal_without_a_message_keeps_its_fixed_text() {
-    let fixed = model::refusal("bootstrap", Some("VM_CLAIM_FAILED"), None);
+    let fixed = model::refusal("model", Some("VM_MODEL_DENIED"), None);
     assert_eq!(
         fixed.to_string(),
-        "Cloud VM bootstrap refused (403). Node claim failed. VM removed."
+        "Cloud VM model refused (403). Model access denied. Check the VM is running and the selected plan or Gateway is available."
     );
+    let occupied = model::refusal("list", Some("VM_SLOT_OCCUPIED"), None);
     assert!(matches!(
-        model::refusal("bootstrap", Some("VM_NEW"), None),
-        CloudError::FleetDenied("bootstrap")
+        occupied,
+        CloudError::VmRefused { action: "list", .. }
     ));
+    assert!(occupied.to_string().contains("do not retry placement"));
+    assert!(matches!(
+        model::refusal("wake", Some("VM_NEW"), None),
+        CloudError::FleetDenied("wake")
+    ));
+}
+
+/// The retired launch actions have no refusal of their own any more.
+#[test]
+fn retired_launch_actions_fall_back_to_a_generic_denial() {
+    for action in ["select", "bootstrap"] {
+        assert!(matches!(
+            model::refusal(action, Some("VM_CLAIM_FAILED"), None),
+            CloudError::FleetDenied(denied) if denied == action
+        ));
+    }
 }
