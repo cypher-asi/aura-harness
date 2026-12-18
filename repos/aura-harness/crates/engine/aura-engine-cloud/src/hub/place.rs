@@ -24,13 +24,7 @@ impl CloudHub {
     /// An offline or untracked machine must not get a second writer.
     async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
         self.check_offline(request)?;
-        let listed = self.fleet.machine_listed_for(hex).await;
-        if let (Some(provider), Ok(Some(_)) | Err(CloudError::SlotOccupied(_))) =
-            (&self.managed, &listed)
-        {
-            return Err(provider.occupied().await);
-        }
-        if let Some(machine) = listed? {
+        if let Some(machine) = self.fleet.machine_listed_for(hex).await? {
             tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
             return Err(CloudError::AlreadyHasMachine {
                 agent: request.name.clone(),

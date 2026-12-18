@@ -98,6 +98,16 @@ fn a_building_snapshot_retries_after_a_delay() {
 }
 
 #[test]
+fn an_api_without_launches_asks_for_the_api_to_be_updated() {
+    let failure = service_not_ready(&Prerequisite::LaunchProtocol);
+    assert_eq!(
+        (failure.phase, failure.code.clone(), failure.next),
+        (Phase::Preflight, Code::ServiceNotReady, Next::ContactSupport)
+    );
+    assert!(failure.message.contains("does not offer cloud launches"));
+}
+
+#[test]
 fn node_start_failure_carries_exit_code_and_a_masked_tail() {
     let log = MaskedTail::from_output("starting\nAURA_NODE_TOKEN=abc\npanicked at main.rs\n");
     let failure = node_start_failed(&ident("aura-vm-a"), Some(1), &log);
