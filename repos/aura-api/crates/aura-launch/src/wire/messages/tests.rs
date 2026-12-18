@@ -102,7 +102,11 @@ fn an_api_without_launches_asks_for_the_api_to_be_updated() {
     let failure = service_not_ready(&Prerequisite::LaunchProtocol);
     assert_eq!(
         (failure.phase, failure.code.clone(), failure.next),
-        (Phase::Preflight, Code::ServiceNotReady, Next::ContactSupport)
+        (
+            Phase::Preflight,
+            Code::ServiceNotReady,
+            Next::ContactSupport
+        )
     );
     assert!(failure.message.contains("does not offer cloud launches"));
 }
