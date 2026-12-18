@@ -1,8 +1,8 @@
 //! The client side of `/v1/cloud/launches` (`docs/cloud-boot/`): start a
 //! launch, advance it through the server phases, confirm it ready, cancel
-//! it. Used only when the API answers launch protocol 1
-//! ([`ManagedProvider::launch_protocol`]); otherwise the old
-//! `/v1/cloud/vms` bootstrap runs unchanged.
+//! it. The only launch path: an API that does not answer launch protocol
+//! 1 ([`ManagedProvider::require_launches`]) fails the launch with
+//! `SERVICE_NOT_READY`, and no `/v1/cloud/vms` launch request is made.
 //!
 //! The client draws the node token, sends its hash at start and the token
 //! with each advance, so a lost reply loses nothing: the next advance
@@ -14,15 +14,18 @@ mod receipt;
 mod request;
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use aura_config::BoxdToken;
+use aura_launch::wire::messages::{self, Prerequisite};
 use aura_launch::wire::{
-    messages, AdvanceRequest, LaunchState, LaunchView, NodeToken, Phase, PlanAccess, ReadyRequest,
+    AdvanceRequest, LaunchState, LaunchView, NodeToken, Phase, PlanAccess, ReadyRequest,
     StartRequest, LAUNCH_PROTOCOL,
 };
 use uuid::Uuid;
 
+use super::bootstrap::GENERATION;
 use super::{CloudResult, MachineInfo, ManagedProvider};
 use crate::provider::BootstrappedAgent;
 use crate::CloudError;
@@ -41,26 +44,38 @@ pub(super) const MAX_WAIT: Duration = Duration::from_secs(60);
 pub(crate) struct Launched {
     pub(super) id: Uuid,
     pub(super) token: NodeToken,
+    /// The machine's `aura.generation`, so a cancel for an earlier machine
+    /// of the same name never reaches this launch.
+    pub(super) generation: String,
 }
 
 /// The launches of this provider, by machine name.
 pub(crate) type LaunchedMachines = parking_lot::Mutex<HashMap<String, Launched>>;
 
 impl ManagedProvider {
-    /// The launch protocol the API serves, asked once per provider. `None`
-    /// (an older API, or no answer) keeps the old path.
-    pub(crate) async fn launch_protocol(&self) -> Option<u32> {
-        if let Some(known) = *self.launch_protocol.lock() {
-            return Some(known);
+    /// Check the API serves [`LAUNCH_PROTOCOL`] before a launch. Only that
+    /// answer is kept: an API that is not ready, or did not answer, is
+    /// asked again on the next launch.
+    ///
+    /// # Errors
+    /// `SERVICE_NOT_READY` ([`Prerequisite::LaunchProtocol`]) when the API
+    /// has no launches (404) or serves another protocol; `API_UNREACHABLE`
+    /// in [`Phase::Preflight`] when it did not answer.
+    pub(crate) async fn require_launches(&self) -> CloudResult<()> {
+        if self.launches_served.load(Ordering::Acquire) {
+            return Ok(());
         }
-        let answer = self.capabilities().await.ok()?.launch_protocol;
-        *self.launch_protocol.lock() = Some(answer);
-        Some(answer)
-    }
-
-    /// Whether to launch through `/v1/cloud/launches`.
-    pub(crate) async fn uses_launches(&self) -> bool {
-        self.launch_protocol().await == Some(LAUNCH_PROTOCOL)
+        match self.capabilities().await {
+            Ok(Some(served)) if served.launch_protocol == LAUNCH_PROTOCOL => {
+                self.launches_served.store(true, Ordering::Release);
+                Ok(())
+            }
+            Ok(_) => Err(CloudError::Launch(Box::new(messages::service_not_ready(
+                &Prerequisite::LaunchProtocol,
+            )))),
+            Err(error) if is_unanswered(&error) => Err(unreachable(Phase::Preflight)),
+            Err(error) => Err(error),
+        }
     }
 
     /// Run the server phases of a launch for `agent` and return its
@@ -96,9 +111,20 @@ impl ManagedProvider {
         };
         let view = self.advance_until_settled(started, &advance).await?;
         let slot = receipt::validate(&view, name, agent, owner, install, &token)?;
-        self.launched
-            .lock()
-            .insert(slot.machine.name.clone(), Launched { id: view.id, token });
+        let generation = slot
+            .machine
+            .labels
+            .get(GENERATION)
+            .cloned()
+            .unwrap_or_default();
+        self.launched.lock().insert(
+            slot.machine.name.clone(),
+            Launched {
+                id: view.id,
+                token,
+                generation,
+            },
+        );
         Ok(slot)
     }
 
@@ -176,9 +202,15 @@ impl ManagedProvider {
 
     /// Undo a machine this client launched: its launch is cancelled and
     /// advanced until cleanup confirms it gone. `None` for any other
-    /// machine, which the old path cancels.
+    /// machine, including an earlier launch of the same name (another
+    /// generation), which nothing cancels.
     pub(crate) async fn cancel_launched(&self, machine: &MachineInfo) -> Option<CloudResult<()>> {
-        let launched = self.launched.lock().get(&machine.name).cloned()?;
+        let launched = self
+            .launched
+            .lock()
+            .get(&machine.name)
+            .filter(|launched| machine.labels.get(GENERATION) == Some(&launched.generation))
+            .cloned()?;
         Some(self.cancel_launch(&machine.name, &launched).await)
     }
 
@@ -196,7 +228,14 @@ impl ManagedProvider {
         for _ in 0..MAX_ADVANCES {
             let call = match view.state {
                 LaunchState::Failed | LaunchState::Refused => {
-                    self.launched.lock().remove(name);
+                    let mut machines = self.launched.lock();
+                    // A newer launch of the same name stays tracked.
+                    if machines
+                        .get(name)
+                        .is_some_and(|kept| kept.id == launched.id)
+                    {
+                        machines.remove(name);
+                    }
                     return Ok(());
                 }
                 // Another request held the launch: ask again.
