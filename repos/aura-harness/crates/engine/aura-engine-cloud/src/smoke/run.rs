@@ -48,9 +48,17 @@ pub async fn run(
     let started = Instant::now();
     let listed = names(&provider).await?;
     check_empty(&listed)?;
-    if !provider.uses_launches().await {
-        return Err(SmokeError::NoLaunches);
-    }
+    provider
+        .require_launches()
+        .await
+        .map_err(|error| match error {
+            crate::CloudError::Launch(failure)
+                if failure.code == aura_launch::wire::Code::ServiceNotReady =>
+            {
+                SmokeError::NoLaunches
+            }
+            error => step("capabilities", error),
+        })?;
     time("guards", started, &mut steps);
     let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
     let name = format!("aura-vm-{}", &hash[..32]);
