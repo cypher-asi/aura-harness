@@ -1,7 +1,8 @@
 //! Pre-activation fleet slots. A fresh device sign-in selects a finite server
 //! roster; it grants no access to the rest of the Boxd account. A slot never
 //! changes owners. Treat name/label mismatches as conflicts, not as permission
-//! to adopt or delete an existing machine. Only bootstrap returns a scoped node bearer.
+//! to adopt or delete an existing machine. `bootstrap` is retired (410
+//! `UPDATE_APP`): launches go through `/v1/cloud/launches`.
 //!
 //! Operators can distinguish roster/release
 //! selection (`enrollment`), filtered inventory fetch (`upstream_list`) and a slot
@@ -41,10 +42,16 @@ struct Request {
     owner: Option<String>,
 }
 
+/// Only the action of a request, whatever else it carries: enough to tell
+/// an old client's `bootstrap`, retired for `/v1/cloud/launches`, apart.
+#[derive(Deserialize)]
+struct Tag {
+    action: String,
+}
+
 #[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum Action {
-    Bootstrap,
     List,
     Get,
     Ensure,
@@ -81,15 +88,15 @@ pub(super) async fn handle(
     caller: Caller,
     body: Bytes,
 ) -> Result<Response, Error> {
+    if serde_json::from_slice::<Tag>(&body).is_ok_and(|tag| tag.action == "bootstrap") {
+        return Ok(vms::retired_bootstrap());
+    }
     if !caller.is_fresh() {
         return Err(Error::NotFresh);
     }
     let hubs = configured(&state)?;
     let request: Request = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
-    if request.action == Action::Bootstrap {
-        return vms::legacy_start(&state, hubs, tenant, caller.user.as_str(), request).await;
-    }
     let action = request.action;
     if request.agent.is_some()
         || request.owner.is_some()
@@ -255,7 +262,7 @@ async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Opti
     };
     verify(&vm, slot)?;
     match action {
-        Action::Bootstrap | Action::List => Err(Error::Fleet),
+        Action::List => Err(Error::Fleet),
         Action::Get | Action::Ensure => Ok(Some(view(&vm))),
         Action::Wake | Action::Hibernate | Action::Destroy => {
             let id = mutation_target(hubs, slot).await?;

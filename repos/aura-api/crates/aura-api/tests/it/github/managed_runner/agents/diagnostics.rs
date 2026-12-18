@@ -76,25 +76,27 @@ impl CaptureLog {
         Capturing
     }
 
-    fn check(&mut self, action: &str, stage: Option<&str>) {
-        self.terminal(action, stage, "none");
-    }
-    fn terminal(&mut self, action: &str, stage: Option<&str>, cleanup: &str) -> u64 {
-        let mut events = std::mem::take(&mut *self.events.0.lock().unwrap());
-        if cleanup == "destroy_uncertain" {
-            assert_eq!(
-                events.remove(1),
-                json!({"message":"unclaimed image instance needs reconciliation"})
-            );
-        }
+    /// The two events of one request: `started`, then `outcome` (with
+    /// `stage` when refused).
+    fn events(&mut self, action: &str) -> (Value, Value) {
+        let events = std::mem::take(&mut *self.events.0.lock().unwrap());
         assert_eq!(events.len(), 2, "{events:?}");
         let id = events[0]["request_id"].as_str().unwrap();
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert!(self.ids.insert(id.into()));
         // Exact allowlist: no request data, credentials or upstream text.
-        let mut expected = json!({"message":"cloud_vm","action":action,"request_id":id,"protocol":"0","outcome":"started"});
-        assert_eq!(events[0], expected);
+        let started = json!({"message":"cloud_vm","action":action,"request_id":id,"protocol":"0","outcome":"started"});
+        assert_eq!(events[0], started);
+        let elapsed = events[1]["duration_ms"].as_str().unwrap();
+        assert!(elapsed.parse::<u64>().is_ok());
+        let mut expected = started;
+        expected["duration_ms"] = json!(elapsed);
+        (expected, events[1].clone())
+    }
+
+    fn check(&mut self, action: &str, stage: Option<&str>) {
+        let (mut expected, last) = self.events(action);
         expected.as_object_mut().unwrap().remove("protocol");
         expected["outcome"] = if let Some(stage) = stage {
             expected["stage"] = json!(stage);
@@ -102,42 +104,38 @@ impl CaptureLog {
         } else {
             json!("success")
         };
-        let elapsed = events[1]["duration_ms"]
-            .as_str()
-            .unwrap()
-            .parse::<u64>()
-            .unwrap();
-        expected["cleanup"] = json!(cleanup);
-        expected["duration_ms"] = json!(elapsed.to_string());
-        assert_eq!(events[1], expected);
-        elapsed
+        assert_eq!(last, expected);
+    }
+
+    /// A retired action: logged as such, still at protocol 0. Its id.
+    fn retired(&mut self, action: &str) -> String {
+        let (mut expected, last) = self.events(action);
+        expected["outcome"] = json!("retired");
+        assert_eq!(last, expected);
+        expected["request_id"].as_str().unwrap().to_owned()
     }
 
     async fn refused(&mut self, world: &World, req: &Value, stage: &str) {
-        self.rollback(world, req, stage, "none").await;
-    }
-    async fn rollback(&mut self, world: &World, req: &Value, stage: &str, cleanup: &str) -> u64 {
         let response = world.post_json(VMS, req).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN);
-        let code = match (stage, cleanup) {
-            ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
-            ("writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
-            ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
-            ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
-            (_, "destroy_confirmed") => "VM_START_FAILED",
-            (_, "none") => "VM_REQUEST_INVALID",
-            _ => "VM_START_UNCONFIRMED",
+        let code = match stage {
+            "github_link_missing" | "writer_denied" => "VM_ACCESS_DENIED",
+            _ => "VM_ACCESS_UNAVAILABLE",
         };
         let body = response.json();
         assert_eq!(body["error"]["code"], code);
-        explained(&body, cleanup);
-        self.terminal("bootstrap", Some(stage), cleanup)
+        explained(&body);
+        self.check(action_of(req), Some(stage));
     }
+}
+
+fn action_of(req: &Value) -> &str {
+    req["action"].as_str().unwrap()
 }
 
 /// The launch failure beside the old code (B2): a phase, a next action and
 /// a server-written message, with nothing from the request or boxd in it.
-fn explained(body: &Value, cleanup: &str) {
+fn explained(body: &Value) {
     let error = &body["error"];
     assert!(error["phase"].is_string(), "{body}");
     assert!(error["next"].is_string(), "{body}");
@@ -151,95 +149,88 @@ fn explained(body: &Value, cleanup: &str) {
         Some(32),
         "{body}"
     );
-    let text = body.to_string().to_lowercase();
-    assert!(
-        !text.contains("private") && !text.contains("input"),
-        "{body}"
-    );
-    let state = match cleanup {
-        "none" => "nothing",
-        "destroy_confirmed" => "done",
-        _ => "pending",
-    };
-    assert_eq!(error["cleanup"]["state"], state, "{body}");
-    if state == "pending" {
-        assert_eq!(error["next"], "contact_support", "{body}");
-    }
+    assert_eq!(error["cleanup"]["state"], "nothing", "{body}");
 }
 
+/// What old clients sent for each retired `/vms` action.
+fn retired_requests() -> Vec<Value> {
+    let (name, owner) = primary();
+    let plan =
+        json!({"provider":"chatgpt","access_token":"synthetic-access","account_id":"test-subject"});
+    vec![
+        json!({"action":"select"}),
+        json!({"action":"select","agent":"a".repeat(64)}),
+        json!({"action":"diagnose"}),
+        json!({"action":"bootstrap","name":name,"agent":"a".repeat(64),"owner":owner,
+            "install":INSTALL,"sha256":SHA,"plan":plan}),
+        json!({"action":"cancel","name":name,"generation":GENERATION}),
+    ]
+}
+
+/// Each answers 410 `UPDATE_APP` and touches nothing: with no account,
+/// and with a writer's account and a legacy row the request names.
 #[tokio::test]
-async fn vm_diagnostics_identify_refusals_without_disclosing_inputs() {
-    let blob = FakeBlob::start(Mode::Works).await;
-    let (world, boxd) =
-        with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
-    let before = boxd.calls();
+async fn retired_actions_answer_update_app_and_touch_nothing() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd) = unlinked(memory.clone(), &[]).await;
     let mut log = CaptureLog::default();
     let _guard = log.capture();
-    let select = json!({"action":"select"});
-    assert_eq!(
-        world.post_json(VMS, &select).await.status,
-        StatusCode::FORBIDDEN
-    );
-    log.check("select", Some("account_lookup"));
-    world.state().await; // Sign in without finishing the GitHub link.
-    image(&blob, &boxd, &"b".repeat(64));
-    let unavailable = world.post_json(VMS, &select).await;
-    assert_eq!(unavailable.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(unavailable.code(), "HUB_RELEASE_UNAVAILABLE");
-    log.check("select", Some("image_selection"));
-    image(&blob, &boxd, SHA);
-    let pin = world.post_json(VMS, &select).await.json();
-    log.check("select", None);
-    let req = json!({"action":"bootstrap","name":pin["name"],"agent":"a".repeat(64),"owner":request("unused")["owner"],"install":INSTALL,"sha256":pin["sha256"]});
-    log.refused(&world, &req, "github_link_missing").await;
-    world.linked(ALL, "write").await;
-    world
-        .fake
-        .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
-    world.fake.set_role(PROJECT, "octo", 7, "read");
-    log.refused(&world, &req, "writer_denied").await;
-    world.fake.set_role(PROJECT, "octo", 7, "write");
-    for (field, stage) in [
-        ("owner", "owner_mismatch"),
-        ("name", "name_mismatch"),
-        ("sha256", "digest_mismatch"),
-        ("agent", "slot_validation"),
-        ("install", "slot_validation"),
-    ] {
-        let mut invalid = req.clone();
-        invalid[field] = json!("private\ninput");
-        log.refused(&world, &invalid, stage).await;
+    let before = boxd.calls();
+    for req in retired_requests() {
+        assert_retired(&world, &mut log, &req).await;
     }
-    assert_eq!(before, boxd.calls());
-}
-
-async fn linked() -> (FakeBlob, World, FakeBoxd, Value) {
-    linked_with(Arc::default()).await
-}
-
-pub(super) async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, Value) {
-    let blob = FakeBlob::start(Mode::Works).await;
-    let (world, boxd) = with_makings(
-        false,
-        false,
-        None,
-        Some(blob.store(Duration::from_secs(2))),
-        memory,
-        &[],
-    )
-    .await;
+    assert_eq!(boxd.calls(), before);
+    assert!(memory.reserved_tenants().is_empty());
+    assert!(
+        world.accounts.tenants.lock().unwrap().is_empty(),
+        "no sign-in"
+    );
     world.linked(ALL, "write").await;
+    authorize(&world);
+    let name = legacy_row(&world, memory.as_ref(), &boxd, false).await;
+    let machine = boxd.state().machines[&name].clone();
+    let before = boxd.calls();
+    for req in retired_requests() {
+        assert_retired(&world, &mut log, &req).await;
+    }
+    assert_eq!(boxd.calls(), before);
+    assert_eq!(boxd.state().machines[&name], machine);
+    assert_eq!(memory.reserved_tenants().len(), 1);
+    assert!(memory.vm_slots(world.tenant()).await.unwrap()[0].generation == GENERATION);
+}
+
+async fn assert_retired(world: &World, log: &mut CaptureLog, req: &Value) {
+    let answer = world.post_json(VMS, req).await;
+    assert_eq!(answer.status, StatusCode::GONE, "{req}: {}", answer.text);
+    assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
+    let error = &answer.json()["error"];
+    assert_eq!(error["code"], "UPDATE_APP", "{req}");
+    assert_eq!(error["next"], "update_app");
+    assert!(error["message"].as_str().is_some_and(|m| !m.is_empty()));
+    let id = log.retired(action_of(req));
+    assert_eq!(error["request_id"], id, "the logged request");
+    let text = answer.text.to_lowercase();
+    assert!(!text.contains("synthetic") && !text.contains(INSTALL));
+}
+
+/// The app over a fake boxd and Blob with an image, nobody linked to GitHub.
+async fn unlinked(memory: Arc<MemoryMakings>, accounts: &[&str]) -> (FakeBlob, World, FakeBoxd) {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = Some(blob.store(Duration::from_secs(2)));
+    let (world, boxd) = with_makings(false, false, None, store, memory, accounts).await;
     image(&blob, &boxd, SHA);
-    let pin = world
-        .post_json(VMS, &json!({"action":"select"}))
-        .await
-        .json();
+    (blob, world, boxd)
+}
+
+pub(super) async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd) {
+    let (blob, world, boxd) = unlinked(memory, &[]).await;
+    world.linked(ALL, "write").await;
+    // What the node answers a launch's claim with.
     boxd.state().claim_reply = Some(
-        json!({"node_id":"{machine}","build":pin["build"],"port":8080,"protocol":2,"sealed":0})
+        json!({"node_id":"{machine}","build":build()["build"],"port":8080,"protocol":2,"sealed":0})
             .to_string(),
     );
-    let req = json!({"action":"bootstrap","name":pin["name"],"agent":"a".repeat(64),"owner":request("unused")["owner"],"install":INSTALL,"sha256":pin["sha256"]});
-    (blob, world, boxd, req)
+    (blob, world, boxd)
 }
 
 pub(super) fn authorize(world: &World) {
@@ -249,125 +240,52 @@ pub(super) fn authorize(world: &World) {
     world.fake.set_role(PROJECT, "octo", 7, "write");
 }
 
+/// Waking a legacy row checks the caller may spend, and each refusal
+/// names its stage in the log and its cause in the body, without inputs.
 #[tokio::test]
-async fn writer_probe_failure_and_invalidated_selection_never_create() {
-    let (blob, world, boxd, req) = linked().await;
+async fn wake_refusals_identify_access_stages_without_disclosing_inputs() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd) = unlinked(memory.clone(), &[]).await;
+    let mut log = CaptureLog::default();
+    let _guard = log.capture();
+    let wake = json!({"action":"wake","name":primary().0});
+    assert_eq!(world.post_json(VMS, &wake).await.code(), "FLEET_REFUSED");
+    log.check("wake", Some("account_lookup"));
+    legacy_row(&world, memory.as_ref(), &boxd, false).await;
     let before = boxd.calls();
-    let mut log = CaptureLog::default();
-    let _guard = log.capture();
-    log.refused(&world, &req, "writer_lookup").await;
-    authorize(&world);
-    image(&blob, &boxd, &"b".repeat(64));
-    let answer = world.post_json(VMS, &req).await;
-    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(answer.code(), "HUB_RELEASE_UNAVAILABLE");
-    log.check("bootstrap", Some("image_selection"));
-    assert_eq!(before, boxd.calls());
+    log.refused(&world, &wake, "github_link_missing").await;
+    world.linked(ALL, "write").await;
+    log.refused(&world, &wake, "writer_lookup").await;
+    world
+        .fake
+        .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
+    world.fake.set_role(PROJECT, "octo", 7, "read");
+    log.refused(&world, &wake, "writer_denied").await;
+    assert_eq!(before, boxd.calls(), "no machine is touched before access");
+    world.fake.set_role(PROJECT, "octo", 7, "write");
+    assert_eq!(world.post_json(VMS, &wake).await.status, StatusCode::OK);
+    log.check("wake", None);
+    assert_eq!(boxd.calls().last().unwrap(), "StartVm fake:2");
 }
 
+/// An account on the VM allowlist wakes its legacy row without a GitHub
+/// link; another subject's entry grants this one nothing.
 #[tokio::test]
-async fn readiness_timeout_rolls_back_before_a_delayed_success() {
-    let (_blob, world, boxd, req) = linked().await;
-    authorize(&world);
-    let mut log = CaptureLog::default();
-    let _guard = log.capture();
-    boxd.state().pending_domain_reads = 10;
-    let elapsed = log
-        .rollback(&world, &req, "running_timeout", "destroy_confirmed")
-        .await;
-    assert!(elapsed >= 3900);
-    assert_eq!(boxd.state().pending_domain_reads, 0);
-    assert!(!boxd.calls().iter().any(|c| c.starts_with("Exec ")));
-    assert_eq!(boxd.calls().last().unwrap(), "DestroyVm fake:2");
-    boxd.state().pending_domain_reads = 2;
-    assert_eq!(world.post_json(VMS, &req).await.status, StatusCode::OK);
-    assert!(log.terminal("bootstrap", None, "none") >= 750);
-    assert_eq!(boxd.calls().last().unwrap(), "RetainClaimed fake:3");
-}
-
-#[tokio::test]
-async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
-    use aura_api::cloud_hubs::BoxdError;
-    for (stage, cleanup) in [
-        ("restore", "create_uncertain"),
-        ("claim", "destroy_confirmed"),
-        ("claim", "release_uncertain"),
-        ("retain", "destroy_uncertain"),
-    ] {
-        let memory = Arc::new(MemoryMakings::default());
-        if cleanup == "release_uncertain" {
-            memory.fail_next_release();
-        }
-        let (_blob, world, boxd, req) = linked_with(memory).await;
-        authorize(&world);
-        let mut log = CaptureLog::default();
-        let _guard = log.capture();
-        match stage {
-            "restore" => boxd.state().lose_create_reply = true,
-            "claim" => boxd.state().claim_reply = Some("private guest output".into()),
-            _ => {
-                for op in ["RetainClaimed", "DestroyVm"] {
-                    boxd.fail_next(
-                        op,
-                        BoxdError::Failed {
-                            op,
-                            why: "private upstream text".into(),
-                        },
-                    );
-                }
-            }
-        }
-        log.rollback(&world, &req, stage, cleanup).await;
-        let calls = boxd.calls();
-        if stage == "restore" {
-            assert!(calls.last().unwrap().starts_with("BuildMachine "));
-        } else {
-            assert_eq!(calls.last().unwrap(), "DestroyVm fake:2");
-            assert_eq!(
-                calls.contains(&"RetainClaimed fake:2".to_owned()),
-                stage == "retain"
-            );
-        }
-    }
-}
-
-#[tokio::test]
-async fn account_vm_grant_requires_exact_subject_and_never_grants_legacy_access() {
+async fn account_vm_grant_requires_exact_subject() {
     for subject in ["another-user", USER] {
-        let blob = FakeBlob::start(Mode::Works).await;
-        let (world, boxd) = with_makings(
-            false,
-            false,
-            None,
-            Some(blob.store(Duration::from_secs(2))),
-            Arc::default(),
-            &[subject],
-        )
-        .await;
-        world.state().await;
-        image(&blob, &boxd, SHA);
-        let pin = world
-            .post_json(VMS, &json!({"action":"select"}))
-            .await
-            .json();
-        let legacy = request(&"a".repeat(64));
-        assert_eq!(
-            world.post_json(FLEET, &legacy).await.code(),
-            "FLEET_REFUSED"
-        );
-        let req = json!({"action":"bootstrap","name":pin["name"],"agent":legacy["agent"],"owner":legacy["owner"],"install":INSTALL,"sha256":SHA});
-        boxd.state().claim_reply = Some(
-            json!({"node_id":"{machine}","build":pin["build"],"port":8080,"protocol":2,"sealed":0})
-                .to_string(),
-        );
+        let memory = Arc::new(MemoryMakings::default());
+        let (_blob, world, boxd) = unlinked(memory.clone(), &[subject]).await;
+        let name = legacy_row(&world, memory.as_ref(), &boxd, false).await;
         let before = boxd.calls();
-        let result = world.post_json(VMS, &req).await;
+        let result = world
+            .post_json(VMS, &json!({"action":"wake","name":name}))
+            .await;
         if subject != USER {
             assert_eq!(result.code(), "VM_ACCESS_DENIED");
             assert_eq!(boxd.calls(), before);
             continue;
         }
         assert_eq!(result.status, StatusCode::OK, "{}", result.text);
-        assert_eq!(world.post_json(VMS, &req).await.code(), "VM_SLOT_OCCUPIED");
+        assert!(boxd.calls().last().unwrap().starts_with("StartVm "));
     }
 }

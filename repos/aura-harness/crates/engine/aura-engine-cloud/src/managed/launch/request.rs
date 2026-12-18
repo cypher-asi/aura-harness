@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::super::{invalid, CloudResult, ManagedProvider};
+use super::super::{CloudResult, ManagedProvider};
 use crate::CloudError;
 
 /// The longest answer read.
@@ -44,18 +44,32 @@ impl ManagedProvider {
             .replace("/v1/cloud/fleet", "/v1/cloud/launches")
     }
 
-    pub(super) async fn capabilities(&self) -> CloudResult<Capabilities> {
+    /// The API's launch capabilities; `None` when it refuses the request
+    /// (404 from an API without launches), so it serves none. A 5xx or 408
+    /// without an answer (a proxy, a killed function) is unanswered.
+    pub(super) async fn capabilities(&self) -> CloudResult<Option<Capabilities>> {
+        const OP: &str = "launch capabilities";
         let url = format!("{}/capabilities", self.launches());
         let response = self
             .client
             .get(url)
             .send()
             .await
-            .map_err(|err| self.request_error("launch capabilities", &err))?;
-        if !response.status().is_success() {
-            return Err(invalid("launch capabilities"));
+            .map_err(|err| self.request_error(OP, &err))?;
+        let status = response.status();
+        if status.is_server_error()
+            || status == StatusCode::REQUEST_TIMEOUT
+            || status == StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err(CloudError::Transport {
+                endpoint: "cloud launches".into(),
+                message: format!("{OP} answered HTTP {status}"),
+            });
         }
-        self.read_json("launch capabilities", response, 4096).await
+        if !status.is_success() {
+            return Ok(None);
+        }
+        self.read_json(OP, response, 4096).await.map(Some)
     }
 
     pub(super) async fn launch_call(
