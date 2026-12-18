@@ -148,3 +148,27 @@ pub fn managed_work_hub(
     ))?));
     Ok(hub)
 }
+
+/// A hub whose fleet launches through `provider`, as
+/// [`CloudHub::managed`] makes one, without its binary or config lookups.
+#[cfg(test)]
+pub(crate) fn launch_hub(
+    home: &std::path::Path,
+    store: Arc<dyn Store>,
+    provider: Arc<crate::managed::ManagedProvider>,
+) -> CloudResult<Arc<CloudHub>> {
+    let mut config = super::CloudConfig::defaults();
+    config.fork_on_spawn = false;
+    config.size = aura_config::MachineSize::S2x8;
+    let mut hub = CloudHub::new(
+        config,
+        store,
+        home.join("cloud"),
+        provider.clone(),
+        super::AuraBinary::Installed,
+    )?;
+    Arc::get_mut(&mut hub)
+        .ok_or_else(crate::managed::reconnect::refused)?
+        .managed = Some(provider);
+    Ok(hub)
+}

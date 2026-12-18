@@ -20,6 +20,8 @@ use super::request::{chat_request, TurnAsk};
 
 use super::{CloudHub, TURN_TIMEOUT};
 
+mod first_turn;
+pub use first_turn::CHECKING;
 mod recovery;
 
 /// What a cloud agent's turn shows, as it streams.
@@ -136,7 +138,9 @@ impl CloudHub {
     /// The turn is marked on the agent's placement until its end is
     /// seen, and runs on when the hub stops or crashes: a hub started
     /// since follows it ([`Self::follow_turn`]). A stream that drops is
-    /// attached to again, quietly ([`RemoteEvent::Copied`]).
+    /// attached to again, quietly ([`RemoteEvent::Copied`]). The first turn
+    /// on a machine launched in this run checks model access first
+    /// (`first_turn`); a failed check ends the turn before its prompt.
     #[must_use]
     pub fn run_turn(
         self: &Arc<Self>,
@@ -161,6 +165,9 @@ impl CloudHub {
             hub.deliver_skills(&node, agent, &mut ask).await;
             hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
+            if !hub.passes_first_turn(&node, agent, &ask, &tx).await {
+                return;
+            }
             let tools = hub.integration_tools(&hex, &ask.tools_off);
             let turn = TurnPrompt::new(agent, ask).with_hub_tools(tools);
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;

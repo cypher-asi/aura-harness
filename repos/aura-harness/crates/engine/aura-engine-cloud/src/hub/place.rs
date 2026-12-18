@@ -24,13 +24,7 @@ impl CloudHub {
     /// An offline or untracked machine must not get a second writer.
     async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
         self.check_offline(request)?;
-        let listed = self.fleet.machine_listed_for(hex).await;
-        if let (Some(provider), Ok(Some(_)) | Err(CloudError::SlotOccupied(_))) =
-            (&self.managed, &listed)
-        {
-            return Err(provider.occupied().await);
-        }
-        if let Some(machine) = listed? {
+        if let Some(machine) = self.fleet.machine_listed_for(hex).await? {
             tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
             return Err(CloudError::AlreadyHasMachine {
                 agent: request.name.clone(),
@@ -333,6 +327,16 @@ const PLACE_STAGES: [BootStage; 9] = [
     BootStage::SyncFiles,
     BootStage::ImportRecord,
 ];
+
+/// The stages placing an agent shows: a managed launch also probes its
+/// workspace after the import. Its model is checked at the first turn.
+fn place_stages(managed: bool) -> Vec<BootStage> {
+    let mut stages = PLACE_STAGES.to_vec();
+    if managed {
+        stages.push(BootStage::Probe);
+    }
+    stages
+}
 
 /// What [`CloudHub::prepare`] made ready for a new machine.
 struct Prepared {

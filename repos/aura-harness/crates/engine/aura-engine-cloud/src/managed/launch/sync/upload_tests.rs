@@ -6,6 +6,7 @@ use axum::{
     routing::any,
     Router,
 };
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 const TOKEN: &str = "fixture-private-token";

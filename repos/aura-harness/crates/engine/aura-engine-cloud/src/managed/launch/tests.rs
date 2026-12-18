@@ -1,6 +1,6 @@
 //! The launch driver against the real `/v1/cloud/launches` router over
-//! `aura-launch`'s fakes, served in process: protocol choice, a launch to
-//! ready and its cancel, the server's failure shown as written, a lost
+//! `aura-launch`'s fakes, served in process: an API without launches, a
+//! launch to ready and its cancel, the server's failure shown as written, a lost
 //! reply, and a code this build does not know.
 
 use super::super::tests::{provider, sign_in};
@@ -8,7 +8,8 @@ use super::super::ManagedProvider;
 use crate::provider::ManagedBootstrap;
 use crate::CloudError;
 use aura_launch::fake::{FakeBackend, BASE, BUILD, TOKEN};
-use aura_launch::wire::{Code, LaunchState, Next};
+use aura_launch::wire::messages::{self, Prerequisite};
+use aura_launch::wire::{Code, LaunchState, Next, Phase};
 use axum::extract::Request;
 use axum::middleware::{self, Next as Layer};
 use axum::response::{IntoResponse, Response};
@@ -33,15 +34,126 @@ async fn launch(fleet: &ManagedProvider) -> Result<crate::provider::Bootstrapped
     fleet.launch(BASE, AGENT, OWNER, "desktop", None).await
 }
 
+/// Every request a fake API received, as `METHOD path`.
+type Seen = Arc<parking_lot::Mutex<Vec<String>>>;
+
+async fn record(seen: Seen, request: Request, next: Layer) -> Response {
+    seen.lock()
+        .push(format!("{} {}", request.method(), request.uri().path()));
+    next.run(request).await
+}
+
+fn recorded(app: axum::Router) -> (axum::Router, Seen) {
+    let seen = Seen::default();
+    let kept = Arc::clone(&seen);
+    let app = app.layer(middleware::from_fn(move |r, n| {
+        record(Arc::clone(&kept), r, n)
+    }));
+    (app, seen)
+}
+
+async fn start(fleet: &ManagedProvider) -> Result<crate::provider::BootstrappedAgent, CloudError> {
+    ManagedBootstrap::bootstrap(fleet, BASE, AGENT, OWNER, "desktop", None).await
+}
+
+/// An API that does not serve launch protocol 1: since B9 there is no
+/// other path, so the start fails saying the API must be updated, and no
+/// `/v1/cloud/vms` request is made.
 #[tokio::test]
-async fn an_api_without_launches_keeps_the_old_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, axum::Router::new()).await;
-    assert!(!fleet.uses_launches().await);
+async fn an_api_without_launches_fails_service_not_ready_and_asks_nothing_else() {
+    let older = axum::Router::new().route(
+        "/v1/cloud/launches/capabilities",
+        axum::routing::get(|| async { axum::Json(serde_json::json!({"launch_protocol": 2})) }),
+    );
+    for api in [axum::Router::new(), older] {
+        let (app, seen) = recorded(api);
+        let dir = tempfile::tempdir().unwrap();
+        let fleet = serve(&dir, app).await;
+        let error = start(&fleet).await.err().unwrap();
+        let CloudError::Launch(failure) = &error else {
+            panic!("{error:?}")
+        };
+        let expected = messages::service_not_ready(&Prerequisite::LaunchProtocol);
+        assert_eq!(failure.code, Code::ServiceNotReady);
+        assert_eq!(failure.next, Next::ContactSupport);
+        assert_eq!(error.to_string(), expected.to_string());
+        assert!(!error.is_retryable_launch());
+        assert_eq!(
+            *seen.lock(),
+            ["GET /v1/cloud/launches/capabilities"],
+            "no /v1/cloud/vms request"
+        );
+    }
+}
+
+/// Answer the first capabilities request as an unreachable API would.
+async fn drop_first_capabilities(lost: Arc<AtomicU32>, request: Request, next: Layer) -> Response {
+    let asked = request.uri().path().ends_with("/capabilities");
+    if asked && lost.fetch_add(1, Ordering::SeqCst) == 0 {
+        return axum::http::StatusCode::BAD_GATEWAY.into_response();
+    }
+    next.run(request).await
+}
+
+/// No answer is not kept: the start fails as the API being unreachable,
+/// which placement retries, and the next start asks again and launches.
+/// Once answered, the protocol is not asked again.
+#[tokio::test]
+async fn an_unanswered_capabilities_request_fails_unreachable_and_is_asked_again() {
     let backend = Arc::new(FakeBackend::default());
+    let asked = Arc::new(AtomicU32::new(0));
+    let counter = Arc::clone(&asked);
+    let (app, seen) = recorded(backend.router().layer(middleware::from_fn(move |r, n| {
+        drop_first_capabilities(Arc::clone(&counter), r, n)
+    })));
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
-    assert!(fleet.uses_launches().await);
+    let fleet = serve(&dir, app).await;
+    let error = start(&fleet).await.err().unwrap();
+    let CloudError::Launch(failure) = &error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(failure.code, Code::ApiUnreachable);
+    assert_eq!(failure.phase, Phase::Preflight);
+    assert!(error.is_retryable_launch(), "placement retries it");
+    assert!(backend.store.contents().launches.is_empty());
+    let slot = start(&fleet).await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "asked again");
+    ManagedBootstrap::cancel(&fleet, &slot.machine)
+        .await
+        .unwrap();
+    start(&fleet).await.unwrap();
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "an answer is kept");
+    assert!(!seen
+        .lock()
+        .iter()
+        .any(|call| call.contains("/v1/cloud/vms")));
+}
+
+/// A cancel reaches only the launch whose machine it names: an earlier
+/// machine of the same name (another generation) is refused and sends
+/// nothing.
+#[tokio::test]
+async fn a_cancel_for_another_generation_of_the_name_sends_nothing() {
+    let backend = Arc::new(FakeBackend::default());
+    let (app, seen) = recorded(backend.router());
+    let dir = tempfile::tempdir().unwrap();
+    let fleet = serve(&dir, app).await;
+    let slot = launch(&fleet).await.unwrap();
+    let mut earlier = slot.machine.clone();
+    earlier
+        .labels
+        .insert("aura.generation".into(), "f".repeat(64));
+    let sent = seen.lock().len();
+    assert!(matches!(
+        ManagedBootstrap::cancel(&fleet, &earlier).await,
+        Err(CloudError::BadState { op: "cancel", .. })
+    ));
+    assert_eq!(seen.lock().len(), sent, "nothing sent");
+    assert_eq!(backend.provider.state().vms.len(), 1);
+    ManagedBootstrap::cancel(&fleet, &slot.machine)
+        .await
+        .unwrap();
+    assert!(backend.provider.state().vms.is_empty());
 }
 
 #[tokio::test]
@@ -58,7 +170,7 @@ async fn a_launch_runs_to_ready_with_this_clients_token_and_cancels_clean() {
     let token =
         aura_launch::wire::NodeToken::try_from(slot.node_token.expose().to_owned()).unwrap();
     assert_eq!(claimed, vec![(BASE.to_owned(), token.hash().to_hex())]);
-    fleet.ready(&slot.machine).await.unwrap();
+    fleet.ready(&slot.machine, &"d".repeat(40)).await.unwrap();
     let state = backend
         .store
         .contents()
@@ -188,7 +300,7 @@ async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
     let dir = tempfile::tempdir().unwrap();
     let fleet = serve(&dir, backend.router()).await;
     let slot = launch(&fleet).await.unwrap();
-    fleet.ready(&slot.machine).await.unwrap();
+    fleet.ready(&slot.machine, &"d".repeat(40)).await.unwrap();
     let state = |b: &FakeBackend| b.store.contents().launches.values().next().unwrap().state;
     VmProvider::hibernate(&fleet, BASE).await.unwrap();
     assert_eq!(state(&backend), LaunchState::Sleeping);

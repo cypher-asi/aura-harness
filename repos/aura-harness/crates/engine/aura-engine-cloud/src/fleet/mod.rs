@@ -45,8 +45,8 @@ mod claim;
 mod configure;
 mod domain;
 mod keep;
+mod launched;
 mod machine_claim;
-mod managed_probe;
 mod managed_start;
 mod node_token;
 mod provision;
@@ -316,9 +316,6 @@ pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
 
 /// Every cloud agent's machine.
 pub struct VmFleet {
-    /// Test transport for the validated slot; never load a node URL from config.
-    #[cfg(test)]
-    pub(crate) managed_probe_base: Option<String>,
     provider: Arc<dyn VmProvider>,
     ledger: Arc<dyn VmLedger>,
     settings: FleetSettings,
@@ -359,8 +356,6 @@ impl VmFleet {
             provider,
             ledger,
             settings,
-            #[cfg(test)]
-            managed_probe_base: None,
             machines: Mutex::new(HashMap::new()),
             usage_denied: Mutex::new(false),
             wakes: Mutex::new(HashMap::new()),

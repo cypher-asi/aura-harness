@@ -1,5 +1,6 @@
-//! Ordinary account VMs and legacy managed slots. The API authorizes each slot against the current ZID and
-//! owns its spec and labels. Bootstrap also binds an agent and owner.
+//! Ordinary account VMs and managed slots. The API authorizes each slot
+//! against the current ZID and owns its spec and labels. A managed agent's
+//! machine is launched through `/v1/cloud/launches` (`launch`).
 
 mod bootstrap;
 pub(crate) mod candidate;
@@ -34,10 +35,14 @@ pub(crate) struct ManagedProvider {
     // Only one active managed agent per account. Avoid resending unchanged
     // access on every turn. This fingerprint is never persisted or logged.
     published_plan: parking_lot::Mutex<Option<blake3::Hash>>,
-    /// The launch protocol the API answered, once asked (`launch`).
-    launch_protocol: parking_lot::Mutex<Option<u32>>,
+    /// Whether the API answered [`aura_launch::wire::LAUNCH_PROTOCOL`];
+    /// only that answer is kept (`launch::require_launches`).
+    launches_served: std::sync::atomic::AtomicBool,
     /// Machines this provider launched through `/v1/cloud/launches`.
     launched: launch::LaunchedMachines,
+    /// Test transport for launched nodes; never loaded from config.
+    #[cfg(test)]
+    pub(crate) node_base: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -112,8 +117,10 @@ impl ManagedProvider {
             client,
             endpoint,
             published_plan: parking_lot::Mutex::new(None),
-            launch_protocol: parking_lot::Mutex::new(None),
+            launches_served: std::sync::atomic::AtomicBool::new(false),
             launched: launch::LaunchedMachines::default(),
+            #[cfg(test)]
+            node_base: None,
         })
     }
 
@@ -228,9 +235,7 @@ impl ManagedProvider {
         other: CloudError,
     ) -> CloudError {
         match response.status() {
-            StatusCode::FORBIDDEN
-                if matches!(action, "select" | "bootstrap" | "model" | "wake" | "list") =>
-            {
+            StatusCode::FORBIDDEN if matches!(action, "model" | "wake" | "list") => {
                 let body = self
                     .read_json::<serde_json::Value>("refusal", response, 4096)
                     .await

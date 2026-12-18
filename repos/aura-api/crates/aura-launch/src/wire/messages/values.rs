@@ -110,6 +110,9 @@ pub enum Prerequisite {
     SnapshotBuilding { snapshot: Ident },
     /// This API has no cloud VM configuration (boxd key, origin).
     CloudNotConfigured,
+    /// The API does not serve `/v1/cloud/launches` at a protocol this
+    /// client speaks. Written by the client: since B9 it has no other path.
+    LaunchProtocol,
     /// The API's boxd key could not read the account's VMs.
     ProviderReach {
         op: ProviderOp,
@@ -266,6 +269,44 @@ impl SyncStep {
             Self::Unpack => "unpacking the history bundle",
             Self::Checkout => "checking out the agent's branch",
             Self::Import => "importing the agent's record",
+        }
+    }
+}
+
+/// Why an agent's first turn could not reach its model
+/// ([`super::model_access_failed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModelAccessReason {
+    /// The model or plan refused this account's access.
+    Denied,
+    /// The account has no model credits left.
+    NoCredits,
+    /// The plan's usage limit is reached.
+    UsageLimit,
+    /// The model's rate limit is reached.
+    RateLimit,
+    /// No model is selected for the agent.
+    NoModel,
+    /// The model call failed.
+    CallFailed,
+    /// The model's output limit is reached.
+    OutputLimit,
+    /// The model did not answer in time.
+    TimedOut,
+}
+
+impl ModelAccessReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Denied => "access was denied",
+            Self::NoCredits => "no model credits are left",
+            Self::UsageLimit => "the plan's usage limit is reached",
+            Self::RateLimit => "the model's rate limit is reached",
+            Self::NoModel => "no model is selected",
+            Self::CallFailed => "the model call failed",
+            Self::OutputLimit => "the model's output limit is reached",
+            Self::TimedOut => "the model did not answer in time",
         }
     }
 }

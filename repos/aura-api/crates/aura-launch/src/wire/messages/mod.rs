@@ -7,8 +7,8 @@
 mod values;
 
 pub use values::{
-    AccessRule, ClaimField, MachineState, Occupant, Occupier, Prerequisite, ProviderFault,
-    ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
+    AccessRule, ClaimField, MachineState, ModelAccessReason, Occupant, Occupier, Prerequisite,
+    ProviderFault, ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
 };
 
 use super::{CleanupState, Code, Ident, LaunchFailure, MaskedTail, Next, Phase};
@@ -60,6 +60,10 @@ pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
         ),
         Prerequisite::CloudNotConfigured => (
             "The cloud API is not ready: cloud VMs are not configured on this server.".into(),
+            Next::ContactSupport,
+        ),
+        Prerequisite::LaunchProtocol => (
+            "The cloud API does not offer cloud launches at a protocol this version of Aura speaks. The API must be updated before cloud VMs can launch.".into(),
             Next::ContactSupport,
         ),
         Prerequisite::NoRelease => (
@@ -442,6 +446,26 @@ pub fn model_access(reconnect: bool) -> LaunchFailure {
         Code::ModelAccess,
         next,
         "The model or plan this agent uses could not be reached; its VM is kept.".into(),
+    )
+}
+
+/// The first-turn check could not reach the model, `reason`. Only a
+/// denial asks the user to sign in again; the rest can be retried. The VM
+/// is kept either way.
+#[must_use]
+pub fn model_access_failed(reason: ModelAccessReason) -> LaunchFailure {
+    let next = match reason {
+        ModelAccessReason::Denied => Next::SignIn,
+        _ => Next::Retry,
+    };
+    LaunchFailure::new(
+        Phase::FirstTurn,
+        Code::ModelAccess,
+        next,
+        format!(
+            "The model or plan this agent uses could not be reached ({}); its VM is kept.",
+            reason.as_str()
+        ),
     )
 }
 

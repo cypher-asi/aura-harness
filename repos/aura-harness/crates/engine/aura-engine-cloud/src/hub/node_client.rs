@@ -113,7 +113,7 @@ impl NodeClient {
         self.token.current()
     }
 
-    pub(super) fn fail(&self, op: &'static str, message: impl std::fmt::Display) -> CloudError {
+    pub(crate) fn fail(&self, op: &'static str, message: impl std::fmt::Display) -> CloudError {
         CloudError::Node {
             node: self.node.clone(),
             op,

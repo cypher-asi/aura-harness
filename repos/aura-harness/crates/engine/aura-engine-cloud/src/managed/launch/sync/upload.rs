@@ -1,8 +1,8 @@
 //! Probe before every POST, including the first. The node owns the offset:
 //! sending bytes to the network is not evidence they reached the workspace.
-use super::*;
-use crate::delta::{SEED_IDLE, SEED_LIMIT, SEED_PATH};
+use crate::delta::{HistoryBundle, SEED_IDLE, SEED_LIMIT, SEED_PATH};
 use crate::hub::node_client::NodeClient;
+use crate::{CloudError, CloudResult};
 use std::time::Duration;
 use tokio::time::{sleep, timeout_at, Instant};
 
@@ -21,7 +21,7 @@ fn timed_out(node: &NodeClient) -> CloudError {
     )
 }
 
-pub(super) async fn upload(
+pub(crate) async fn upload(
     node: &NodeClient,
     bundle: HistoryBundle,
     branch: &str,

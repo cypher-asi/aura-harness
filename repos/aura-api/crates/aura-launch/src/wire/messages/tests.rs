@@ -98,6 +98,20 @@ fn a_building_snapshot_retries_after_a_delay() {
 }
 
 #[test]
+fn an_api_without_launches_asks_for_the_api_to_be_updated() {
+    let failure = service_not_ready(&Prerequisite::LaunchProtocol);
+    assert_eq!(
+        (failure.phase, failure.code.clone(), failure.next),
+        (
+            Phase::Preflight,
+            Code::ServiceNotReady,
+            Next::ContactSupport
+        )
+    );
+    assert!(failure.message.contains("does not offer cloud launches"));
+}
+
+#[test]
 fn node_start_failure_carries_exit_code_and_a_masked_tail() {
     let log = MaskedTail::from_output("starting\nAURA_NODE_TOKEN=abc\npanicked at main.rs\n");
     let failure = node_start_failed(&ident("aura-vm-a"), Some(1), &log);
@@ -157,6 +171,34 @@ fn every_sample_failure_is_well_formed() {
             failure.retry_after.is_some(),
             failure.next == Next::RetryAfter,
             "{code}"
+        );
+    }
+}
+
+#[test]
+fn a_first_turn_model_failure_names_its_reason_and_keeps_the_vm() {
+    use ModelAccessReason as Reason;
+    for (reason, next) in [
+        (Reason::Denied, Next::SignIn),
+        (Reason::NoCredits, Next::Retry),
+        (Reason::UsageLimit, Next::Retry),
+        (Reason::RateLimit, Next::Retry),
+        (Reason::NoModel, Next::Retry),
+        (Reason::CallFailed, Next::Retry),
+        (Reason::OutputLimit, Next::Retry),
+        (Reason::TimedOut, Next::Retry),
+    ] {
+        let failure = model_access_failed(reason);
+        assert_eq!(
+            (failure.phase, failure.code, failure.next),
+            (Phase::FirstTurn, Code::ModelAccess, next)
+        );
+        assert_eq!(
+            failure.message,
+            format!(
+                "The model or plan this agent uses could not be reached ({}); its VM is kept.",
+                reason.as_str()
+            )
         );
     }
 }

@@ -74,7 +74,7 @@ mod local_fallback;
 mod machine_files;
 mod machine_work;
 mod machines;
-mod managed_work;
+pub(crate) mod managed_work;
 mod marks;
 mod meters;
 mod mirror;
@@ -135,7 +135,7 @@ pub use self::reconnect::{RECONNECTED, RECONNECTING, RECONNECTS_AT_ONCE, RECONNE
 pub use self::request::{cloud_policy, TurnAsk, TurnSkills};
 pub use self::saved::{saved_cloud_agents, saved_placements, SavedPlacement};
 pub use self::skills::SkillsDelivery;
-pub use self::turn::{RemoteEvent, WORKING};
+pub use self::turn::{RemoteEvent, CHECKING, WORKING};
 pub use self::unsaved::UnsavedWork;
 pub use self::update_outcome::UpdateNotice;
 
