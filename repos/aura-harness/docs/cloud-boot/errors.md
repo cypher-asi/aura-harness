@@ -111,7 +111,7 @@ On the wire:
 | `CLEANUP_PENDING` | cleanup | wait | What remains: VM still present, reservation not released. |
 | `API_UNREACHABLE` | any (client) | retry | The API did not answer while the launch was in this phase. |
 | `UPDATE_APP` | any | update_app | This app is older than the API supports. |
-| `MODEL_ACCESS` | first turn (not launch) | sign_in or retry | The model or plan the agent uses could not be reached; the VM is kept. |
+| `MODEL_ACCESS` | first turn (not launch) | sign_in or retry | The model or plan the agent uses could not be reached; the VM is kept. Built (follow-up 2): the reason, one of `ModelAccessReason` (denied: sign_in; no credits, usage limit, rate limit, no model, call failed, output limit, timed out: retry), from the disposable task's terminal code; never the provider's text. |
 | `LAUNCH_NOT_FOUND` | any (request) | none | This account has no such launch. Answered with 404, not the status for `none`. |
 
 New codes are added, never renamed or reused. Removing one bumps the

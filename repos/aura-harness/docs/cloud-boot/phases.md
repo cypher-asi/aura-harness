@@ -362,6 +362,32 @@ the server phases and `ready` is safe.
   masked failure text; the exit code is reported as "did not finish",
   because the node does not return it. Cancel as in register.
 
+## First turn (model access)
+
+Not a launch phase: launch ends at `ready` without running a model turn
+(README section 3, "What a successful launch guarantees").
+
+- **Owner:** `hub/turn/first_turn/` (`mod.rs` for when and what it
+  reports, `task.rs` for the disposable task, moved from
+  `fleet/managed_probe.rs`); the flag of which launches are checked is
+  `managed/launch/model_check.rs`.
+- **When:** in `CloudHub::run_turn`, once the node is awake and the work
+  guard is held, before the prompt is sent, for a machine this provider
+  launched in this run of the app whose check has not passed yet. The
+  turn's stream shows "Checking model access".
+- **What runs:** a disabled process with a fixed prompt and the turn's
+  model, triggered once (with its own Gateway grant from the API for a
+  Gateway model, on the trigger only), polled until its run ends within
+  60 s, then removed.
+- **Idempotency:** a pass is recorded on the launch and never run again;
+  a failure is not recorded, so the next turn checks again. The task is
+  removed either way; a failed removal is only logged.
+- **On failure:** `MODEL_ACCESS` in phase `first_turn` naming the reason
+  (`errors.md`). The turn ends with that message before its prompt is
+  sent. Nothing is cancelled, put to sleep or destroyed: the VM, its
+  launch and its reservation are kept. A fault of the node itself is the
+  node's own error.
+
 ## Lifecycle phases
 
 ### 13. sleep and wake

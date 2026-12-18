@@ -174,3 +174,31 @@ fn every_sample_failure_is_well_formed() {
         );
     }
 }
+
+#[test]
+fn a_first_turn_model_failure_names_its_reason_and_keeps_the_vm() {
+    use ModelAccessReason as Reason;
+    for (reason, next) in [
+        (Reason::Denied, Next::SignIn),
+        (Reason::NoCredits, Next::Retry),
+        (Reason::UsageLimit, Next::Retry),
+        (Reason::RateLimit, Next::Retry),
+        (Reason::NoModel, Next::Retry),
+        (Reason::CallFailed, Next::Retry),
+        (Reason::OutputLimit, Next::Retry),
+        (Reason::TimedOut, Next::Retry),
+    ] {
+        let failure = model_access_failed(reason);
+        assert_eq!(
+            (failure.phase, failure.code, failure.next),
+            (Phase::FirstTurn, Code::ModelAccess, next)
+        );
+        assert_eq!(
+            failure.message,
+            format!(
+                "The model or plan this agent uses could not be reached ({}); its VM is kept.",
+                reason.as_str()
+            )
+        );
+    }
+}

@@ -328,16 +328,10 @@ const PLACE_STAGES: [BootStage; 9] = [
     BootStage::ImportRecord,
 ];
 
-/// The stages placing an agent shows: a managed launch tests the model at
-/// launch instead of claiming, and probes its workspace after the import.
+/// The stages placing an agent shows: a managed launch also probes its
+/// workspace after the import. Its model is checked at the first turn.
 fn place_stages(managed: bool) -> Vec<BootStage> {
-    let mut stages: Vec<BootStage> = PLACE_STAGES
-        .iter()
-        .map(|&stage| match stage {
-            BootStage::Claim if managed => BootStage::Readiness,
-            other => other,
-        })
-        .collect();
+    let mut stages = PLACE_STAGES.to_vec();
     if managed {
         stages.push(BootStage::Probe);
     }

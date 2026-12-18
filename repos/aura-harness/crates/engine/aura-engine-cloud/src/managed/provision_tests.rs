@@ -5,9 +5,8 @@
 
 mod cancellation;
 mod client;
+mod first_turn;
 mod launch;
-mod model;
-mod probe;
 
 use super::tests::{provider, sign_in};
 use super::*;
@@ -129,10 +128,10 @@ async fn serve(backend: Arc<FakeBackend>, app: Router) -> Fixture {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     provider.endpoint = format!("{base}/v1/cloud/fleet");
+    provider.node_base = Some(base);
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let ledger = Arc::new(MemoryLedger::default());
-    let mut fleet = VmFleet::new(Arc::new(provider), ledger.clone(), fixture_settings());
-    fleet.managed_probe_base = Some(base);
+    let fleet = VmFleet::new(Arc::new(provider), ledger.clone(), fixture_settings());
     Fixture {
         fleet,
         ledger,
@@ -191,7 +190,7 @@ const PROCESS: &str = "31a21f7c-8970-43da-b711-a68abf635946";
 
 const RUN: &str = "66cd060a-98c7-4966-a989-1b49c74e442a";
 
-/// The node's processes API as the probe uses it, its runs ending
+/// The node's processes API as the first-turn model check uses it, its runs ending
 /// `status`. Delete signals `deleting` and waits until `release` is
 /// first notified.
 fn probe_stub(
@@ -265,6 +264,11 @@ fn check_probe_calls(calls: &mut UnboundedReceiver<&'static str>) {
         assert_eq!(calls.try_recv().unwrap(), expected);
     }
     assert!(calls.try_recv().is_err());
+}
+
+/// A launch ran no model turn on its node: that waits for the first turn.
+fn no_model_turn(calls: &mut UnboundedReceiver<&'static str>) {
+    assert!(calls.try_recv().is_err(), "no model turn at launch");
 }
 
 /// The node is called with the launch's node token, never the ZID token.

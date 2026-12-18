@@ -47,8 +47,6 @@ pub enum BootStage {
     Configure,
     /// Give its node the hub's tokens.
     Claim,
-    /// Run a disposable model turn on an already claimed managed node.
-    Readiness,
     /// Bring the project files up to date on it.
     SyncFiles,
     /// Give its node the agent's record.
@@ -100,7 +98,6 @@ impl BootStage {
             Self::Create => "create",
             Self::Configure => "configure",
             Self::Claim => "claim",
-            Self::Readiness => "readiness",
             Self::SyncFiles => "sync_files",
             Self::ImportRecord => "import_record",
             Self::Probe => "probe",
@@ -132,7 +129,6 @@ impl BootStage {
             Self::Create => "Creating machine",
             Self::Configure => "Configuring machine",
             Self::Claim => "Claiming aura node",
-            Self::Readiness => "Checking VM readiness",
             Self::SyncFiles => "Syncing project files",
             Self::ImportRecord => "Importing agent record",
             Self::Probe => "Checking the agent's workspace",

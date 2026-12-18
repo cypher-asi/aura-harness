@@ -102,6 +102,26 @@ fn info(
     }
 }
 
+/// The part of the receipt only the start knows: the machine confirms the
+/// plan `model` runs on (`aura.plan`), and names none for a Gateway model
+/// or none chosen. The fleet checks it while its start can still cancel
+/// the launch, so a machine that does not confirm it is never published.
+///
+/// # Errors
+/// [`CloudError::Auth`] when the label is not the selected plan's.
+pub(crate) fn check_plan(machine: &MachineInfo, model: Option<&str>) -> CloudResult<()> {
+    let plan = model
+        .map(super::super::model::plan_for)
+        .transpose()?
+        .flatten();
+    if machine.labels.get("aura.plan").map(String::as_str) != plan.map(|p| p.id()) {
+        return Err(CloudError::Auth(
+            "Managed VM did not confirm the selected plan.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// A ready launch whose machine is not the one asked for. The machine may
 /// still run, so it is never retried automatically: support reconciles it.
 fn unverified(view: &LaunchView, name: &str) -> CloudError {
@@ -110,4 +130,37 @@ fn unverified(view: &LaunchView, name: &str) -> CloudError {
         .for_launch(view.id)
         .with_cleanup(view.cleanup.clone());
     CloudError::Launch(Box::new(failure))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labelled(plan: Option<&str>) -> MachineInfo {
+        let labels = plan
+            .map(|plan| ("aura.plan".to_owned(), plan.to_owned()))
+            .into_iter()
+            .collect();
+        info("aura-vm-1", "aura-vm-1.boxd.sh", None, labels)
+    }
+
+    #[test]
+    fn the_machine_must_confirm_exactly_the_selected_plan() {
+        for (label, model, ok) in [
+            (None, None, true),
+            (None, Some("aura-claude-haiku-4-5"), true),
+            (Some("claude"), Some("claude/claude-opus-4-7"), true),
+            (Some("chatgpt"), Some("chatgpt/gpt-5"), true),
+            (None, Some("claude/claude-opus-4-7"), false),
+            (Some("chatgpt"), Some("claude/claude-opus-4-7"), false),
+            (Some("claude"), Some("aura-claude-haiku-4-5"), false),
+            (Some("claude"), None, false),
+        ] {
+            let checked = check_plan(&labelled(label), model);
+            assert_eq!(checked.is_ok(), ok, "{label:?} {model:?}");
+            if let Err(error) = checked {
+                assert!(matches!(error, CloudError::Auth(why) if why.contains("selected plan")));
+            }
+        }
+    }
 }

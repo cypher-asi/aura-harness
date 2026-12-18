@@ -273,6 +273,44 @@ impl SyncStep {
     }
 }
 
+/// Why an agent's first turn could not reach its model
+/// ([`super::model_access_failed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModelAccessReason {
+    /// The model or plan refused this account's access.
+    Denied,
+    /// The account has no model credits left.
+    NoCredits,
+    /// The plan's usage limit is reached.
+    UsageLimit,
+    /// The model's rate limit is reached.
+    RateLimit,
+    /// No model is selected for the agent.
+    NoModel,
+    /// The model call failed.
+    CallFailed,
+    /// The model's output limit is reached.
+    OutputLimit,
+    /// The model did not answer in time.
+    TimedOut,
+}
+
+impl ModelAccessReason {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Denied => "access was denied",
+            Self::NoCredits => "no model credits are left",
+            Self::UsageLimit => "the plan's usage limit is reached",
+            Self::RateLimit => "the model's rate limit is reached",
+            Self::NoModel => "no model is selected",
+            Self::CallFailed => "the model call failed",
+            Self::OutputLimit => "the model's output limit is reached",
+            Self::TimedOut => "the model did not answer in time",
+        }
+    }
+}
+
 /// What a pending cleanup still has to undo.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Remaining {

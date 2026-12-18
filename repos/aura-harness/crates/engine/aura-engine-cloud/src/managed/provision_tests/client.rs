@@ -74,11 +74,11 @@ async fn keep_ready(readies: Readies, request: Request, next: Next) -> Response 
         .await
 }
 
-struct Launched {
-    hub: Arc<CloudHub>,
+pub(super) struct Launched {
+    pub(super) hub: Arc<CloudHub>,
     view: crate::fleet::MachineView,
-    backend: Arc<FakeBackend>,
-    seen: Seen,
+    pub(super) backend: Arc<FakeBackend>,
+    pub(super) seen: Seen,
     readies: Readies,
     server: tokio::task::JoinHandle<()>,
     _dir: tempfile::TempDir,
@@ -91,7 +91,7 @@ impl Drop for Launched {
 }
 
 /// A machine launched and registered for [`AGENT`], its node `node`.
-async fn launched(node: Router) -> Launched {
+pub(super) async fn launched(node: Router) -> Launched {
     let backend = Arc::new(FakeBackend::default());
     let (seen, readies) = (Seen::default(), Readies::default());
     let (s, r) = (Arc::clone(&seen), Arc::clone(&readies));
@@ -165,7 +165,7 @@ impl Launched {
             .await
     }
 
-    fn launch_state(&self) -> Option<LaunchState> {
+    pub(super) fn launch_state(&self) -> Option<LaunchState> {
         let contents = self.backend.store.contents();
         contents.launches.values().last().map(|launch| launch.state)
     }

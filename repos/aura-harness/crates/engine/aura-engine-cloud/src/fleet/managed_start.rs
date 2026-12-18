@@ -1,6 +1,8 @@
 //! A managed start's server phases through the launch driver, then its
-//! register phase ([`VmFleet::register_launched`]). Publish a slot only after the server
-//! bound it to this request and its node completed an authenticated task.
+//! register phase ([`VmFleet::register_launched`]). Publish a slot only
+//! after the server bound it to this request, its node took this client's
+//! claim and it confirmed the selected plan. No model turn runs here: model
+//! access is checked at the agent's first turn (`hub/turn/first_turn/`).
 //! Never retry a launch as create or exec. The server owns quota admission
 //! and ambiguous allocations; only a validated, freshly allocated slot is
 //! safe for the client to clean up. Sync, the probe and `ready` follow in
@@ -66,52 +68,15 @@ impl VmFleet {
             .await?;
         machine_facts(boot, &result.machine, &[]);
         boot.skip(BootStage::Configure, "the fleet API configured the node");
-        boot.run(
-            BootStage::Readiness,
-            boot.wait(
-                BootStage::Readiness,
-                "testing the selected model",
-                None,
-                self.verify_slot(&result, request.model.as_deref()),
-            ),
-        )
-        .await?;
-        tracing::info!(
-            operation = "publish",
-            "verified disposable work and cleanup; publishing managed claim"
-        );
+        boot.skip(BootStage::Claim, "the Aura API claimed the node at launch");
+        // Still armed: a machine that does not confirm the plan is cancelled.
+        crate::managed::launch::check_plan(&result.machine, request.model.as_deref())?;
         // Registered under the claim gate; a conflict drops `unkept`,
         // which cancels the launch. `ready` follows the client phases
         // (`managed/launch/client.rs`).
         let view = self.register_launched(&request, result)?;
         unkept.disarm();
         Ok(view)
-    }
-
-    async fn verify_slot(&self, slot: &BootstrappedAgent, model: Option<&str>) -> CloudResult<()> {
-        let machine = &slot.machine;
-        let url = machine.url();
-        let base = url.as_str();
-        #[cfg(test)]
-        let base = self.managed_probe_base.as_deref().unwrap_or(base);
-        let plan = model
-            .map(crate::managed::model::plan_for)
-            .transpose()?
-            .flatten();
-        if machine.labels.get("aura.plan").map(String::as_str) != plan.map(|p| p.id()) {
-            return Err(CloudError::Auth(
-                "Managed VM did not confirm the selected plan.".into(),
-            ));
-        }
-        let gateway = if model.is_some() && plan.is_none() {
-            let api = self.provider.managed_bootstrap().ok_or_else(|| {
-                CloudError::Auth("Managed Gateway authorization unavailable.".into())
-            })?;
-            Some(api.gateway_token(machine).await?)
-        } else {
-            None
-        };
-        super::managed_probe::verify(machine, base, &slot.node_token, model, gateway.as_ref()).await
     }
 
     async fn bootstrap_slot(

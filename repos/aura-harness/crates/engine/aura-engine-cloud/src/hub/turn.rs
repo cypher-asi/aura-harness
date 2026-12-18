@@ -20,6 +20,8 @@ use super::request::{chat_request, TurnAsk};
 
 use super::{CloudHub, TURN_TIMEOUT};
 
+mod first_turn;
+pub use first_turn::CHECKING;
 mod recovery;
 
 /// What a cloud agent's turn shows, as it streams.
@@ -161,6 +163,9 @@ impl CloudHub {
             hub.deliver_skills(&node, agent, &mut ask).await;
             hub.hold_back_commit_tools(&hex, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
+            if !hub.passes_first_turn(&node, agent, &ask, &tx).await {
+                return;
+            }
             let tools = hub.integration_tools(&hex, &ask.tools_off);
             let turn = TurnPrompt::new(agent, ask).with_hub_tools(tools);
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;
