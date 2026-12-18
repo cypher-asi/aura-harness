@@ -105,9 +105,9 @@ On the wire:
 | `CLAIM_REJECTED` | claim | contact_support | Which claim field differed (build, protocol, port, sealed). |
 | `NODE_UNREACHABLE` | claim, wake | retry | The node did not answer. |
 | `SECURE_FAILED` | secure | retry | The sub-step: port pin, challenge, retain, recovery enrollment. |
-| `HUB_STATE_CONFLICT` | register | contact_support | The hub already records another machine for this agent. |
-| `WORKSPACE_SYNC_FAILED` | sync | retry | Upload, unpack, checkout or import, with the node's error. |
-| `SHELL_PROBE_FAILED` | probe | retry | The command, its exit code and output tail. |
+| `HUB_STATE_CONFLICT` | register | contact_support | The hub already records another machine for this agent. Built: the launch is cancelled and the recorded entry is left as it was. |
+| `WORKSPACE_SYNC_FAILED` | sync | retry | Upload, unpack, checkout or import, with the node's error. Built: the client reports `upload` (the node unpacks and checks out inside it) or `import`, with the node's fixed failure text masked. |
+| `SHELL_PROBE_FAILED` | probe | retry | The command, its exit code and output tail. Built: the command is `git status --porcelain` through the node's workspace inspection; its exit code is "did not finish" (the node does not return it) and the tail is the node's masked failure text. |
 | `CLEANUP_PENDING` | cleanup | wait | What remains: VM still present, reservation not released. |
 | `API_UNREACHABLE` | any (client) | retry | The API did not answer while the launch was in this phase. |
 | `UPDATE_APP` | any | update_app | This app is older than the API supports. |

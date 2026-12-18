@@ -96,7 +96,7 @@ async fn stale_receipt_reaches_nothing(f: &Fixture, first: &MachineInfo) {
         Err(CloudError::BadState { op: "cancel", .. })
     ));
     assert_eq!(deletes(f), sent, "no cancel was sent");
-    assert_eq!(f.launch_state(), Some(LaunchState::Ready));
+    assert_eq!(f.launch_state(), Some(LaunchState::ReadyServer));
 }
 
 #[tokio::test]

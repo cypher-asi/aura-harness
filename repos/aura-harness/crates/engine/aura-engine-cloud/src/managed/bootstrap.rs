@@ -48,15 +48,8 @@ impl ManagedBootstrap for ManagedProvider {
         }
     }
 
-    async fn ready(&self, machine: &MachineInfo) -> CloudResult<()> {
-        // The machine runs the release commit; the workspace commit moves
-        // here when sync joins the launch driver (README, B9).
-        let commit = machine
-            .labels
-            .get("aura.commit")
-            .cloned()
-            .unwrap_or_default();
-        self.launch_ready(machine, &commit).await
+    async fn ready(&self, machine: &MachineInfo, commit: &str) -> CloudResult<()> {
+        self.launch_ready(machine, commit).await
     }
 
     async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken> {

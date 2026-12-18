@@ -328,6 +328,22 @@ const PLACE_STAGES: [BootStage; 9] = [
     BootStage::ImportRecord,
 ];
 
+/// The stages placing an agent shows: a managed launch tests the model at
+/// launch instead of claiming, and probes its workspace after the import.
+fn place_stages(managed: bool) -> Vec<BootStage> {
+    let mut stages: Vec<BootStage> = PLACE_STAGES
+        .iter()
+        .map(|&stage| match stage {
+            BootStage::Claim if managed => BootStage::Readiness,
+            other => other,
+        })
+        .collect();
+    if managed {
+        stages.push(BootStage::Probe);
+    }
+    stages
+}
+
 /// What [`CloudHub::prepare`] made ready for a new machine.
 struct Prepared {
     provision: ProvisionRequest,

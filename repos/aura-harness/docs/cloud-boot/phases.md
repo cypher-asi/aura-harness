@@ -276,53 +276,91 @@ stated. Timeouts are per call.
 
 ## Client phases
 
-Owner paths are in `repos/aura-harness/crates/engine/aura-engine-cloud/src/launch/`.
-They run after `ready_server`, each as one boot journal stage.
+Owner paths are in
+`repos/aura-harness/crates/engine/aura-engine-cloud/src/managed/launch/`,
+beside the client driver of the server phases. They run after
+`ready_server`, sync and the probe each as one boot journal stage.
 
-As built in B6, the client driver lives in `managed/launch/` and replaces
-only the old select and bootstrap: once the launch is `ready_server` it
-returns the same validated `BootstrappedAgent`, and register, sync and the
-probe run in the managed placement that runs them today
-(`fleet/managed_start.rs`, `hub/place/managed.rs`), then `ready` is sent.
-Moving them into `launch/` as below was left to B9, when the old path that
-shares them is deleted. B9 deleted the old path but kept the move out of
-scope (README section 4, "Kept, and why"), so it is a follow-up. Until then `ready` carries the release commit the
-machine runs (`aura.commit`), not the workspace commit the probe prints.
-A failed probe drops the machine as today, which for a launched machine
-is `DELETE` on its launch, advanced until cleanup confirms it gone.
+**As built (follow-up 1, after B9).** B6 left register, sync and the probe
+in the managed placement (`fleet/managed_start.rs`, `hub/place/managed.rs`)
+and sent `ready` with the release commit (`aura.commit`). They now live
+in `managed/launch/` and run in this order:
+
+1. The server phases (`launch()`, B6), under the fleet's claim gate.
+2. `register`, under the same gate, in `fleet/managed_start.rs`.
+3. `sync`, then `probe`, then `ready` (`client.rs::finish_launch`), called
+   by the placement once its history bundle is ready
+   (`hub/place/start.rs::seed_start`).
+
+`ready` is sent only after the probe passed, and carries the commit the
+workspace was seeded at, from the history bundle. A failed register, sync
+or probe sends no `ready`; the placement's rollback cancels the launch
+(`DELETE`, advanced until cleanup confirms it gone), as before. The
+sweeper never touches a launch past `ready_server`, so the time between
+the server phases and `ready` is safe.
 
 ### 10. register (hub registration)
 
-- **Owner:** `launch/register.rs`, replacing `fleet/managed_start.rs::publish_managed`.
-- **Inputs:** the machine view, node token, `NodeClaimed`.
-- **Outputs:** the fleet entry (`VmState::Ready`), its ledger rows and the
-  placement ledger entry.
-- **Idempotency:** keyed by agent; an entry for the same instance is
-  reused, one for another instance is a `HUB_STATE_CONFLICT`.
-- **On failure:** the client calls `DELETE /v1/cloud/launches/{id}`, which
-  runs `cleanup`, and reports the failure with phase `register`.
+- **Owner:** `managed/launch/register.rs` for the rule;
+  `fleet/launched.rs::register_launched` for the write. The fleet stays the
+  only writer of fleet entries and their ledger rows (`fleet/mod.rs`,
+  invariants), so the launch module decides what may be written and the
+  fleet writes it, under one lock.
+- **Inputs:** the launch's `BootstrappedAgent`: the machine, its node token
+  and `NodeClaimed`.
+- **Outputs:** the fleet entry (`VmState::Ready`, claimed with the
+  launch's token) and its `created` and `claimed` ledger rows. The
+  placement ledger entry is written later by the placement's commit, as for
+  every other placement.
+- **Idempotency:** keyed by agent; an entry for the same instance (id,
+  name and generation) is reused as it is, one for another instance is a
+  `HUB_STATE_CONFLICT`, and nothing changes.
+- **On failure:** the launch is cancelled (`DELETE /v1/cloud/launches/{id}`,
+  through the start's unkept guard), and the failure is reported with phase
+  `register`.
+- **No boot stage of its own:** it is an in-memory write between the
+  `Create` stage that ends the server phases and the placement's sync.
 
 ### 11. sync (workspace sync)
 
-- **Owner:** `launch/sync.rs`, moved from `hub/place/managed.rs::seed_managed`.
+- **Owner:** `managed/launch/sync.rs`, moved from
+  `hub/place/managed.rs::seed_managed`; the upload is
+  `managed/launch/sync/upload.rs`, moved from `hub/place/managed/upload.rs`
+  with its tests.
 - **Inputs:** the history bundle (`HistoryBundle`) and branch, the agent's
   record.
 - **Outputs:** `/workspace` on the agent's branch; the record imported.
+  Shown as the `SyncFiles` and `ImportRecord` stages.
 - **Idempotency:** the bundle upload is keyed by digest; record import
   appends from the node's head sequence, so a repeated import adds nothing.
-- **On failure:** `WORKSPACE_SYNC_FAILED` naming the step (upload, unpack,
-  checkout, import) and the node's error. Cancel as in register.
+- **On failure:** `WORKSPACE_SYNC_FAILED` naming the step and the node's
+  fixed failure text, masked. The client knows two steps, `upload` and
+  `import`: the node unpacks and checks out inside the upload and answers
+  only whether it took the commit, so `unpack` and `checkout` are reported
+  as `upload`. An enrolled slot (`aura.recovery`) seeded from a project
+  other than the verified recovery project is refused before the upload
+  with the same sign-in error as before. Cancel as in register.
 
 ### 12. probe (first shell command)
 
-- **Owner:** `launch/probe.rs`.
-- **Inputs:** node token, the commit the sync seeded.
+- **Owner:** `managed/launch/probe.rs`.
+- **Inputs:** the node token and the agent.
 - **Outputs:** state `ready` (recorded on the server with `POST
-  .../{id}/ready`).
-- **Idempotency:** read only: `git -C /workspace rev-parse HEAD` through
-  the node's process API must print the seeded commit.
-- **On failure:** `SHELL_PROBE_FAILED` with the command, exit code and
-  masked output tail. Cancel as in register.
+  .../{id}/ready`, carrying the seeded commit). Shown as the `Probe` stage
+  ("Checking the agent's workspace").
+- **What runs:** a managed node offers the hub no shell: boxd exec is the
+  API's, and the node's terminal listens on loopback only. The probe is
+  the node's authenticated, read-only workspace inspection (`POST
+  /v1/workspace/work`, `Inspect`), which runs `git status --porcelain` in
+  `/workspace` for this member. It answers only when the workspace is a
+  checkout of its own (`.git` a real directory) and the node hosts this
+  member, which the import makes it. The seeded commit is already
+  confirmed by the node's receipt of the upload (`x-aura-commit`), so the
+  probe does not print it again.
+- **Idempotency:** read only.
+- **On failure:** `SHELL_PROBE_FAILED` with the command and the node's
+  masked failure text; the exit code is reported as "did not finish",
+  because the node does not return it. Cancel as in register.
 
 ## Lifecycle phases
 
@@ -344,8 +382,9 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   `pending` (phase `wake`) and the client advances it until the node
   answers `/health`, within 3 minutes; a wake that fails or times out
   leaves the launch `sleeping` with the failure attached. A node that does
-  not answer is not re-claimed in B7: that waits for the client phases to
-  join the driver (a follow-up since B9). Legacy rows still sleep and wake through
+  not answer is not re-claimed in B7. The client phases are in the launch
+  module since follow-up 1, but a re-claim on wake also needs sync again
+  and is still a later follow-up. Legacy rows still sleep and wake through
   `/v1/cloud/vms` as today, and so does a launched machine the client did
   not launch in this run of the app; both paths share the reservation.
 
