@@ -352,11 +352,14 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
 }
 
 fn access_refusals() -> [CloudError; 4] {
+    use aura_launch::wire::messages::{self, Prerequisite};
     [
-        CloudError::UnconfirmedBootstrap("timed out".into()),
-        CloudError::FleetDenied("select"),
-        CloudError::FleetDenied("bootstrap"),
-        CloudError::FreshSignInRequired("bootstrap"),
+        CloudError::Launch(Box::new(messages::service_not_ready(
+            &Prerequisite::LaunchProtocol,
+        ))),
+        CloudError::FleetDenied("list"),
+        CloudError::FleetDenied("wake"),
+        CloudError::FreshSignInRequired("list"),
     ]
 }
 

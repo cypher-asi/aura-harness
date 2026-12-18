@@ -36,19 +36,10 @@ pub enum CloudError {
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
     FreshSignInRequired(&'static str),
-    /// Occupancy is terminal. A diagnostic is not a placement receipt.
-    #[error("Managed VM slot occupied. {0} Do not retry placement.")]
-    SlotOccupied(Cow<'static, str>),
-    /// A managed allocation may already exist. Never automatically replay it.
-    #[error("Managed bootstrap {0}. Check the account's VM status before manually retrying.")]
-    UnconfirmedBootstrap(String),
     /// A cloud launch failed (`docs/cloud-boot/errors.md`): the server's
     /// message, its next action and what cleanup left, shown as written.
     #[error("{0}")]
     Launch(Box<aura_launch::wire::LaunchFailure>),
-    /// The managed service failed before issuing an allocation request.
-    #[error("Managed select failed: {0}. Check fleet availability and connectivity.")]
-    SelectionUnavailable(String),
     /// A gRPC call returned an error status.
     #[error("boxd {op} failed ({code}): {message}")]
     Rpc {

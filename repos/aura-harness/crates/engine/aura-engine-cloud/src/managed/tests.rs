@@ -50,17 +50,10 @@ async fn stub(provider: &mut ManagedProvider) -> (String, Requests, tokio::task:
             "/v1/cloud/{service}",
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
-                    if body["action"] == "select" {
-                        return Json(selection());
-                    }
                     tx.send((headers["authorization"].clone(), body.clone()))
                         .unwrap();
-                    if body["action"] == "bootstrap" {
-                        return Json(receipt());
-                    }
                     let machines = match body["action"].as_str().unwrap() {
                         "list" => vec![slot("other", "hibernated"), slot("one", "running")],
-                        "cancel" => vec![slot("one", "running")],
                         "ensure" => vec![slot("one", "starting")],
                         "wake" | "hibernate" | "destroy" => vec![],
                         "get" if body["name"] == "missing" => vec![],
@@ -226,196 +219,27 @@ async fn refuses_unsupported_operations_before_authentication() {
         .is_err());
 }
 
-pub(super) fn selection() -> Value {
-    json!({"name":"one","build":"0123456789abcdef","commit":"b".repeat(40),"sha256":"a".repeat(64)})
-}
-
-pub(super) fn receipt() -> Value {
-    let mut machine = slot("one", "running");
-    machine["domain"] = json!("one.fleet.example.invalid");
-    machine["labels"] = json!({"aura.generation":"c".repeat(64),"aura.install":"test","aura.commit":"b".repeat(40),"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
-    let build = "0123456789abcdef";
-    json!({"machines": [machine], "build":build, "node_token":"a".repeat(64),
-           "claimed":{"node_id":"one","port":8080,"protocol":2,"sealed":0,"build":build,"tools":["git_ship"]}})
-}
-
+/// The old generation cancel is retired: a machine this run did not
+/// launch is refused locally, whatever its labels, and nothing is sent.
 #[tokio::test]
-async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut provider = provider(&dir);
-    let (_, mut rx, server) = stub(&mut provider).await;
-    sign_in(&provider, "fresh");
-    let ready = provider
-        .managed_bootstrap()
-        .unwrap()
-        .bootstrap("one", "agent-id", "owner", "test", None)
-        .await
-        .unwrap();
-    let (auth, body) = rx.try_recv().unwrap();
-    assert_eq!(auth, "Bearer fresh");
-    assert_eq!(
-        body,
-        json!({"action":"bootstrap","install":"test","sha256":"a".repeat(64), "name":"one", "agent":"agent-id", "owner":"owner"})
-    );
-    assert_eq!(ready.machine.url(), "https://one.fleet.example.invalid");
-    assert_eq!(ready.node_token.expose(), "a".repeat(64));
-    assert_eq!(ready.claimed.tools, ["git_ship"]);
-    assert!(rx.try_recv().is_err());
-    server.abort();
-}
-
-#[tokio::test]
-async fn cancel_rejects_invalid_generations_locally_and_nonempty_replies_without_fallback() {
+async fn cancel_of_a_machine_not_launched_in_this_run_sends_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut provider = provider(&dir);
     let (_, mut calls, server) = stub(&mut provider).await;
     sign_in(&provider, "fresh");
     let slot: Slot = serde_json::from_value(slot("one", "running")).unwrap();
     let mut machine = MachineInfo::from(slot);
-    for generation in [
-        None,
-        Some("a".repeat(63)),
-        Some("A".repeat(64)),
-        Some("x".repeat(64)),
-    ] {
+    for generation in [None, Some("c".repeat(64))] {
         if let Some(value) = generation {
             machine.labels.insert("aura.generation".into(), value);
         }
         assert!(matches!(
             provider.cancel(&machine).await,
-            Err(CloudError::InvalidResponse { op: "cancel", .. })
+            Err(CloudError::BadState { op: "cancel", .. })
         ));
         assert!(calls.try_recv().is_err());
     }
-    machine
-        .labels
-        .insert("aura.generation".into(), "c".repeat(64));
-    assert!(matches!(
-        provider.cancel(&machine).await,
-        Err(CloudError::InvalidResponse { op: "cancel", .. })
-    ));
-    assert_eq!(
-        calls.try_recv().unwrap().1,
-        json!({"action":"cancel", "name":"one", "generation":"c".repeat(64)})
-    );
-    assert!(calls.try_recv().is_err());
     server.abort();
-}
-
-#[tokio::test]
-async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut provider = provider(&dir);
-    sign_in(&provider, "fresh");
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let cases = invalid_receipts();
-    let mut app = Router::new();
-    for (i, (pointer, value)) in cases.iter().enumerate() {
-        let mut body = receipt();
-        *body.pointer_mut(pointer).unwrap() = value.clone();
-        app = app.route(
-            &format!("/{i}"),
-            post(move |Json(req): Json<Value>| async move {
-                Json(if req["action"] == "select" {
-                    selection()
-                } else {
-                    body
-                })
-            }),
-        );
-    }
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    for (i, (pointer, _)) in cases.iter().enumerate() {
-        provider.endpoint = format!("{origin}/{i}");
-        let result = provider
-            .bootstrap("one", "agent-id", "owner", "test", None)
-            .await;
-        assert!(
-            matches!(result, Err(CloudError::UnconfirmedBootstrap(message)) if message == "returned an invalid or mismatched slot receipt"),
-            "{pointer}"
-        );
-    }
-    server.abort();
-}
-
-fn invalid_receipts() -> Vec<(&'static str, Value)> {
-    let mut missing_generation = receipt()["machines"][0]["labels"].clone();
-    missing_generation
-        .as_object_mut()
-        .unwrap()
-        .remove("aura.generation");
-    vec![
-        ("/machines/0/labels", missing_generation),
-        ("/machines", json!([])),
-        (
-            "/machines",
-            json!([receipt()["machines"][0], receipt()["machines"][0]]),
-        ),
-        ("/machines/0/status", json!("starting")),
-        ("/machines/0/name", json!("other")),
-        ("/machines/0/labels/aura.role", json!("hub")),
-        ("/machines/0/labels/aura.owner", json!("other")),
-        ("/machines/0/labels/aura.agent", json!("other")),
-        ("/machines/0/labels/aura.generation", json!("f".repeat(63))),
-        ("/machines/0/labels/aura.generation", json!("A".repeat(64))),
-        ("/machines/0/labels/aura.generation", json!("g".repeat(64))),
-        ("/machines/0/labels/aura.release", Value::Null),
-        ("/machines/0/labels/aura.release", json!("b".repeat(64))),
-        ("/machines/0/labels/aura.commit", json!("c".repeat(40))),
-        ("/machines/0/labels/aura.release", json!("not-a-sha256")),
-        ("/machines/0/domain", json!("one..invalid")),
-        ("/machines/0/domain", json!("one.")),
-        ("/machines/0/domain", json!("one.example/path")),
-        ("/machines/0/domain", json!("one.example:80")),
-        ("/machines/0/domain", json!("http://one.example")),
-        ("/machines/0/domain", json!("one.boxd.sh@attacker.invalid")),
-        ("/machines/0/domain", json!("other.boxd.sh")),
-        ("/build", json!("fedcba9876543210")),
-        ("/claimed/build", Value::Null),
-        ("/claimed/node_id", json!("other")),
-        ("/claimed/port", json!(80)),
-        ("/claimed/protocol", json!(0)),
-        ("/claimed/sealed", json!(1)),
-        ("/node_token", json!("not-a-node-token")),
-        ("/node_token", json!("x".repeat(64))),
-    ]
-}
-
-#[tokio::test]
-async fn extra_slot_pins_the_exact_name_across_bootstrap() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut provider = provider(&dir);
-    sign_in(&provider, "fresh");
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    provider.endpoint = format!("http://{}/vm", listener.local_addr().unwrap());
-    let app = Router::new().route(
-        "/vm",
-        post(|Json(body): Json<Value>| async move {
-            assert_eq!(body["agent"], "agent-id");
-            if body["action"] == "select" {
-                let mut pin = selection();
-                pin["name"] = json!("one-2");
-                return Json(pin);
-            }
-            assert_eq!(body["name"], "one-2");
-            let mut r = receipt();
-            r["machines"][0]["name"] = json!("one-2");
-            r["machines"][0]["domain"] = json!("one-2.fleet.example.invalid");
-            r["claimed"]["node_id"] = json!("one-2");
-            Json(r)
-        }),
-    );
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let slot = provider
-        .bootstrap("one", "agent-id", "owner", "test", None)
-        .await
-        .unwrap();
-    assert_eq!(slot.machine.name, "one-2");
-    server.abort();
-    for invalid in ["one-0", "one-02", "one-64", "two-1", "one-1-2"] {
-        assert!(!super::bootstrap::account_slot("one", invalid));
-    }
 }
 
 mod launch_refusals;

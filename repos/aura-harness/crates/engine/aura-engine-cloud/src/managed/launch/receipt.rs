@@ -1,5 +1,4 @@
-//! A launch's machine, checked as the old path checks its receipt
-//! (`managed/bootstrap.rs`): the requested slot, running at its attested
+//! A launch's machine, checked before it is used: the requested slot, running at its attested
 //! domain, labelled for this agent, owner and install, claimed by a node of
 //! the pinned release that speaks this protocol. Only then does the client
 //! send the node token to that domain.
@@ -7,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
-use aura_launch::wire::{LaunchView, MachineStatus as LaunchStatus, NodeToken};
+use aura_launch::wire::messages::{self, ClaimField};
+use aura_launch::wire::{Ident, LaunchView, MachineStatus as LaunchStatus, NodeToken};
 
 use super::super::bootstrap::{account_slot, is_slot_domain};
 use super::super::CloudResult;
@@ -25,8 +25,9 @@ pub(super) fn validate(
     install: &str,
     token: &NodeToken,
 ) -> CloudResult<BootstrappedAgent> {
-    let machine = view.machine.as_ref().ok_or_else(unverified)?;
-    let node = machine.node.as_ref().ok_or_else(unverified)?;
+    let bad = || unverified(view, name);
+    let machine = view.machine.as_ref().ok_or_else(bad)?;
+    let node = machine.node.as_ref().ok_or_else(bad)?;
     let labels = &machine.labels;
     let domain = machine.domain.as_deref().unwrap_or_default();
     let labelled = [
@@ -52,7 +53,7 @@ pub(super) fn validate(
         && node.port == NODE_PORT
         && node.protocol == NODE_PROTOCOL;
     if !ok {
-        return Err(unverified());
+        return Err(bad());
     }
     Ok(BootstrappedAgent {
         machine: info(
@@ -101,6 +102,12 @@ fn info(
     }
 }
 
-fn unverified() -> CloudError {
-    CloudError::UnconfirmedBootstrap("returned an invalid or mismatched launch".into())
+/// A ready launch whose machine is not the one asked for. The machine may
+/// still run, so it is never retried automatically: support reconciles it.
+fn unverified(view: &LaunchView, name: &str) -> CloudError {
+    let vm = view.machine.as_ref().map_or(name, |machine| &machine.name);
+    let failure = messages::claim_rejected(&Ident::parse_or(vm, "unknown"), ClaimField::Receipt)
+        .for_launch(view.id)
+        .with_cleanup(view.cleanup.clone());
+    CloudError::Launch(Box::new(failure))
 }
