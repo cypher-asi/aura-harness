@@ -27,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 use super::test_node::TestNode;
 use super::{CloudHub, PatchOutcome, PlaceRequest, RemoteEvent};
 
+mod launch;
 mod machine;
 mod memories;
 mod pending_refresh;

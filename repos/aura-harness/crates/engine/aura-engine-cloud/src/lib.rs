@@ -92,6 +92,7 @@ pub mod repos;
 pub mod roster;
 pub mod sd_notify;
 pub mod sizes;
+pub mod smoke;
 pub mod snapshots;
 #[cfg(test)]
 mod test_git;
