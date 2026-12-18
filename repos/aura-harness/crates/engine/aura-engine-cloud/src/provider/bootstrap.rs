@@ -27,12 +27,13 @@ pub trait ManagedBootstrap: Send + Sync {
     /// Refuse to cancel a machine without its matching in-memory launch. Never retry by name.
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()>;
 
-    /// The client's part of the start is done: the node is registered and
-    /// verified. Only a launched machine has anything to confirm.
+    /// The client's part of the start is done: the node is registered, its
+    /// workspace synced at `commit` (40 or 64 hex) and probed. Only a
+    /// launched machine has anything to confirm.
     ///
     /// # Errors
     /// When the API could not record it; the machine stays usable.
-    async fn ready(&self, _machine: &MachineInfo) -> CloudResult<()> {
+    async fn ready(&self, _machine: &MachineInfo, _commit: &str) -> CloudResult<()> {
         Ok(())
     }
 

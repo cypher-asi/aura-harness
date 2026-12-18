@@ -1,21 +1,21 @@
-//! Publish a managed slot only after the server bound it to this request and
-//! its node completed an authenticated task. Never retry bootstrap as create
-//! or exec. The server owns quota admission and ambiguous allocations; only
-//! a validated, freshly allocated slot is safe for the client to clean up.
+//! A managed start's server phases through the launch driver, then its
+//! register phase ([`VmFleet::register_launched`]). Publish a slot only after the server
+//! bound it to this request and its node completed an authenticated task.
+//! Never retry a launch as create or exec. The server owns quota admission
+//! and ambiguous allocations; only a validated, freshly allocated slot is
+//! safe for the client to clean up. Sync, the probe and `ready` follow in
+//! the placement (`managed/launch/client.rs`).
 
 use std::sync::Arc;
-use std::time::Instant;
 use tracing::Instrument;
 
 use aura_config::MachineSize;
-use aura_core_types::VmEvent;
 
 use super::provision::machine_facts;
 use super::unkept::Unkept;
-use super::{MachineView, ProvisionRequest, VmFleet, VmState};
+use super::{MachineView, ProvisionRequest, VmFleet};
 use crate::boot::{BootReporter, BootStage};
 use crate::error::{CloudError, CloudResult};
-use crate::names;
 use crate::provider::{BootstrappedAgent, MachineOrigin};
 
 impl VmFleet {
@@ -80,15 +80,11 @@ impl VmFleet {
             operation = "publish",
             "verified disposable work and cleanup; publishing managed claim"
         );
-        let machine = result.machine.clone();
-        let view = self.publish_managed(&request, result);
+        // Registered under the claim gate; a conflict drops `unkept`,
+        // which cancels the launch. `ready` follows the client phases
+        // (`managed/launch/client.rs`).
+        let view = self.register_launched(&request, result)?;
         unkept.disarm();
-        if let Some(api) = self.provider.managed_bootstrap() {
-            // Recorded for the sweeper; the machine is usable either way.
-            if let Err(error) = api.ready(&machine).await {
-                tracing::warn!(%error, "the Aura API did not record the launch ready");
-            }
-        }
         Ok(view)
     }
 
@@ -150,27 +146,5 @@ impl VmFleet {
         )
         .await
         .map_err(|err| CloudError::io("bootstrap a managed agent", std::io::Error::other(err)))?
-    }
-
-    fn publish_managed(
-        &self,
-        request: &ProvisionRequest,
-        result: BootstrappedAgent,
-    ) -> MachineView {
-        let ledger = names::machine_ledger(&request.agent_zns);
-        let mut entry = Self::claiming_entry(request, &result.machine, &ledger);
-        entry.plans_sent = true;
-        entry.node_token = Some(result.node_token);
-        entry.claimed_at = Some(Instant::now());
-        entry.node_protocol = result.claimed.protocol;
-        entry.node_tools = result.claimed.tools;
-        entry.node_features = result.claimed.features;
-        entry.node_build = result.claimed.build;
-        entry.state = VmState::Ready;
-        self.created_row(&request.origin, &result.machine, &ledger);
-        self.row(&ledger, &Self::base_row(VmEvent::Claimed, &result.machine));
-        let view = self.entry_view(&request.agent, &entry);
-        self.machines.lock().insert(request.agent.clone(), entry);
-        view
     }
 }

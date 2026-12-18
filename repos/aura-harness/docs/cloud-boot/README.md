@@ -10,6 +10,8 @@ run: its run is the operator's, on the fixture account only the user can
 create). B9 (the old path deleted) is built and its PR is open but not
 queued: it waits for the two conditions in section 7, the 14-day log
 window (about 2026-12-31 at the earliest) and a passing smoke run.
+Follow-up 1 (the client phases in `managed/launch/`) is built on B9 as
+its own draft PR, queued only after B9 lands.
 B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
@@ -168,9 +170,10 @@ tests, to serve the router in process over the fakes.
 
 **The client phases stay in the client.** Hub registration, workspace sync
 and the first shell command need the hub's state and the project's history,
-so they live in a new `crates/engine/aura-engine-cloud/src/launch/` module
-and report through the existing boot journal (`docs/boot-logs.md`), one
-`BootStage` per phase.
+so they live in the client's launch module, built as
+`crates/engine/aura-engine-cloud/src/managed/launch/` beside the B6 driver
+(follow-up 1), and report through the existing boot journal
+(`docs/boot-logs.md`), one `BootStage` per phase that talks to the node.
 
 **Launch proves the machine, not the model.** The disposable model turn
 (`fleet/managed_probe.rs`, `BootStage::Readiness`) leaves launch. Launch
@@ -230,10 +233,13 @@ Kept, and why:
   `list` arms of `managed/model.rs::refusal`. Those actions stay on
   `/v1/cloud/vms` for legacy rows and for model access.
 - `fleet/managed_start.rs`, `StartClaim`, `cancel_managed_start` and the
-  managed arm of `fleet/unkept.rs`. Register, sync and the probe still
-  run in the managed placement (phases.md, "Client phases"). Moving them
-  into `launch/` is a follow-up. A cancel of a machine this run did not
-  launch now fails and touches nothing. It is never a destroy by name.
+  managed arm of `fleet/unkept.rs`. They hold a managed start's claim
+  gate, its unkept guard and its cancel. A cancel of a machine this run
+  did not launch now fails and touches nothing. It is never a destroy by
+  name. Register, sync and the probe, which ran there and in
+  `hub/place/managed.rs`, moved into `managed/launch/` in follow-up 1
+  (phases.md, "Client phases"), and `ready` now carries the seeded
+  workspace commit.
 - The launch-time model probe (`fleet/managed_probe.rs`,
   `BootStage::Readiness`). Replacing it with the first-turn
   `MODEL_ACCESS` check changes what a launch proves. That is its own
@@ -360,6 +366,17 @@ Each can be changed later; the alternative is named.
   labels, keeping `docs/managed-node-broker.md`'s rules.
 - **Out of scope:** cloud hub making, direct boxd provisioning and runner
   slots (section 1).
+- **The probe is the node's workspace inspection, not a new shell
+  route** (follow-up 1). It runs `git status --porcelain` in the agent's
+  workspace through the node's authenticated `/v1/workspace/work`, the
+  route the hub already uses to check unsaved work. Rejected: a new node
+  exec route, one more way into the machine; boxd exec, which only the
+  API holds for managed machines.
+- **The fleet keeps the register write** (follow-up 1). The rule (same
+  instance reused, another a `HUB_STATE_CONFLICT`) lives in
+  `managed/launch/register.rs`; the entry and its rows are still written
+  by the fleet, which its invariants name as their only writer. Rejected:
+  opening the fleet's entries to the launch module.
 - **B9 is built ahead of its conditions and held open, not queued.**
   The user's "finish the entire plan" counts as approval to build it.
   Landing still waits for the log window and the smoke run (section 7),

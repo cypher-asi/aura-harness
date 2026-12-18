@@ -53,6 +53,9 @@ pub enum BootStage {
     SyncFiles,
     /// Give its node the agent's record.
     ImportRecord,
+    /// Run the first command in a launched machine's workspace
+    /// (`docs/cloud-boot/phases.md`, probe).
+    Probe,
     /// Wake a sleeping machine.
     Wake,
     /// Stop the agent writing on its node.
@@ -100,6 +103,7 @@ impl BootStage {
             Self::Readiness => "readiness",
             Self::SyncFiles => "sync_files",
             Self::ImportRecord => "import_record",
+            Self::Probe => "probe",
             Self::Wake => "wake",
             Self::Seal => "seal",
             Self::CopyRecord => "copy_record",
@@ -131,6 +135,7 @@ impl BootStage {
             Self::Readiness => "Checking VM readiness",
             Self::SyncFiles => "Syncing project files",
             Self::ImportRecord => "Importing agent record",
+            Self::Probe => "Checking the agent's workspace",
             Self::Wake => "Waking machine",
             Self::Seal => "Sealing agent on its node",
             Self::CopyRecord => "Copying record back",

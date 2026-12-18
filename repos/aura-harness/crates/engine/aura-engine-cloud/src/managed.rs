@@ -40,6 +40,9 @@ pub(crate) struct ManagedProvider {
     launches_served: std::sync::atomic::AtomicBool,
     /// Machines this provider launched through `/v1/cloud/launches`.
     launched: launch::LaunchedMachines,
+    /// Test transport for launched nodes; never loaded from config.
+    #[cfg(test)]
+    pub(crate) node_base: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +119,8 @@ impl ManagedProvider {
             published_plan: parking_lot::Mutex::new(None),
             launches_served: std::sync::atomic::AtomicBool::new(false),
             launched: launch::LaunchedMachines::default(),
+            #[cfg(test)]
+            node_base: None,
         })
     }
 

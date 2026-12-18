@@ -10,7 +10,7 @@ use crate::{CloudError, CloudResult};
 
 const OP: &str = "managed workspace operation";
 
-pub(super) async fn request(
+pub(crate) async fn request(
     node: &NodeClient,
     operation: WorkRequest,
     timeout: Duration,

@@ -4,6 +4,7 @@
 //! test can check that no `/v1/cloud/vms` launch request is made.
 
 mod cancellation;
+mod client;
 mod launch;
 mod model;
 mod probe;

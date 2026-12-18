@@ -9,9 +9,13 @@
 //! carries on from the launch record. Every failure is the server's
 //! [`LaunchFailure`], shown as written.
 
+mod client;
 mod lifecycle;
+pub(crate) mod probe;
 mod receipt;
+pub(crate) mod register;
 mod request;
+mod sync;
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -178,7 +182,7 @@ impl ManagedProvider {
     }
 
     /// Tell the API the client phases are done, for a machine this client
-    /// launched; nothing for any other. `commit` is what the machine runs.
+    /// launched; nothing for any other. `commit` is the one its workspace was seeded at.
     pub(crate) async fn launch_ready(
         &self,
         machine: &MachineInfo,
