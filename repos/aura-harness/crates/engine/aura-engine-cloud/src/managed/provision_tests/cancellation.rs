@@ -33,7 +33,7 @@ async fn managed_cancellation_removes_tracking_only_on_confirmation() {
             .layer(middleware::from_fn(move |r, n| failing_cancel(fail, r, n)));
         let f = serve(backend, app).await;
         let first = f.fleet.provision(request()).await.unwrap();
-        check_probe_calls(&mut calls);
+        no_model_turn(&mut calls);
         let result = f
             .fleet
             .cancel_claim(&first.agent, &first.machine, "cancelled")

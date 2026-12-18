@@ -1,19 +1,19 @@
-//! A managed start through `/v1/cloud/launches`: the fleet provisions,
-//! probes and registers a launched machine, which waits at `ready_server`
-//! for the client phases (`managed/launch/client.rs`) to record it ready; a
-//! failed probe cancels the launch, which cleans the machine and its
-//! reservation.
+//! A managed start through `/v1/cloud/launches`: the fleet provisions and
+//! registers a launched machine, with no model turn, and it waits at
+//! `ready_server` for the client phases (`managed/launch/client.rs`) to
+//! record it ready. A refused launch makes nothing.
 
 use super::*;
 use crate::provider::BootstrappedAgent;
 use crate::{BootEvent, BootReporter, BootStage, StageState};
 
 #[tokio::test]
-async fn a_launched_machine_is_probed_and_registered_for_the_client_phases() {
+async fn a_launched_machine_is_registered_without_a_model_turn() {
     let (node, mut calls) = released_probe("success");
     let f = fixture(node).await;
-    let view = f.fleet.provision(request()).await.unwrap();
-    check_probe_calls(&mut calls);
+    let (boot, mut events) = BootReporter::channel();
+    let view = f.fleet.provision_reported(request(), &boot).await.unwrap();
+    no_model_turn(&mut calls);
     assert_eq!(view.state, VmState::Ready);
     assert!(f.fleet.node_token(AGENT).is_some());
     assert_eq!(
@@ -27,19 +27,17 @@ async fn a_launched_machine_is_probed_and_registered_for_the_client_phases() {
         .rows()
         .iter()
         .any(|row| row.1.event == VmEvent::Claimed));
-    f.no_old_path();
-}
-
-#[tokio::test]
-async fn a_failed_probe_cancels_the_launch_and_leaves_nothing() {
-    let (node, mut calls) = released_probe("failure");
-    let f = fixture(node).await;
     assert!(matches!(
-        f.fleet.provision(request()).await,
-        Err(CloudError::Node { .. })
+        stages(&mut events).as_slice(),
+        [
+            (BootStage::Quota, StageState::Skipped(_)),
+            (BootStage::Create, StageState::Started),
+            (BootStage::Create, StageState::Done { .. }),
+            (BootStage::Configure, StageState::Skipped(_)),
+            (BootStage::Claim, StageState::Skipped(_)),
+        ]
     ));
-    check_probe_calls(&mut calls);
-    f.discarded().await;
+    f.no_old_path();
 }
 
 fn stages(events: &mut UnboundedReceiver<BootEvent>) -> Vec<(BootStage, StageState)> {

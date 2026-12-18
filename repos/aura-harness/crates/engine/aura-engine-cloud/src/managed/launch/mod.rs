@@ -11,11 +11,14 @@
 
 mod client;
 mod lifecycle;
+mod model_check;
 pub(crate) mod probe;
 mod receipt;
 pub(crate) mod register;
 mod request;
 mod sync;
+
+pub(crate) use receipt::check_plan;
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -51,6 +54,9 @@ pub(crate) struct Launched {
     /// The machine's `aura.generation`, so a cancel for an earlier machine
     /// of the same name never reaches this launch.
     pub(super) generation: String,
+    /// Whether its agent's first turn reached the model
+    /// ([`ManagedProvider::needs_model_check`]).
+    pub(super) model_checked: bool,
 }
 
 /// The launches of this provider, by machine name.
@@ -127,6 +133,7 @@ impl ManagedProvider {
                 id: view.id,
                 token,
                 generation,
+                model_checked: false,
             },
         );
         Ok(slot)

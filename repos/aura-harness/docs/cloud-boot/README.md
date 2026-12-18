@@ -10,8 +10,9 @@ run: its run is the operator's, on the fixture account only the user can
 create). B9 (the old path deleted) is built and its PR is open but not
 queued: it waits for the two conditions in section 7, the 14-day log
 window (about 2026-12-31 at the earliest) and a passing smoke run.
-Follow-up 1 (the client phases in `managed/launch/`) is built on B9 as
-its own draft PR, queued only after B9 lands.
+Follow-up 1 (the client phases in `managed/launch/`) and follow-up 2 (the
+model checked at the first turn, not at launch) are built on B9 as stacked
+draft PRs, queued only after B9 lands.
 B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
@@ -181,6 +182,45 @@ ends when the node holds the agent's workspace and has run a shell command
 in it. Model access is checked at the agent's first turn, with its own
 error (`MODEL_ACCESS`), and a plan outage no longer destroys a working VM.
 
+**What a successful launch guarantees** (as built in follow-up 2). When a
+placement's launch succeeds:
+
+- a VM runs from the release the launch pinned, at its attested domain,
+  labelled for this agent, owner and install;
+- its node runs the pinned build at the current node protocol and took
+  this client's own node token (the claim);
+- when a plan was chosen, its secrets are attached and the VM confirms
+  that plan (`aura.plan`); a Gateway model or none names no plan;
+- the hub records it as the agent's machine (register);
+- `/workspace` holds the agent's branch at the commit the history bundle
+  seeded, which the node confirmed, and the agent's record is imported
+  (sync);
+- a git command ran in that workspace on the node (probe);
+- the API records the launch `ready` with that commit.
+
+It does not guarantee that the model answers: no model turn runs at
+launch, so an expired plan, a missing credit or a model outage cannot fail
+a launch or destroy its VM.
+
+**What the first turn reports.** Before the first turn on a machine
+launched in this run of the app, the hub runs the same disposable model
+task the launch used to (`hub/turn/first_turn/`), and the turn shows
+"Checking model access" meanwhile. A pass is not checked again for that
+launch. A model failure ends the turn, before its prompt is sent, with a
+`MODEL_ACCESS` failure (phase `first_turn`), shown in the agent's chat as
+the turn's error:
+
+> The model or plan this agent uses could not be reached (access was
+> denied); its VM is kept. Sign in to ZID again, then retry.
+
+The reason is one of: access was denied (next: sign in), no model credits
+are left, the plan's usage limit is reached, the model's rate limit is
+reached, no model is selected, the model call failed, the model's output
+limit is reached, or the model did not answer in time (60 s); all but the
+first say retry. The VM, its launch and its reservation are kept, and the
+next turn checks again. A fault of the node itself (its disk is full, an
+HTTP error) is the node's own error, not `MODEL_ACCESS`.
+
 ## 4. What gets deleted or merged
 
 Measured on `33abc69f`. The current launch path is about 4,500 lines
@@ -242,8 +282,12 @@ Kept, and why:
   workspace commit.
 - The launch-time model probe (`fleet/managed_probe.rs`,
   `BootStage::Readiness`). Replacing it with the first-turn
-  `MODEL_ACCESS` check changes what a launch proves. That is its own
-  follow-up, not a deletion.
+  `MODEL_ACCESS` check changes what a launch proves, so it was its own
+  follow-up. Done in follow-up 2: `BootStage::Readiness`, the launch's
+  `verify_slot` and the fleet's test transport are deleted; the task's
+  process code moved to `hub/turn/first_turn/task.rs`, which the first
+  turn reuses, and its plan-label check moved to
+  `managed/launch/receipt.rs::check_plan`.
 
 Three error mappings (server stage table, server code table, client code
 table) become one struct. Two client providers' worth of special cases for
@@ -372,6 +416,27 @@ Each can be changed later; the alternative is named.
   route the hub already uses to check unsaved work. Rejected: a new node
   exec route, one more way into the machine; boxd exec, which only the
   API holds for managed machines.
+- **The first-turn check reuses the launch's disposable model task**
+  (follow-up 2): a disabled process with a fixed prompt, triggered once
+  and removed, bounded at 60 s. Its failure codes are the node's fixed
+  terminal codes, so the reason is exact and no provider text is shown.
+  Rejected: reading the real turn's failure, which waits up to the turn's
+  timeout and depends on the node's error text; skipping the check, which
+  leaves a turn that cannot reach its model as a silent stall.
+- **Only machines launched in this run are checked** (follow-up 2). The
+  flag is on the launch the provider keeps in memory. A machine adopted
+  from an earlier run of the app has no launch here; its turns run as
+  before and fail with the node's own model error. Rejected: a persisted
+  flag, one more record to keep in step.
+- **A cleanup that fails after the model answered does not fail the first
+  turn** (follow-up 2). A disposable task left on the node is disabled and
+  harmless; it is logged. At launch it used to discard the VM.
+- **The plan-label check is part of the receipt** (follow-up 2). It lives
+  in `managed/launch/receipt.rs` and runs while the start's unkept guard
+  is armed, so a VM that does not confirm the selected plan is cancelled
+  as before, with the same error. Rejected: checking it inside the
+  receipt's own validation, which leaves an unverified launch for support
+  instead of cancelling it.
 - **The fleet keeps the register write** (follow-up 1). The rule (same
   instance reused, another a `HUB_STATE_CONFLICT`) lives in
   `managed/launch/register.rs`; the entry and its rows are still written

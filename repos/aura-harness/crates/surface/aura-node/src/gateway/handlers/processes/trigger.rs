@@ -1,5 +1,5 @@
 //! Build a process chat request before recording a run. A Gateway JWT is
-//! optional, but its presence always requires a managed readiness probe.
+//! optional, but its presence always requires the first-turn model check.
 
 use crate::cloud_node::CloudNode;
 use crate::gateway::session::WsContext;
@@ -11,7 +11,7 @@ use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
 use std::sync::Arc;
 
 const GATEWAY_TOKEN: &str = "x-aura-gateway-token";
-// Must match the disposable task in aura-engine-cloud/fleet/managed_probe.rs.
+// Must match the disposable task in aura-engine-cloud/hub/turn/first_turn/task.rs.
 const PROMPT: &str = "Reply with READY only. Do not use tools or change anything.";
 
 pub(super) fn request(
