@@ -119,6 +119,14 @@ impl ManagedProvider {
         })
     }
 
+    /// A provider of the API at `origin`, for tests that serve it in
+    /// process.
+    pub(crate) fn at(auth: Arc<AuthManager>, origin: &str) -> CloudResult<Self> {
+        let mut provider = Self::new(auth)?;
+        provider.endpoint = format!("{}/v1/cloud/fleet", origin.trim_end_matches('/'));
+        Ok(provider)
+    }
+
     async fn call(&self, action: &'static str, name: &str) -> CloudResult<Vec<Slot>> {
         let vm = action == "vm-list" || name.starts_with("aura-vm-");
         let action = if action == "vm-list" { "list" } else { action };
