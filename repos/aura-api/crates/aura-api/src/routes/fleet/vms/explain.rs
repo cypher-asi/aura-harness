@@ -25,7 +25,7 @@ pub(super) fn explain(stage: &str, cleanup: &str, vm: Option<&str>) -> Option<La
 fn account_stage(stage: &str) -> Option<LaunchFailure> {
     Some(match stage {
         "github_link_missing" => messages::access_denied(AccessRule::NoGithubLink),
-        "writer_denied" => messages::access_denied(AccessRule::NotAllowedOrWriter),
+        "writer_denied" => messages::access_denied(AccessRule::NoGrantNotWriter),
         "github_configuration" | "github_link_lookup" | "writer_lookup" => {
             messages::access_unavailable()
         }

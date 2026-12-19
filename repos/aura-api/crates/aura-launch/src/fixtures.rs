@@ -61,7 +61,7 @@ fn server_failures() -> Vec<LaunchFailure> {
     let member = ident("RUS1002");
     vec![
         messages::sign_in_required(),
-        messages::access_denied(AccessRule::NotAllowedOrWriter),
+        messages::access_denied(AccessRule::NoGrantNotWriter),
         messages::access_unavailable(),
         messages::service_not_ready(&Prerequisite::Schema {
             found: 11,

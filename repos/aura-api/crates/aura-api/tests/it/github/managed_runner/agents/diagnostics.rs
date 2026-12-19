@@ -225,7 +225,6 @@ pub(super) async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World,
         None,
         Some(blob.store(Duration::from_secs(2))),
         memory,
-        &[],
     )
     .await;
     world.linked(ALL, "write").await;
@@ -331,20 +330,26 @@ async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
     }
 }
 
+/// A slot grant, which only an operator writes, authorizes account VMs
+/// without a GitHub link; it never grants legacy fleet access, and an
+/// account without one is refused before boxd is asked anything.
 #[tokio::test]
-async fn account_vm_grant_requires_exact_subject_and_never_grants_legacy_access() {
-    for subject in ["another-user", USER] {
+async fn a_slot_grant_authorizes_account_vms_without_github() {
+    for granted in [false, true] {
         let blob = FakeBlob::start(Mode::Works).await;
+        let memory = Arc::new(MemoryMakings::default());
         let (world, boxd) = with_makings(
             false,
             false,
             None,
             Some(blob.store(Duration::from_secs(2))),
-            Arc::default(),
-            &[subject],
+            Arc::clone(&memory),
         )
         .await;
         world.state().await;
+        if granted {
+            memory.grant_slots(world.tenant(), vec![1]);
+        }
         image(&blob, &boxd, SHA);
         let pin = world
             .post_json(VMS, &json!({"action":"select"}))
@@ -362,7 +367,7 @@ async fn account_vm_grant_requires_exact_subject_and_never_grants_legacy_access(
         );
         let before = boxd.calls();
         let result = world.post_json(VMS, &req).await;
-        if subject != USER {
+        if !granted {
             assert_eq!(result.code(), "VM_ACCESS_DENIED");
             assert_eq!(boxd.calls(), before);
             continue;

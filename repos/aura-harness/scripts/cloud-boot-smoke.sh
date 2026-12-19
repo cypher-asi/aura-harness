@@ -2,34 +2,41 @@
 # cloud-boot-smoke.sh: the live smoke check of cloud VM launch
 # (docs/cloud-boot/testing.md, section 5), against the deployed Aura API.
 #
-# Only for the disposable fixture account: its own ZID account and org,
-# one slot, no other machines (docs/cloud-boot/README.md, section 9). It
-# is never run in CI and never on a real user's account. It launches one
-# machine, sleeps and wakes it, destroys it, and checks nothing is left.
+# It runs on your own account, signed in as the Aura app is: sign in in
+# the app, then run it. The account may already have machines; they are
+# listed and left alone. It launches one new machine for a throwaway
+# member, checks the node, sleeps and wakes it, destroys it, and checks it
+# is gone. Never run in CI.
 #
 # Usage, from repos/aura-harness:
-#   AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh --sign-in
-#   AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh
+#   scripts/cloud-boot-smoke.sh
 #
-# The sign-in lives in AURA_SMOKE_HOME (default ~/.aura-cloud-boot-smoke),
-# never in ~/.aura. Exit 0: passed; 1: a step failed (the launch id is
-# printed and the API's sweeper cleans it); 2: refused by a guard.
+# Optional: AURA_SMOKE_ACCOUNT=<ZID identity> refuses to run as anyone
+# else. AURA_SMOKE_HOME=<folder> signs in from a dedicated folder instead
+# of ~/.aura (sign it in first with --sign-in).
+#
+# Exit 0: passed; 1: a step failed (it says what, if anything, is left);
+# 2: refused by a guard before anything was asked.
 set -euo pipefail
 
-: "${AURA_SMOKE_ACCOUNT:?set AURA_SMOKE_ACCOUNT to the fixture account ZID identity}"
-home="${AURA_SMOKE_HOME:-$HOME/.aura-cloud-boot-smoke}"
-user_aura="$HOME/.aura"
-
-case "$(cd "$(dirname "$home")" 2>/dev/null && pwd)/$(basename "$home")/" in
-  "$user_aura"/*) echo "refused: AURA_SMOKE_HOME is inside ~/.aura" >&2; exit 2 ;;
-esac
-mkdir -p "$home"
-chmod 700 "$home"
-export AURA_SMOKE_HOME="$home"
+if [[ -n "${AURA_SMOKE_HOME:-}" ]]; then
+  home="$AURA_SMOKE_HOME"
+  user_aura="$HOME/.aura"
+  case "$(cd "$(dirname "$home")" 2>/dev/null && pwd)/$(basename "$home")/" in
+    "$user_aura"/*) echo "refused: AURA_SMOKE_HOME is inside ~/.aura; leave it unset to use the app's sign-in" >&2; exit 2 ;;
+  esac
+  mkdir -p "$home"
+  chmod 700 "$home"
+  export AURA_SMOKE_HOME="$home"
+fi
 
 if [[ "${1:-}" == "--sign-in" ]]; then
-  read -r -p "Fixture email: " AURA_SMOKE_EMAIL
-  read -r -s -p "Fixture password: " AURA_SMOKE_PASSWORD
+  if [[ -z "${AURA_SMOKE_HOME:-}" ]]; then
+    echo "refused: --sign-in is only for a dedicated AURA_SMOKE_HOME; otherwise sign in in the Aura app" >&2
+    exit 2
+  fi
+  read -r -p "Email: " AURA_SMOKE_EMAIL
+  read -r -s -p "Password: " AURA_SMOKE_PASSWORD
   echo
   export AURA_SMOKE_EMAIL AURA_SMOKE_PASSWORD
   exec cargo run --quiet -p aura-engine-cloud --example cloud_boot_smoke -- --sign-in

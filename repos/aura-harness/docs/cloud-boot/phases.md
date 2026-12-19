@@ -121,14 +121,15 @@ stated. Timeouts are per call.
 - **Owner:** `phases/authorize.rs`; aura-api supplies the caller through
   `routes/launch/mod.rs`.
 - **Inputs:** ZID caller (fresh sign-in, under 10 minutes), tenant from
-  `accounts.find`, the VM allowlist, the GitHub project writer check (today
-  `vms.rs::writer`).
+  `accounts.find`, the tenant's `vm_slot_grants` rows (any grant, written
+  only by an operator, authorizes), else the GitHub project writer check
+  (today `vms.rs::writer`). No environment setting authorizes an account.
 - **Outputs:** an `Authorized { tenant, owner }` value; no writes.
 - **Idempotency:** pure read.
 - **On failure:** `SIGN_IN_REQUIRED` (`next: sign_in`), `ACCESS_DENIED`
-  naming which rule refused (not on the allowlist and not a writer of the
-  linked project, or no GitHub link), `ACCESS_UNAVAILABLE` when GitHub could
-  not be asked (`next: retry`). Nothing to clean.
+  naming which rule refused (no slot grant and not a writer of the linked
+  project, or no grant and no GitHub link), `ACCESS_UNAVAILABLE` when the
+  grants or GitHub could not be read (`next: retry`). Nothing to clean.
 
 ### 2. preflight
 

@@ -2,9 +2,9 @@
 
 Part of the [cloud VM launch rebuild](README.md). Every phase in
 [`phases.md`](phases.md) has its own tests against fakes, one test drives a
-whole launch end to end against fakes, and one short live check runs only
-on a disposable fixture account. No test in CI touches boxd, a real VM or a
-real account.
+whole launch end to end against fakes, and one short live check runs by
+hand on the operator's own signed-in account, touching only the machine it
+launches. No test in CI touches boxd, a real VM or a real account.
 
 ## 1. The fakes
 
@@ -108,43 +108,65 @@ cargo test -p aura-engine-cloud --test it launch_flow::
 cargo test -p aura-app --lib cloud::hub_e2e_tests::launch
 ```
 
-## 5. Live smoke check, on a disposable fixture only
+## 5. Live smoke check, on your own account
 
 `repos/aura-harness/scripts/cloud-boot-smoke.sh` (B8) runs
 `cargo run -p aura-engine-cloud --example cloud_boot_smoke`, so the real
-client driver talks to the deployed API. It is never run in CI and never
-on a real user's account. The steps live in `aura_engine_cloud::smoke`.
+client driver talks to the deployed API. It is never run in CI. The steps
+live in `aura_engine_cloud::smoke`.
 
-Steps: capabilities; start a launch for a throwaway agent id; advance to
+It runs on the signed-in user's own account, which may already have
+machines. Steps: list the account's machines (kept as they are) and check
+capabilities; start a launch for a fresh throwaway member id; advance to
 `ready_server` and confirm it `ready`; check the node answers `/health`
 with the launch's token (the probe); sleep; wake; probe again; destroy;
-check the account lists no machines. It prints each step's duration and
-stops at the first failure, printing the `LaunchFailure`. Exit 0 passed,
-1 a step failed, 2 a guard refused.
+check that machine is no longer listed. It prints the account it runs as,
+each step's duration, and stops at the first failure, printing the
+`LaunchFailure`. Exit 0 passed, 1 a step failed, 2 a guard refused.
 
-Run it from `repos/aura-harness`, first to sign the dedicated folder in,
-then to check:
+### Running it
 
-```
-AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh --sign-in
-AURA_SMOKE_ACCOUNT=<fixture ZID identity> scripts/cloud-boot-smoke.sh
-```
+1. Sign in to the Aura desktop app (or `aura login`) on this computer.
+   Launches need a ZID sign-in under 10 minutes old, so sign in again
+   shortly before running it.
+2. From `repos/aura-harness`:
 
-Guards, all checked before the first request:
+   ```
+   scripts/cloud-boot-smoke.sh
+   ```
 
-- `AURA_SMOKE_ACCOUNT` must equal the signed-in ZID identity, read from a
-  dedicated folder (`AURA_SMOKE_HOME`, default
-  `~/.aura-cloud-boot-smoke`) with a file-only vault; the user's own
-  `~/.aura` is never used, and a folder inside it, containing it or equal
-  to it is refused. (`aura login` always writes `~/.aura`, so the smoke
-  check signs its own folder in with `--sign-in`.)
-- The account's machine list must be empty at the start. Anything there
-  means this is not the disposable fixture, and the script stops.
-- It only ever deletes the launch id it created.
-- The guards are unit-tested offline (`aura-engine-cloud/src/smoke/guard.rs`).
-- A failure leaves cleanup to the API's sweeper and prints the launch id;
-  the script does not retry destructive calls.
+It reads the app's own sign-in from `~/.aura` (the keyring first), as the
+`aura` CLI does, so no password, token or account id is typed, passed or
+printed. The app can stay open: both share the session through the vault's
+cross-process refresh lock.
 
-The fixture account (its own ZID account and org, one slot, no other
-machines) is something only the user can create; see the README,
-section 9.
+What the account needs: one free slot (slot 0 when it has no machine,
+otherwise a free granted ordinal), a release CI has published, and either
+a cloud VM slot grant or write access to the linked GitHub project. No
+server environment setting is involved.
+
+| It answers | Do |
+|------------|----|
+| `SIGN_IN_REQUIRED` | Sign out and in again in the app, then rerun within 10 minutes. |
+| `ACCESS_DENIED` | The account has no slot grant and no project write access; an operator adds a `vm_slot_grants` row. |
+| `CAPACITY_EXHAUSTED` | Every slot is taken; destroy a machine you don't need, or ask for a grant. |
+| `SERVICE_NOT_READY` | The message names the missing prerequisite (schema, published release, snapshot). |
+
+Options: `AURA_SMOKE_ACCOUNT=<ZID identity>` refuses to run as anyone
+else; `AURA_SMOKE_INSTALL` sets the machine's `aura.install` label
+(default `cloud-boot-smoke`); `AURA_SMOKE_HOME=<folder>` signs in from a
+dedicated folder with a file-only vault instead (sign it in first with
+`scripts/cloud-boot-smoke.sh --sign-in`; a folder inside, containing or
+equal to `~/.aura` is refused).
+
+### What it touches
+
+- Only the machine it launches. It is for a throwaway member id, new each
+  run, so it never meets a real member's machine, and it must not be one
+  the account listed before the launch, or the check stops and leaves it.
+- After a step past the launch fails, it destroys that machine once and
+  says whether it went; it never retries, and never destroys anything
+  else. A failed destroy, or a launch that failed mid-way, is left to
+  the API's sweeper, and the failure names the machine to destroy from
+  the app if it is still there.
+- The guards are unit-tested offline (`aura-engine-cloud/src/smoke/guard/tests.rs`).

@@ -93,9 +93,10 @@ pub enum ProviderFault {
 /// Which authorization rule refused a launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AccessRule {
-    /// Not on the VM allowlist and not a writer of the linked project.
-    NotAllowedOrWriter,
-    /// No linked GitHub account to check project access with.
+    /// No cloud VM slot grant, and not a writer of the linked project.
+    NoGrantNotWriter,
+    /// No cloud VM slot grant, and no linked GitHub account to check
+    /// project access with.
     NoGithubLink,
 }
 
@@ -104,7 +105,7 @@ pub enum AccessRule {
 pub enum Prerequisite {
     /// The database schema is older than launch needs.
     Schema { found: u32, needed: u32 },
-    /// No cloud release is approved for this account.
+    /// No cloud release has been published (`POST /v1/cloud/images`).
     NoRelease,
     /// The release snapshot is still being built.
     SnapshotBuilding { snapshot: Ident },

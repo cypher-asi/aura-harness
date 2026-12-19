@@ -1,5 +1,6 @@
 //! The smoke check's guards: pure checks, tested offline, so a wrong
-//! account or a real user's machines stop it before it does anything.
+//! account stops it before it does anything, and it only ever counts or
+//! cleans the one machine it launched, never one the account already had.
 
 use std::path::{Path, PathBuf};
 
@@ -10,20 +11,14 @@ use crate::CloudError;
 /// Why the smoke check stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum SmokeError {
-    #[error("the smoke check's folder {0} is the user's own Aura folder or inside it; use a dedicated one")]
+    #[error("the smoke check's folder {0} is the user's own Aura folder or inside it; use a dedicated one, or leave AURA_SMOKE_HOME unset to use the app's sign-in")]
     UsersHome(PathBuf),
     #[error("the smoke check's folder {0} does not exist")]
     NoHome(PathBuf),
-    #[error("not signed in to ZID in the smoke check's folder; run it with --sign-in first")]
+    #[error("not signed in to ZID; sign in in the Aura app (or run with --sign-in for a dedicated AURA_SMOKE_HOME) first")]
     NotSignedIn,
-    #[error("signed in as {found}, not the fixture account {expected}; refusing to run")]
+    #[error("signed in as {found}, not the account {expected} AURA_SMOKE_ACCOUNT names; refusing to run")]
     WrongAccount { expected: String, found: String },
-    #[error("AURA_SMOKE_ACCOUNT is not set to the fixture account's ZID identity")]
-    NoAccount,
-    #[error(
-        "the account already has machines ({0}); this is not the empty fixture, refusing to run"
-    )]
-    NotEmpty(String),
     #[error("the Aura API does not offer cloud launches (protocol 1)")]
     NoLaunches,
     #[error("{step} failed: {error}")]
@@ -34,18 +29,39 @@ pub enum SmokeError {
     },
     #[error("{step}: {what}")]
     Check { step: &'static str, what: String },
+    #[error("{failure}; {}", cleanup_note(.machine, *.cleaned))]
+    AfterLaunch {
+        machine: String,
+        failure: Box<SmokeError>,
+        cleaned: bool,
+    },
+}
+
+fn cleanup_note(machine: &str, cleaned: bool) -> String {
+    if cleaned {
+        format!("the smoke check destroyed its machine {machine}")
+    } else {
+        format!(
+            "its machine {machine} may still exist: destroy it from the Aura app, or leave it to the API's sweeper"
+        )
+    }
 }
 
 impl SmokeError {
     /// Whether a guard refused before anything was asked of the API.
     #[must_use]
     pub const fn is_refusal(&self) -> bool {
-        !matches!(self, Self::Step { .. } | Self::Check { .. })
+        !matches!(
+            self,
+            Self::Step { .. } | Self::Check { .. } | Self::AfterLaunch { .. }
+        )
     }
 }
 
 /// `home` is a folder of its own: it exists, and is neither `user_aura`
-/// (the user's `~/.aura`) nor inside it, nor contains it.
+/// (the user's `~/.aura`) nor inside it, nor contains it. Only checked
+/// for a dedicated `AURA_SMOKE_HOME`; without one the check uses the
+/// app's own sign-in on purpose.
 ///
 /// # Errors
 /// [`SmokeError::NoHome`] or [`SmokeError::UsersHome`].
@@ -61,116 +77,55 @@ pub fn check_home(home: &Path, user_aura: Option<&Path>) -> Result<(), SmokeErro
     Ok(())
 }
 
-/// The signed-in identity is `expected`, the fixture account.
+/// Someone is signed in, and is `expected` when the run pins an account.
 ///
 /// # Errors
-/// [`SmokeError::NoAccount`], [`SmokeError::NotSignedIn`] or
-/// [`SmokeError::WrongAccount`].
-pub fn check_account(expected: &str, session: Option<&ZidSession>) -> Result<(), SmokeError> {
-    let expected = expected.trim();
-    if expected.is_empty() {
-        return Err(SmokeError::NoAccount);
-    }
+/// [`SmokeError::NotSignedIn`] or [`SmokeError::WrongAccount`].
+pub fn check_account(
+    expected: Option<&str>,
+    session: Option<&ZidSession>,
+) -> Result<(), SmokeError> {
     let session = session.ok_or(SmokeError::NotSignedIn)?;
-    if session.identity_id != expected {
-        return Err(SmokeError::WrongAccount {
+    match expected.map(str::trim).filter(|e| !e.is_empty()) {
+        Some(expected) if session.identity_id != expected => Err(SmokeError::WrongAccount {
             expected: expected.to_owned(),
             found: session.identity_id.clone(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// The launched `machine` was not among those listed `before` it: the
+/// smoke check made it, so it may destroy it.
+///
+/// # Errors
+/// [`SmokeError::Check`] naming the machine.
+pub fn check_new(before: &[String], machine: &str) -> Result<(), SmokeError> {
+    if before.iter().any(|name| name == machine) {
+        return Err(SmokeError::Check {
+            step: "launch",
+            what: format!(
+                "the launch returned {machine}, which the account already had; it is left alone"
+            ),
         });
     }
     Ok(())
 }
 
-/// The account lists no machines.
+/// The smoke check's `machine` is no longer listed `after` its destroy.
+/// Every other machine is the account's own and not looked at.
 ///
 /// # Errors
-/// [`SmokeError::NotEmpty`] naming them.
-pub fn check_empty(machines: &[String]) -> Result<(), SmokeError> {
-    if machines.is_empty() {
-        Ok(())
-    } else {
-        Err(SmokeError::NotEmpty(machines.join(", ")))
+/// [`SmokeError::Check`] naming the machine.
+pub fn check_gone(after: &[String], machine: &str) -> Result<(), SmokeError> {
+    if after.iter().any(|name| name == machine) {
+        return Err(SmokeError::Check {
+            step: "after destroy",
+            what: format!("{machine} is still listed"),
+        });
     }
+    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::Utc;
-
-    fn session(identity: &str) -> ZidSession {
-        ZidSession {
-            access_token: "a".into(),
-            refresh_token: "r".into(),
-            session_id: "s".into(),
-            machine_id: "m".into(),
-            identity_id: identity.into(),
-            email: "fixture@example.invalid".into(),
-            expires_at: Utc::now(),
-            created_at: Utc::now(),
-        }
-    }
-
-    #[test]
-    fn only_a_dedicated_folder_is_accepted() {
-        let user = tempfile::tempdir().unwrap();
-        let inside = user.path().join("smoke");
-        std::fs::create_dir(&inside).unwrap();
-        let own = tempfile::tempdir().unwrap();
-        assert!(check_home(own.path(), Some(user.path())).is_ok());
-        assert!(check_home(own.path(), None).is_ok());
-        assert!(matches!(
-            check_home(user.path(), Some(user.path())),
-            Err(SmokeError::UsersHome(_))
-        ));
-        assert!(matches!(
-            check_home(&inside, Some(user.path())),
-            Err(SmokeError::UsersHome(_))
-        ));
-        let parent = user.path().parent().unwrap();
-        assert!(matches!(
-            check_home(parent, Some(user.path())),
-            Err(SmokeError::UsersHome(_))
-        ));
-        let gone = own.path().join("missing");
-        assert!(matches!(
-            check_home(&gone, None),
-            Err(SmokeError::NoHome(_))
-        ));
-    }
-
-    #[test]
-    fn only_the_fixture_account_is_accepted() {
-        assert!(check_account("fixture-1", Some(&session("fixture-1"))).is_ok());
-        assert!(matches!(
-            check_account("fixture-1", Some(&session("real-user"))),
-            Err(SmokeError::WrongAccount { .. })
-        ));
-        assert!(matches!(
-            check_account("fixture-1", None),
-            Err(SmokeError::NotSignedIn)
-        ));
-        assert!(matches!(
-            check_account("  ", Some(&session(""))),
-            Err(SmokeError::NoAccount)
-        ));
-    }
-
-    #[test]
-    fn guards_refuse_and_steps_fail() {
-        assert!(SmokeError::NotSignedIn.is_refusal());
-        assert!(SmokeError::NotEmpty("a".into()).is_refusal());
-        let failed = SmokeError::Check {
-            step: "probe",
-            what: "x".into(),
-        };
-        assert!(!failed.is_refusal());
-    }
-
-    #[test]
-    fn any_machine_stops_the_check() {
-        assert!(check_empty(&[]).is_ok());
-        let error = check_empty(&["aura-vm-1".into(), "aura-vm-2".into()]).unwrap_err();
-        assert!(error.to_string().contains("aura-vm-1, aura-vm-2"));
-    }
-}
+mod tests;

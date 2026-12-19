@@ -229,3 +229,48 @@ async fn a_launched_machine_sleeps_and_wakes_through_its_launch() {
         1
     );
 }
+
+/// Without a GitHub link, an account launches only once an operator has
+/// granted it a slot: before, `start` is refused as `ACCESS_DENIED`
+/// naming the grant, and boxd is asked nothing. No env setting is read.
+#[tokio::test]
+async fn a_slot_grant_lets_an_unlinked_account_launch() {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let memory = Arc::new(MemoryMakings::default());
+    let (world, boxd) = with_makings(
+        false,
+        false,
+        None,
+        Some(blob.store(Duration::from_secs(2))),
+        Arc::clone(&memory),
+    )
+    .await;
+    world.state().await;
+    image(&blob, &boxd, SHA);
+    let pin = world
+        .post_json(VMS, &json!({"action":"select"}))
+        .await
+        .json();
+    boxd.state().claim_reply = Some(
+        json!({"node_id":"{machine}","build":pin["build"],"port":8080,"protocol":2,"sealed":0})
+            .to_string(),
+    );
+    let token = NodeToken::from_bytes([9; 32]);
+    let before = boxd.calls();
+    let refused = world
+        .post_json(LAUNCHES, &start_body('a', "key-1", &token))
+        .await;
+    assert_eq!(refused.code(), "ACCESS_DENIED", "{}", refused.text);
+    assert!(refused.json()["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("no cloud VM slot grant"));
+    assert_eq!(boxd.calls(), before);
+    memory.grant_slots(world.tenant(), vec![1]);
+    let started = world
+        .post_json(LAUNCHES, &start_body('a', "key-2", &token))
+        .await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.text);
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(run(&world, &id, &token).await["state"], "ready_server");
+}

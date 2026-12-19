@@ -26,7 +26,7 @@ async fn each_missing_prerequisite_is_named_and_nothing_is_made() {
         ),
         (
             release,
-            "no cloud release is approved",
+            "no cloud release has been published",
             Next::ContactSupport,
         ),
         (

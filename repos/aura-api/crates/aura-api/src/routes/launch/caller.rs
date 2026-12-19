@@ -17,30 +17,34 @@ pub(super) async fn caller(
     let (machine_base, owner) = crate::routes::fleet::vms::account_names(caller.user.as_str());
     Caller {
         fresh: caller.is_fresh(),
-        access: access(state, hubs, caller, tenant).await,
+        access: access(state, hubs, tenant).await,
         user: tenant.user_id.to_string(),
         owner,
         machine_base,
     }
 }
 
-/// The operators' VM allowlist, else the writer check of the linked
-/// GitHub project, as the old path decides.
-async fn access(state: &AppState, hubs: &CloudHubs, caller: &ZidCaller, tenant: Tenant) -> Access {
-    if hubs.vm_accounts.contains(caller.user.as_str()) {
-        return Access::Allowlisted;
+/// A cloud VM slot grant (`vm_slot_grants`, written only by an operator),
+/// else the writer check of the linked GitHub project, as the old path
+/// decides. A signed-in account alone is not spend authority: slot 0
+/// needs no grant, so without this any new sign-up could start a VM.
+async fn access(state: &AppState, hubs: &CloudHubs, tenant: Tenant) -> Access {
+    match hubs.makings.vm_grants(tenant).await {
+        Ok(grants) if !grants.is_empty() => return Access::Granted,
+        Ok(_) => {}
+        Err(_) => return Access::Unavailable,
     }
     let link = match state.github_links.get(tenant).await {
         Ok(Some(link)) => link,
         Ok(None) => return Access::NoGithubLink,
-        Err(_) => return Access::GithubUnreachable,
+        Err(_) => return Access::Unavailable,
     };
     let Some(github) = state.github.as_ref() else {
-        return Access::GithubUnreachable;
+        return Access::Unavailable;
     };
     match github.project_writer(&link).await {
         Ok(true) => Access::Writer,
         Ok(false) => Access::NotWriter,
-        Err(_) => Access::GithubUnreachable,
+        Err(_) => Access::Unavailable,
     }
 }
