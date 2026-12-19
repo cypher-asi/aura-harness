@@ -181,7 +181,7 @@ async fn keep_session(
 ///
 /// A UI switches on screen before it asks, so every select gets an
 /// answer it can end its wait on: the agent's chat, [`UiCommand::ChatReady`]
-/// for a live one, or [`UiCommand::SwitchFailed`].
+/// when its record could not be read, or [`UiCommand::SwitchFailed`].
 pub(super) async fn activate_agent(state: &mut LoopState<'_>, agent_id: AgentId, chat: Chat) {
     state.park_finished_spawns().await;
     let switching = agent_id != state.active;
@@ -198,8 +198,11 @@ pub(super) async fn activate_agent(state: &mut LoopState<'_>, agent_id: AgentId,
     let started = Instant::now();
     let running = state.hub.is_running(agent_id);
     let open = !running && !state.idle.contains_key(&agent_id);
-    // A cloud turn's chat is live in the UI as a local turn's is.
-    let load_chat = chat == Chat::Reload && !running && !state.cloud.is_running(agent_id);
+    // A UI that asks for the chat does not hold it, at work or not: the
+    // turn may have started before the UI heard of the agent, so what it
+    // has of it is only what came since.
+    let load_chat = chat == Chat::Reload;
+    let working = running || state.cloud.is_running(agent_id);
     if switching && (open || load_chat) {
         // The Files panel need not wait for the reads below.
         send_known_sandbox_root(state, agent_id).await;
@@ -220,7 +223,12 @@ pub(super) async fn activate_agent(state: &mut LoopState<'_>, agent_id: AgentId,
         return;
     }
     state.active = agent_id;
-    show_active_agent(state, chat, read.chat, lists).await;
+    let shown = ShownChat {
+        chat,
+        history: read.chat,
+        working,
+    };
+    show_active_agent(state, shown, lists).await;
     debug!(
         %agent_id,
         opened = open,
@@ -230,14 +238,22 @@ pub(super) async fn activate_agent(state: &mut LoopState<'_>, agent_id: AgentId,
     );
 }
 
+/// What a switch shows of the active agent's chat.
+pub(super) struct ShownChat {
+    /// Whether the UI asked for it
+    pub(super) chat: Chat,
+    /// Its history, when it was read
+    pub(super) history: Option<Vec<MessageData>>,
+    /// Whether the agent has a turn in flight, here or in the cloud
+    pub(super) working: bool,
+}
+
 /// Switch the UI to the active agent: its lists, with [`Chat::Reload`] its
-/// chat (`history`, or [`UiCommand::ChatReady`] for a busy agent, whose
-/// chat is live in the UI already), then its panels. The panels beside
-/// the chat fill in after the switch, in a job of their own.
+/// chat ([`send_chat`]), then its panels. The panels beside the chat fill
+/// in after the switch, in a job of their own.
 pub(super) async fn show_active_agent(
     state: &mut LoopState<'_>,
-    chat: Chat,
-    history: Option<Vec<MessageData>>,
+    shown: ShownChat,
     lists: Option<AgentLists>,
 ) {
     let agent_id = state.active;
@@ -254,29 +270,8 @@ pub(super) async fn show_active_agent(
         state.hub.send_switch_lists(lists).await;
     }
     // The chat next: it is what the UI waits on, blank.
-    if chat == Chat::Reload {
-        // A coordinator's chat shows its channel's posts among its
-        // messages. They go first, so the chat shows with them instead of
-        // reflowing a moment later when they come.
-        let mine =
-            super::super::channels::send_posts_of(state.commands, &state.hub, agent_id).await;
-        if let Some((channel_id, mut posts)) = mine {
-            // HISTORY lists what the user typed to the coordinator too.
-            use super::super::channels::summaries;
-            let typed = history.as_deref().map(summaries::prompts_of);
-            posts.extend(typed.unwrap_or_default());
-            summaries::spawn_for(state, agent_id, &channel_id, posts);
-        }
-        let ui = AgentUi::new(state.commands.clone(), agent_id);
-        match history {
-            Some(history) => {
-                ui.send(UiCommand::LoadConversation(history)).await;
-                super::super::hud::send_session_of(state, agent_id).await;
-            }
-            // Say so, so a UI that switched to it ahead of this answer
-            // stops waiting.
-            None => ui.send(UiCommand::ChatReady).await,
-        }
+    if shown.chat == Chat::Reload {
+        send_chat(state, shown.history, shown.working).await;
     }
 
     super::super::modes::send_mode(state, agent_id).await;
@@ -289,6 +284,39 @@ pub(super) async fn show_active_agent(
         let _ = state.commands.send(UiCommand::SetPlan(None)).await;
     }
     state.fill_side_panels(agent_id);
+}
+
+/// Send the active agent's chat: its channel's posts for a coordinator,
+/// then `history`, or [`UiCommand::ChatReady`] when none was read. An
+/// agent `working` is marked busy first ([`UiCommand::TurnStarted`]), so
+/// the UI keeps the live steps the record does not have yet and shows
+/// what follows of the turn as it comes.
+async fn send_chat(state: &mut LoopState<'_>, history: Option<Vec<MessageData>>, working: bool) {
+    let agent_id = state.active;
+    // A coordinator's chat shows its channel's posts among its messages.
+    // They go first, so the chat shows with them instead of reflowing a
+    // moment later when they come.
+    let mine = super::super::channels::send_posts_of(state.commands, &state.hub, agent_id).await;
+    if let Some((channel_id, mut posts)) = mine {
+        // HISTORY lists what the user typed to the coordinator too.
+        use super::super::channels::summaries;
+        let typed = history.as_deref().map(summaries::prompts_of);
+        posts.extend(typed.unwrap_or_default());
+        summaries::spawn_for(state, agent_id, &channel_id, posts);
+    }
+    let ui = AgentUi::new(state.commands.clone(), agent_id);
+    match history {
+        Some(history) => {
+            if working {
+                ui.send(UiCommand::TurnStarted { prompt: None }).await;
+            }
+            ui.send(UiCommand::LoadConversation(history)).await;
+            super::super::hud::send_session_of(state, agent_id).await;
+        }
+        // Say so, so a UI that switched to it ahead of this answer stops
+        // waiting.
+        None => ui.send(UiCommand::ChatReady).await,
+    }
 }
 
 /// Point the Sandbox panel at the active agent's workspace, creating it

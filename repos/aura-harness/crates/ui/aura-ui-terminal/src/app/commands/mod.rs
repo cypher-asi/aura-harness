@@ -4,6 +4,7 @@ mod agents;
 mod approvals;
 mod channels;
 mod hud;
+mod mid_turn_load;
 mod records;
 mod stream;
 mod tools;
