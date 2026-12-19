@@ -98,44 +98,24 @@ impl App {
         self.chat.early_policies.clear();
     }
 
+    /// Show `history`, the agent's chat as its record has it. A chat with
+    /// a turn in flight keeps what the record does not have yet: its
+    /// steps, the reply still streaming and the decisions waiting for
+    /// their calls (`mid_turn_load`).
     fn cmd_load_conversation(&mut self, history: Vec<MessageData>) {
-        self.cmd_clear_conversation();
-        self.chat.streaming_content.clear();
-        for data in history {
-            let mut msg = if let Some(boot) = &data.boot {
-                Message::boot(BootConsole::replay(boot, data.timestamp_ms))
-            } else if let Some(activity) = &data.activity {
-                Message::activity(Activity::from(activity), self.chat.activity_expanded)
-            } else if let Some(command) = data.command.as_deref() {
-                // A command kept before folders were shows after the
-                // terminal's prompt of the moment.
-                let mut msg = match &data.command_dir {
-                    Some(dir) => {
-                        Message::shell_at(command, &crate::app::shell_prompt::for_dir(dir))
-                    }
-                    None => Message::shell(command),
-                };
-                msg.finish_shell("", None);
-                msg
-            } else {
-                Message::new(data.role, &data.content).with_origin(data.origin.clone())
-            };
-            if let Some(ts) = data
-                .timestamp_ms
-                .and_then(|ms| i64::try_from(ms).ok())
-                .and_then(chrono::DateTime::from_timestamp_millis)
-            {
-                msg = msg.with_timestamp(ts);
-            }
-            if let Some(model) = &data.model {
-                msg.set_model(model);
-            }
-            msg.set_usage(data.usage);
-            if let Some(to) = data.moved {
-                msg.set_moved(to);
-            }
-            let msg = crate::app::images::with_attachment_views(msg, &data.attachments);
-            self.messages.push_back(msg);
+        let live = self.is_busy().then(|| self.take_live_steps());
+        if live.is_none() {
+            self.cmd_clear_conversation();
+            self.chat.streaming_content.clear();
+        }
+        let expanded = self.chat.activity_expanded;
+        self.messages.extend(
+            history
+                .into_iter()
+                .map(|data| history_message(data, expanded)),
+        );
+        if let Some(live) = live {
+            self.merge_live_steps(live);
         }
         while self.messages.len() > MAX_MESSAGES {
             self.messages.pop_front();
@@ -143,4 +123,40 @@ impl App {
         self.scroll_offset = 0;
         self.reveal_chat();
     }
+}
+
+/// The chat message of `data`, one message of a loaded history; activity
+/// blocks start open when `expanded`.
+fn history_message(data: MessageData, expanded: bool) -> Message {
+    let mut msg = if let Some(boot) = &data.boot {
+        Message::boot(BootConsole::replay(boot, data.timestamp_ms))
+    } else if let Some(activity) = &data.activity {
+        Message::activity(Activity::from(activity), expanded)
+    } else if let Some(command) = data.command.as_deref() {
+        // A command kept before folders were shows after the terminal's
+        // prompt of the moment.
+        let mut msg = match &data.command_dir {
+            Some(dir) => Message::shell_at(command, &crate::app::shell_prompt::for_dir(dir)),
+            None => Message::shell(command),
+        };
+        msg.finish_shell("", None);
+        msg
+    } else {
+        Message::new(data.role, &data.content).with_origin(data.origin.clone())
+    };
+    if let Some(ts) = data
+        .timestamp_ms
+        .and_then(|ms| i64::try_from(ms).ok())
+        .and_then(chrono::DateTime::from_timestamp_millis)
+    {
+        msg = msg.with_timestamp(ts);
+    }
+    if let Some(model) = &data.model {
+        msg.set_model(model);
+    }
+    msg.set_usage(data.usage);
+    if let Some(to) = data.moved {
+        msg.set_moved(to);
+    }
+    crate::app::images::with_attachment_views(msg, &data.attachments)
 }

@@ -141,8 +141,11 @@ async fn an_archived_agent_opens_and_stays_archived() {
     assert!(lock_registry_agent(&fixture, second).archived);
 }
 
+/// A UI that selects an agent at work does not hold its chat (its turn
+/// may have started before the UI heard of it), so it gets the history,
+/// marked busy first so the live steps that follow land in a busy chat.
 #[tokio::test]
-async fn switching_to_a_busy_agent_keeps_its_live_chat() {
+async fn selecting_a_busy_agent_sends_its_history_and_marks_it_busy() {
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
@@ -156,19 +159,56 @@ async fn switching_to_a_busy_agent_keeps_its_live_chat() {
 
     handle_ui_event(&mut state, UiEvent::SelectAgent(first.to_hex()), &links).await;
     let commands = drain(&mut commands);
-    assert!(matches!(
-        commands.first(),
-        Some((None, UiCommand::SetActiveAgent(id))) if *id == first.to_hex()
-    ));
-    let reloaded = commands
+    let hex = first.to_hex();
+    let active = commands
         .iter()
-        .any(|(_, c)| matches!(c, UiCommand::LoadConversation(_)));
-    assert!(!reloaded, "a busy agent's chat is live, not reloaded");
+        .position(|(_, c)| matches!(c, UiCommand::SetActiveAgent(id) if *id == hex));
+    let mine = |pick: fn(&UiCommand) -> bool| {
+        commands
+            .iter()
+            .position(|(agent, c)| agent.as_deref() == Some(hex.as_str()) && pick(c))
+    };
+    let busy = mine(|c| matches!(c, UiCommand::TurnStarted { prompt: None }));
+    let loaded = mine(|c| matches!(c, UiCommand::LoadConversation(_)));
     assert!(
-        commands.iter().any(|(agent, c)| {
-            agent.as_deref() == Some(first.to_hex().as_str()) && matches!(c, UiCommand::ChatReady)
-        }),
-        "the UI is told its live chat is current, so it stops waiting: {commands:?}"
+        matches!((active, busy, loaded), (Some(a), Some(b), Some(l)) if a < b && b < l),
+        "the busy agent is made active, marked busy, then gets its history: {commands:?}"
+    );
+    assert!(
+        commands
+            .iter()
+            .all(|(_, c)| !matches!(c, UiCommand::ChatReady)),
+        "not only told its stub chat is current: {commands:?}"
+    );
+
+    fixture.gate.add_permits(1);
+    let finished = next_done(&mut done).await;
+    handle_work_done(&mut state, finished).await;
+}
+
+/// A UI that already holds the chat (`FocusAgent`) keeps it as it is.
+#[tokio::test]
+async fn focusing_a_busy_agent_sends_no_chat() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let (first, second) = (fixture.first, fixture.second);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+
+    handle_ui_event(&mut state, message(first, "slow job", true), &links).await;
+    handle_ui_event(&mut state, UiEvent::SelectAgent(second.to_hex()), &links).await;
+    let _ = drain(&mut commands);
+
+    handle_ui_event(&mut state, UiEvent::FocusAgent(first.to_hex()), &links).await;
+    let commands = drain(&mut commands);
+    assert_eq!(state.active, first);
+    assert!(
+        commands.iter().all(|(_, c)| !matches!(
+            c,
+            UiCommand::LoadConversation(_) | UiCommand::ChatReady | UiCommand::TurnStarted { .. }
+        )),
+        "a held chat is not reloaded: {commands:?}"
     );
 
     fixture.gate.add_permits(1);

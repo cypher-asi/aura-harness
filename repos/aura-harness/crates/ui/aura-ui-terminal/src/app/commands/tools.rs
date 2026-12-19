@@ -88,7 +88,7 @@ impl App {
     }
 
     /// Give the call `id`, just shown, the decision that came before it.
-    fn attach_early_policy(&mut self, id: &str) {
+    pub(super) fn attach_early_policy(&mut self, id: &str) {
         let early = &mut self.chat.early_policies;
         let Some(at) = early.iter().position(|policy| policy.id == id) else {
             return;

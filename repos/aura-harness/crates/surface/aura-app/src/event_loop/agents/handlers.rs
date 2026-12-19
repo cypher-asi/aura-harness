@@ -24,8 +24,9 @@ pub(crate) async fn handle_focus_agent(state: &mut LoopState<'_>, agent_hex: &st
 /// What the UI needs of an agent's chat when the agent becomes active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Chat {
-    /// Rebuild it from the record, unless the agent is at work and the
-    /// chat is live.
+    /// Rebuild it from the record: the UI asking does not hold it. An
+    /// agent at work gets it too, marked busy, since its turn may have
+    /// started before the UI heard of it.
     Reload,
     /// The view asking already has it; rebuilding would lose its scroll
     /// position and what it has expanded.
