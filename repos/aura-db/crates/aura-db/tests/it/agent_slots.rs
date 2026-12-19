@@ -237,33 +237,30 @@ async fn claim_vm(pool: &PgPool, owner: Tenant, ordinal: i16, member: &str, id: 
     won
 }
 
+/// A user takes any free ordinal, with no grant and no ceiling at 63
+/// (migration 0013); one reservation per ordinal and per member.
 #[tokio::test]
-async fn concurrent_vm_slots_require_account_grants_and_unique_members() {
+async fn concurrent_vm_slots_need_no_grants_and_keep_members_unique() {
     let Some(db) = TestDb::open().await else {
         return;
     };
     let owner = ensure_personal_org(&db.app, "one").await.unwrap();
     let other = ensure_personal_org(&db.app, "other").await.unwrap();
     assert!(claim_vm(&db.app, owner, 0, "a", "1").await);
-    assert!(!claim_vm(&db.app, owner, 1, "b", "2").await);
-    sqlx::query("INSERT INTO vm_slot_grants(org_id,user_id,ordinal) VALUES ($1,$2,1),($1,$2,2)")
-        .bind(owner.org_id)
-        .bind(owner.user_id)
-        .execute(&db.admin)
-        .await
-        .unwrap();
-    assert!(!claim_vm(&db.app, other, 1, "b", "2").await);
-    assert!(!claim_vm(&db.app, owner, 1, "a", "2").await);
+    assert!(!claim_vm(&db.app, owner, 1, "a", "2").await, "a has one");
     let (a, b) = tokio::join!(
         claim_vm(&db.app, owner, 1, "b", "2"),
         claim_vm(&db.app, owner, 1, "c", "3")
     );
     assert_ne!(a, b);
+    assert!(claim_vm(&db.app, owner, 64, "d", "6").await, "past 63");
+    negative_ordinal_is_refused(&db.app, owner).await;
     let mut tx = TenantTx::begin(&db.app, owner).await.unwrap();
-    assert_eq!(aura_db::vm_grants(&mut tx).await.unwrap(), [1, 2]);
+    assert!(aura_db::vm_grants(&mut tx).await.unwrap().is_empty());
     let rows = aura_db::vm_slots(&mut tx).await.unwrap();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].machine, "vm-1");
+    assert_eq!(rows[2].ordinal, 64);
     aura_db::release_vm(&mut tx, &rows[1].generation)
         .await
         .unwrap();
@@ -275,7 +272,17 @@ async fn concurrent_vm_slots_require_account_grants_and_unique_members() {
     assert_ne!(a, b);
     let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
     assert!(aura_db::vm_slots(&mut tx).await.unwrap().is_empty());
-    assert!(aura_db::vm_grants(&mut tx).await.unwrap().is_empty());
     tx.commit().await.unwrap();
     db.close().await;
+}
+
+async fn negative_ordinal_is_refused(pool: &PgPool, owner: Tenant) {
+    let mut tx = TenantTx::begin(pool, owner).await.unwrap();
+    let slot = aura_db::VmSlot {
+        machine: "vm-7".into(),
+        generation: "7".repeat(64),
+        ordinal: -1,
+        binding: Some(("f".repeat(64), "desktop".into())),
+    };
+    assert!(aura_db::reserve_member(&mut tx, &slot).await.is_err());
 }

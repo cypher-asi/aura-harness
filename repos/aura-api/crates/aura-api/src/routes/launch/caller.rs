@@ -24,10 +24,11 @@ pub(super) async fn caller(
     }
 }
 
-/// A cloud VM slot grant (`vm_slot_grants`, written only by an operator),
-/// else the writer check of the linked GitHub project, as the old path
-/// decides. A signed-in account alone is not spend authority: slot 0
-/// needs no grant, so without this any new sign-up could start a VM.
+/// A cloud VM grant (any `vm_slot_grants` row, written only by an
+/// operator), else the writer check of the linked GitHub project, as the
+/// old path decides. A grant is spend authority, never a number of
+/// machines. A signed-in account alone is not spend authority: without
+/// this any new sign-up could start a VM.
 async fn access(state: &AppState, hubs: &CloudHubs, tenant: Tenant) -> Access {
     match hubs.makings.vm_grants(tenant).await {
         Ok(grants) if !grants.is_empty() => return Access::Granted,

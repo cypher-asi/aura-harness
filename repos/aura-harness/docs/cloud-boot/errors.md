@@ -39,7 +39,7 @@ On the wire:
 {"error": {
   "phase": "reserve",
   "code": "CAPACITY_EXHAUSTED",
-  "message": "No free cloud VM slot. Slot 0 (aura-vm-3f2a…) holds member RUS1002, sleeping. Slot 1 (aura-vm-3f2a…-1) exists at boxd with no reservation, left by an interrupted launch. This account has no other slot grants.",
+  "message": "No cloud VM can be placed for this agent. Slot 0 (aura-vm-3f2a…) holds a machine with no member recorded, sleeping. Its member cannot be read, and it might be this agent's: destroy it if it is not needed.",
   "next": "contact_support",
   "retry_after": null,
   "cleanup": {"state": "nothing"},
@@ -92,7 +92,7 @@ On the wire:
 | `SERVICE_NOT_READY` | preflight | contact_support or retry_after | The missing prerequisite: schema version, release, snapshot, boxd key reach. |
 | `REQUEST_INVALID` | reserve | update_app | Which request field is invalid (agent id, install name, protocol); usually an app and API out of step. |
 | `MEMBER_ALREADY_PLACED` | reserve | none | The member already has VM `<name>`, and its state; wake it instead. |
-| `CAPACITY_EXHAUSTED` | reserve | ask_admin or contact_support | Every occupied slot and what occupies it, and whether extra grants exist. |
+| `CAPACITY_EXHAUSTED` | reserve | contact_support | A user has no fixed number of slots, so only a legacy machine whose member cannot be read (or every ordinal taken) blocks placement; it names what occupies them. No grant adds room. |
 | `SLOT_CONTENDED` | reserve | retry | Another launch took the slot at the same moment. |
 | `SLOT_CONFLICT` | create, boot | contact_support | VM `<name>` exists at boxd but is not this launch's; it was not touched. |
 | `PROVIDER_REFUSED` | create, any provider call | contact_support or ask_admin | The boxd operation and its status code name (e.g. GetVm PermissionDenied, quota). |
@@ -124,14 +124,14 @@ the new model shows instead.
 
 | Past failure | What the user saw | Now |
 |--------------|-------------------|-----|
-| Fresh launch refused because the VM name already existed (`bootstrap → refused → namesake_exists`, `cleanup=none`), though another slot grant existed | `VM_SLOT_OCCUPIED`: "Managed VM slot occupied. Contact support. Do not retry placement." | `reserve` skips the occupied ordinal and takes the granted one. With no free ordinal: `CAPACITY_EXHAUSTED` naming the VM with no reservation and the grants. (RUS1001's fix already covers the legacy primary case.) |
+| Fresh launch refused because the VM name already existed (`bootstrap → refused → namesake_exists`, `cleanup=none`), though another slot grant existed | `VM_SLOT_OCCUPIED`: "Managed VM slot occupied. Contact support. Do not retry placement." | `reserve` skips the occupied ordinal and takes the next free one, with no grant needed (a user has no fixed number of slots). (RUS1001's fix already covers the legacy primary case.) |
 | Readiness 503s | Launch failed as unavailable with no reason | `preflight` returns `SERVICE_NOT_READY` naming the dependency; `/health/ready` reports launch prerequisites without changing its status. |
 | A failed VM destroy left machines behind | `VM_START_UNCONFIRMED` / "could not confirm VM creation or cleanup" and an orphan | `cleanup` stays `CLEANUP_PENDING` and retries until the instance is confirmed absent; the original cause stays the headline. |
 | GetVm permission denials | Generic `FLEET_REFUSED` 403 | `SERVICE_NOT_READY` in `preflight`: "boxd GetVm returned PermissionDenied for `<name>`: the API's boxd key may not read this account's VMs", before anything is made. A denial later in the launch is `PROVIDER_REFUSED`. |
 | Generic error messages that hid the cause | "Cloud VM bootstrap refused (403)" | Every failure has a phase, code, server-written message and next action. |
 | Client builds lagging the API | A new server code fell through to `FleetDenied` | The client shows `message` for codes it does not know; protocol negotiation picks the path; removed actions answer `UPDATE_APP`. |
 | Recovery enrollment only possible at fresh bootstrap | Enrollment silently absent after any retry | `secure` records enrollment as a sub-step that can re-run, or run later through `.../enroll`, for launches this API recorded. |
-| Slot grants and migrations 0010/0011 as hidden prerequisites | 403 deep in the launch | `preflight` names a schema below 12; `CAPACITY_EXHAUSTED` says whether grants exist. |
+| Slot grants and migrations 0010/0011 as hidden prerequisites | 403 deep in the launch | `preflight` names a schema below 13; grants only authorize, they never limit how many machines an account has. |
 
 ## Old codes, mapped
 
@@ -147,9 +147,9 @@ the new phases do, so some rows are coarser there than on the new path:
 | `github_configuration`, `github_link_lookup`, `writer_lookup` → `VM_ACCESS_UNAVAILABLE` | authorize, `ACCESS_UNAVAILABLE` |
 | `owner_mismatch`, `name_mismatch`, `slot_validation` → `VM_REQUEST_INVALID` | reserve, `REQUEST_INVALID` naming `owner`, `name` or `agent and install` |
 | `digest_mismatch` → `VM_RELEASE_CHANGED` | old path: preflight, `SERVICE_NOT_READY`, `next: retry`. Gone on the new path: the release is pinned at reserve |
-| `capacity` → `VM_CAPACITY_EXHAUSTED` | reserve, `CAPACITY_EXHAUSTED` (the old path lists no occupants) |
+| `capacity` → `VM_CAPACITY_EXHAUSTED` | reserve, `CAPACITY_EXHAUSTED` (the old path lists no occupants; it now needs every ordinal taken) |
 | `member_placed` (new in B2, split from `reservation_occupied`) → `VM_SLOT_OCCUPIED` | reserve, `MEMBER_ALREADY_PLACED` |
-| `namesake_exists`, `reservation_occupied` → `VM_SLOT_OCCUPIED` | old path: reserve, `SLOT_CONFLICT` naming the VM. New path: `CAPACITY_EXHAUSTED` listing the occupants |
+| `namesake_exists`, `reservation_occupied` → `VM_SLOT_OCCUPIED` | old path: reserve, `SLOT_CONFLICT` naming the VM. New path: the next free name is taken; a stale pinned name on the old path is `reservation_occupied` |
 | `namesake_lookup` → `VM_STATUS_UNAVAILABLE` | preflight or reserve, `PROVIDER_UNAVAILABLE` / `PROVIDER_REFUSED` |
 | `image_selection`, `snapshot_ready` → `HUB_RELEASE_UNAVAILABLE` | preflight, `SERVICE_NOT_READY` |
 | `plan_*` → `VM_PLAN_*` | plans, `PLAN_SETUP_FAILED` (claim with plans: `CLAIM_REJECTED`) |

@@ -8,8 +8,9 @@ use crate::record::Release;
 use crate::wire::messages::{self, Prerequisite, ProviderOp, ProviderStatus};
 use crate::wire::{Ident, LaunchFailure, Phase};
 
-/// The schema version launch needs: migration 0012, `vm_launches`.
-pub const SCHEMA_NEEDED: u32 = 12;
+/// The schema version launch needs: migration 0013, ordinals with no
+/// ceiling at 63 (0012 added `vm_launches`).
+pub const SCHEMA_NEEDED: u32 = 13;
 /// Seconds each preflight call may take.
 const CALL_SECS: u32 = 5;
 

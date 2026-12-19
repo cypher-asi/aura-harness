@@ -33,11 +33,11 @@ pub trait Makings: Send + Sync {
         name: &str,
         generation: &str,
     ) -> Result<Option<String>, DbError>;
-    /// All occupied slots, including revoked grants.
+    /// All reserved machines, whatever their ordinal.
     async fn vm_slots(&self, tenant: Tenant) -> Result<Vec<VmSlot>, DbError>;
-    /// Extra grants only.
+    /// Spend authority: any grant lets the account launch. Never a count.
     async fn vm_grants(&self, tenant: Tenant) -> Result<Vec<i16>, DbError>;
-    /// Atomic member and ordinal fence.
+    /// Atomic member and ordinal fence; any free ordinal, with no grant.
     async fn reserve_member(&self, tenant: Tenant, slot: &VmSlot) -> Result<bool, DbError>;
     /// Read the account image reservation, independent of hub creation.
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError>;
@@ -268,9 +268,8 @@ impl Makings for MemoryMakings {
             .unwrap_or_default())
     }
     async fn reserve_member(&self, tenant: Tenant, slot: &VmSlot) -> Result<bool, DbError> {
-        Ok(slot.binding.is_some()
-            && (slot.ordinal == 0 || self.vm_grants(tenant).await?.contains(&slot.ordinal))
-            && self.insert(tenant, slot))
+        // Any free ordinal, as aura-db's RESERVE_MEMBER: no grant needed.
+        Ok(slot.binding.is_some() && slot.ordinal >= 0 && self.insert(tenant, slot))
     }
     async fn attach_recovery(
         &self,

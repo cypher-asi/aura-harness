@@ -5,7 +5,7 @@ fn ident(text: &str) -> Ident {
 }
 
 #[test]
-fn capacity_names_every_occupied_slot_and_the_grants() {
+fn capacity_names_every_occupant_and_asks_for_support() {
     let occupied = [
         Occupant {
             ordinal: 0,
@@ -21,12 +21,12 @@ fn capacity_names_every_occupied_slot_and_the_grants() {
             by: Occupier::ProviderOnly,
         },
     ];
-    let failure = capacity_exhausted(&occupied, false);
+    let failure = capacity_exhausted(&occupied);
     assert_eq!(
         failure.message,
-        "No free cloud VM slot. Slot 0 (`aura-vm-3f2a`) holds member RUS1002, sleeping. \
+        "No cloud VM can be placed for this agent. Slot 0 (`aura-vm-3f2a`) holds member RUS1002, sleeping. \
          Slot 1 (`aura-vm-3f2a-1`) exists at boxd with no reservation, left by an interrupted launch. \
-         This account has no other slot grants."
+         Machines at boxd with no reservation are never taken over; ask support to remove the ones not needed."
     );
     assert_eq!(
         (failure.phase, failure.code, failure.next),
@@ -38,21 +38,21 @@ fn capacity_names_every_occupied_slot_and_the_grants() {
     );
 }
 
+/// No admin grant adds room, so nothing asks for one.
 #[test]
-fn capacity_without_an_orphan_asks_an_admin() {
+fn capacity_with_an_unreadable_member_says_why_it_blocks() {
     let occupied = [Occupant {
         ordinal: 0,
         vm: ident("aura-vm-a"),
-        by: Occupier::Launching {
-            member: ident("EXP294"),
+        by: Occupier::Unassigned {
+            state: MachineState::Unknown,
         },
     }];
-    let failure = capacity_exhausted(&occupied, true);
-    assert_eq!(failure.next, Next::AskAdmin);
-    assert!(failure.message.contains("launch for member EXP294"));
-    assert!(failure
-        .message
-        .ends_with("Every slot this account is granted is in use."));
+    let failure = capacity_exhausted(&occupied);
+    assert_eq!(failure.next, Next::ContactSupport);
+    assert!(failure.message.contains("no member recorded"));
+    assert!(failure.message.ends_with("destroy it if it is not needed."));
+    assert!(!failure.message.contains("grant"), "{}", failure.message);
 }
 
 #[test]

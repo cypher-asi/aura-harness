@@ -33,7 +33,7 @@ fn account_stage(stage: &str) -> Option<LaunchFailure> {
         "name_mismatch" => messages::request_invalid(RequestField::Name),
         "slot_validation" => messages::request_invalid(RequestField::Member),
         "digest_mismatch" => messages::release_changed(),
-        "capacity" => messages::capacity_exhausted(&[], true),
+        "capacity" => messages::capacity_exhausted(&[]),
         "image_selection" | "snapshot_ready" => {
             messages::service_not_ready(&Prerequisite::NoRelease)
         }
