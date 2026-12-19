@@ -351,7 +351,10 @@ No setting names a release: cloud hubs, static-roster runners and cloud VM
 launches all use the release CI published through `POST /v1/cloud/images`
 (a GitHub OIDC token for the main workflow, the build and its sha256),
 checked against its receipt and restorable in boxd. No client can register
-a build.
+a build. The published image adds git (from Ubuntu's archive when boxd's
+base lacks it) and GitHub CLI at a pinned, sha256-checked version
+(`GH_VERSION`, `GH_SHA256` in `routes/fleet/images.rs`), which static
+runners require; an image without either working is never captured.
 
 - `AURA_API_CLOUD_SLOTS` maps ZID subject to a map of approved VM names to
   string labels. `aura.role` must be `build-provider`, `queue-runner`,

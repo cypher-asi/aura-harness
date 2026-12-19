@@ -331,11 +331,32 @@ curl -q -fsSL --proto '=https' --max-time 20 --max-filesize 536870912 -o "$t/pac
 echo '{sha}  '"$t/aura" | sha256sum -c --status
 sudo -n install -m 0755 "$t/aura" /usr/local/bin/aura
 sudo -n install -d -o "$(id -u)" -m 0700 /var/lib/aura
+{GIT_STEP}
+curl -q -fsSL --proto '=https' --max-time 20 --max-filesize 67108864 -o "$t/gh.tgz" 'https://github.com/cli/cli/releases/download/v{GH_VERSION}/gh_{GH_VERSION}_linux_amd64.tar.gz'
+echo '{GH_SHA256}  '"$t/gh.tgz" | sha256sum -c --status
+tar -xzf "$t/gh.tgz" -C "$t" 'gh_{GH_VERSION}_linux_amd64/bin/gh'
+sudo -n install -m 0755 "$t/gh_{GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh
+/usr/local/bin/gh --version >/dev/null
 {WORKSPACE_LAYOUT}
 sync"#
         )
     }
 }
+
+// Static runners refuse a machine without git or gh (`managed/install.rs`),
+// so the image must carry both and is never captured without them.
+// GitHub CLI's linux amd64 tarball (the cloud binary is x86_64 only); the
+// digest is from the release's `gh_<version>_checksums.txt`. Change both together.
+const GH_VERSION: &str = "2.108.0";
+const GH_SHA256: &str = "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e";
+
+// Ubuntu's signed archive verifies git; an exact version pin would break
+// the image whenever noble-updates replaces the package.
+const GIT_STEP: &str = r#"if ! command -v git >/dev/null; then
+  sudo -n apt-get update -qq
+  sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
+fi
+git --version >/dev/null"#;
 
 // Keep the public name fixed under /; only its resolved target is replaceable by the node.
 // On a fresh image, accept an absent or empty legacy directory, never adopt existing data.
