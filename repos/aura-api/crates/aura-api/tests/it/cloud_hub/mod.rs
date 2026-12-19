@@ -1,8 +1,8 @@
 //! `/v1/hub/cloud`: aura-api makes the caller's cloud hub in the boxd
 //! account its key belongs to (a fake boxd here), one per user, without
 //! a boxd key of its own, and cleans up what a failed attempt made. The
-//! hub runs the cloud build the caller's machines run, selected by the server
-//! and fetched from that account's private build provider.
+//! hub's machine is restored from the release CI published, the one cloud
+//! VM launches use; no device names a build.
 
 mod coordinator;
 mod failures;
@@ -10,6 +10,8 @@ mod fleet;
 mod reconnect;
 mod sleep;
 
+use crate::fake_blob::{FakeBlob, Mode};
+use crate::published;
 use crate::support::{
     app_with_hubs, call, token_for, FakeAccounts, HubParts, StubZauth, OTHER_USER, USER,
 };
@@ -25,11 +27,11 @@ use std::time::Duration;
 use tower::ServiceExt;
 
 pub const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-/// The desktop's build provider holding the build: private to the boxd
-/// account aura-api's key belongs to.
+/// A private build provider holding the database pool's builds, of the
+/// boxd account aura-api's key belongs to.
 pub const HOLDER: &str = "aura-builds-test";
 
-/// The cloud build a desktop names: the one its machines run.
+/// A build a private holder serves the database runner pool.
 pub fn build() -> Value {
     json!({
         "build": "0123456789abcdef",
@@ -40,10 +42,12 @@ pub fn build() -> Value {
     })
 }
 
-/// An app whose cloud hubs are made in `boxd`, its clock at `now` ms.
+/// An app whose cloud hubs are made in `boxd` from the release published
+/// in `blob`, its clock at `now` ms.
 pub struct World {
     pub app: Router,
     pub boxd: FakeBoxd,
+    pub blob: FakeBlob,
     pub now: Arc<AtomicI64>,
     _zauth: StubZauth,
 }
@@ -65,6 +69,8 @@ impl World {
         let zauth = StubZauth::start().await;
         let boxd = FakeBoxd::new();
         boxd.put_machine(FakeBoxd::holder(HOLDER));
+        let blob = FakeBlob::start(Mode::Works).await;
+        published::publish_main(&blob, &boxd);
         let now = Arc::new(AtomicI64::new(1_800_000_000_000));
         let clock_now = Arc::clone(&now);
         let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
@@ -73,9 +79,6 @@ impl World {
                 "agent-slot":{"aura.role":"agent","aura.agent":"alice","aura.owner":"sample"}, "coord-slot":{"aura.role":"coordinator"},
                 "build-slot":{"aura.role":"build-provider"}, "queue-slot":{"aura.role":"queue-runner"}
             }}).to_string())),
-            releases: Some(aura_api::config::Secret::new(
-                json!({(USER): build(), (OTHER_USER): build()}).to_string(),
-            )),
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),
             launches: Arc::new(aura_api::launches::MakingsLaunches::new(Arc::new(
@@ -98,13 +101,14 @@ impl World {
         let app = app_with_hubs(
             zauth.identity(),
             Arc::new(FakeAccounts::default()),
-            None,
+            Some(blob.store(Duration::from_secs(2))),
             aura_api::uploads::FILE_LIMIT,
             &parts,
         );
         Self {
             app,
             boxd,
+            blob,
             now,
             _zauth: zauth,
         }
@@ -172,6 +176,12 @@ impl World {
             .filter(|name| name.starts_with("aura-hub-"))
             .cloned()
             .collect()
+    }
+
+    /// Machines created: hubs are restored (`BuildMachine`), others made
+    /// blank (`CreateVm`).
+    pub fn created(&self) -> usize {
+        self.count("CreateVm") + self.count("BuildMachine")
     }
 
     pub fn count(&self, prefix: &str) -> usize {
@@ -271,7 +281,7 @@ async fn one_hub_per_user_however_often_they_ask() {
     let again = world.make(USER, 5).await;
     assert_eq!(first["machine"], again["machine"]);
     assert_eq!(first["hub_id"], again["hub_id"]);
-    assert_eq!(world.count("CreateVm"), 1);
+    assert_eq!(world.created(), 1);
 }
 
 #[tokio::test]
@@ -300,20 +310,87 @@ async fn a_make_rejects_non_object_and_local_build_overrides() {
 }
 
 #[tokio::test]
-async fn a_build_held_by_a_machine_that_isnt_a_build_holder_is_refused() {
+async fn without_a_published_release_nothing_is_made_or_counted() {
     let world = World::new().await;
-    let mut not_holder = FakeBoxd::holder(HOLDER);
-    not_holder
-        .labels
-        .insert("aura.role".to_string(), "agent".to_string());
-    world.boxd.put_machine(not_holder);
+    published::unpublish(&world.blob);
     let (status, body) = world.post(USER).await;
-    assert!(!body.to_string().contains(HOLDER));
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["error"]["code"], "HUB_BUILD_REFUSED");
-    assert_eq!(world.count("CreateVm"), 0);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "HUB_RELEASE_UNAVAILABLE");
+    assert!(body["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("No published cloud release"));
+    assert!(world.boxd.calls().is_empty(), "{:?}", world.boxd.calls());
     let (status, _) = world.send(USER, "GET", "/v1/hub/cloud").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "no attempt was recorded");
+}
+
+#[tokio::test]
+async fn a_published_release_boxd_cannot_restore_makes_nothing() {
+    let world = World::new().await;
+    world.boxd.state().captures.clear();
+    let (status, body) = world.post(USER).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["error"]["code"], "HUB_RELEASE_UNAVAILABLE");
+    assert_eq!(world.boxd.calls(), ["GetSnapshot snapshot:1"]);
+    let (status, _) = world.send(USER, "GET", "/v1/hub/cloud").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no attempt was recorded");
+}
+
+#[tokio::test]
+async fn the_hub_is_restored_from_the_published_release_and_checks_its_sha256() {
+    let world = World::new().await;
+    let hub = world.make(USER, 5).await;
+    assert_eq!(hub["state"], "ready", "{hub}");
+    assert_eq!(hub["build"], published::build_id());
+    let machine = hub["machine"].as_str().unwrap();
+    let calls = world.boxd.calls();
+    assert!(
+        calls.contains(&format!("BuildMachine {machine} snapshot:1")),
+        "{calls:?}"
+    );
+    assert!(calls.iter().any(|c| c.starts_with("RetainClaimed ")));
+    assert_eq!(world.count("CreateVm"), 0);
+    let job = calls.iter().find(|c| c.contains("systemd-run")).unwrap();
+    assert!(
+        job.contains(&format!("{SHA}  /usr/local/bin/aura")),
+        "{job}"
+    );
+    assert!(!job.contains("curl") && !job.contains(HOLDER), "{job}");
+    assert!(
+        !calls
+            .iter()
+            .any(|c| c.starts_with(&format!("GetVm {HOLDER}"))),
+        "no holder is consulted"
+    );
+}
+
+#[tokio::test]
+async fn a_newer_release_leaves_the_made_hub_as_it_is_and_says_so() {
+    let world = World::new().await;
+    let first = world.make(USER, 5).await;
+    assert_eq!(first["state"], "ready", "{first}");
+    published::publish(
+        &world.blob,
+        &world.boxd,
+        2,
+        &"e".repeat(64),
+        &"e".repeat(16),
+    );
+    let execs = world.count("Exec");
+    let (status, body) = world.post(USER).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hub = &body["cloud_hub"];
+    assert_eq!(hub["state"], "ready");
+    assert_eq!(
+        hub["build"],
+        published::build_id(),
+        "the hub keeps its release"
+    );
+    assert!(hub["reason"].as_str().unwrap().contains(&"e".repeat(16)));
+    assert_eq!(world.count("Exec"), execs, "nothing is installed");
+    assert_eq!(world.count("DestroyVm"), 0);
+    assert_eq!(world.created(), 1);
 }
 
 #[tokio::test]
@@ -358,22 +435,9 @@ async fn destroying_takes_the_machine_its_grant_and_its_row() {
 }
 
 #[tokio::test]
-async fn a_denial_discloses_neither_holder_nor_inferred_ownership() {
+async fn any_signed_in_user_gets_the_published_release_without_enrollment() {
     let world = World::new().await;
-    world.boxd.put_foreign_machine(FakeBoxd::holder(HOLDER));
-    let (status, body) = world.post(USER).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    for private in [HOLDER, "another account", &"d".repeat(64)] {
-        assert!(!body.to_string().contains(private));
-    }
-    assert_eq!(world.count("CreateVm"), 0);
-}
-
-#[tokio::test]
-async fn an_unenrolled_identity_never_uses_another_users_release() {
-    let world = World::new().await;
-    let (status, body) = world.post("6f1c0d5e-0000-4000-8000-000000000003").await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["error"]["code"], "HUB_RELEASE_UNAVAILABLE");
-    assert!(world.boxd.calls().is_empty());
+    let hub = world.make("6f1c0d5e-0000-4000-8000-000000000003", 5).await;
+    assert_eq!(hub["state"], "ready", "{hub}");
+    assert_eq!(hub["build"], published::build_id());
 }

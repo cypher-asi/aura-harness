@@ -91,6 +91,19 @@ sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
     )
 }
 
+/// Start the node of a machine restored from the published release, whose
+/// binary is checked against `sha` first. Nothing is downloaded.
+pub(super) fn restored_node(sha: &str, bind: &str) -> String {
+    format!(
+        r#"set -eu
+umask 077
+echo '{sha}  /usr/local/bin/aura' | sha256sum -c --status
+sudo -n install -d -o "$(id -u)" -m 0700 /var/lib/aura
+{start}"#,
+        start = run_node(bind)
+    )
+}
+
 /// Wait for liveness only. Even on snapshot restore, the socket and public
 /// `/health` do not imply a claim. Protected routes such as `/v1/processes`
 /// return 503 until the new process accepts its claim; waiting on them here

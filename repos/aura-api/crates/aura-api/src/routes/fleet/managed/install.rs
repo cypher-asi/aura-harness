@@ -1,13 +1,38 @@
 //! One launch, no reclaim. Never send a GitHub token to the guest or a
 //! node bearer to the device. The Boxd proxy rotates the backing value.
+//! A pool runner downloads its build from a private holder onto its
+//! reviewed toolchain snapshot; a static-roster runner is restored from
+//! the release CI published and downloads nothing.
 use super::super::bootstrap;
+use super::super::channel::Source;
 use super::{verify, Error, Selection, TokenAccess, TokenAsk, VmStatus, RECEIPT};
-use crate::cloud_hubs::scripts;
+use crate::cloud_hubs::{boxd::Capture, scripts};
 use serde_json::json;
 use std::time::Duration;
 
 // Bound the initial enrollment; a new release requires a distinct slot.
 const LIFETIME: u64 = 7 * 24 * 60 * 60;
+
+/// How a fresh allocation gets its build.
+enum Fetch<'a> {
+    /// From a holder, with its capability, onto a toolchain snapshot.
+    Download {
+        url: String,
+        capability: &'a str,
+        snapshot: &'a str,
+    },
+    /// Restored with the binary already in place.
+    Restore(&'a Capture),
+}
+
+impl Fetch<'_> {
+    fn snapshot(&self) -> &str {
+        match self {
+            Self::Download { snapshot, .. } => snapshot,
+            Self::Restore(capture) => &capture.id,
+        }
+    }
+}
 
 impl Selection<'_> {
     fn secret(&self) -> String {
@@ -42,9 +67,10 @@ impl Selection<'_> {
         }
         if let Some(reservation) = &self.reservation {
             if !reservation.bound() {
-                let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
+                // Only a fresh allocation, which has a source, binds.
+                self.release.source.as_ref().ok_or(Error::Fleet)?;
                 reservation
-                    .bind(&self.request, &self.slot.name, source)
+                    .bind(&self.request, &self.slot.name, &self.release)
                     .await?;
             }
         }
@@ -65,38 +91,71 @@ impl Selection<'_> {
         }) {
             return Err(Error::Fleet);
         }
-        let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
-        let holder = self
-            .hubs
-            .boxd
-            .get(&source.holder)
-            .await
-            .map_err(|_| Error::Fleet)?
-            .filter(|vm| {
-                vm.name == source.holder && vm.is_build_holder() && vm.status == VmStatus::Running
-            })
-            .ok_or(Error::Fleet)?;
-        let url = scripts::packed_url(bootstrap::domain(&holder)?, &self.release.build);
+        let fetch = self.fetch().await?;
         let app = self.github.app().await.map_err(|_| Error::Fleet)?;
         let login = format!("{}[bot]", app.slug);
         let email = app
             .bot_id
             .map(|bot| format!("{bot}+{login}@users.noreply.github.com"));
         let remote = format!("https://github.com/{}.git", self.request.repository);
-        let id = self.allocate().await?;
-        self.start(&id, &url).await?;
+        let id = self.allocate(&fetch).await?;
+        self.start(&id, &fetch).await?;
         let git = json!({"branch":self.request.target,"remote_url":remote,"env":self.secret(),
             "author_name":login,"author_email":email});
         let signed = self.claim(&id, git).await?;
         self.schedule(&id, origin, &remote, signed).await
     }
 
-    async fn allocate(&self) -> Result<String, Error> {
+    async fn fetch(&self) -> Result<Fetch<'_>, Error> {
+        match self.release.source.as_ref().ok_or(Error::Fleet)? {
+            Source::Holder(source) => {
+                let holder = self
+                    .hubs
+                    .boxd
+                    .get(&source.holder)
+                    .await
+                    .map_err(|_| Error::Fleet)?
+                    .filter(|vm| {
+                        vm.name == source.holder
+                            && vm.is_build_holder()
+                            && vm.status == VmStatus::Running
+                    })
+                    .ok_or(Error::Fleet)?;
+                let snapshot = self
+                    .slot
+                    .labels
+                    .get("aura.snapshot")
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or(Error::Fleet)?;
+                Ok(Fetch::Download {
+                    url: scripts::packed_url(bootstrap::domain(&holder)?, &self.release.build),
+                    capability: &source.capability,
+                    snapshot,
+                })
+            }
+            Source::Image(capture) => {
+                self.restorable(capture).await?;
+                Ok(Fetch::Restore(capture))
+            }
+        }
+    }
+
+    /// Boxd resolves a capture ID to its latest version: require the
+    /// published first version before and after the restore.
+    async fn restorable(&self, capture: &Capture) -> Result<(), Error> {
+        let ready = self.hubs.boxd.ready(capture).await;
+        ready
+            .ok()
+            .filter(|ready| *ready)
+            .map(|_| ())
+            .ok_or(Error::NoRelease)
+    }
+
+    async fn allocate(&self, fetch: &Fetch<'_>) -> Result<String, Error> {
         let boxd = &self.hubs.boxd;
-        let snapshot = self.slot.labels.get("aura.snapshot").ok_or(Error::Fleet)?;
         self.rotate().await?;
         let (made, id) = boxd
-            .create_runner(&self.slot, &self.secret(), snapshot)
+            .create_runner(&self.slot, &self.secret(), fetch.snapshot())
             .await
             .map_err(|_| Error::Fleet)?;
         verify(&made, &self.slot)?;
@@ -120,24 +179,34 @@ impl Selection<'_> {
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
+        if let Fetch::Restore(capture) = fetch {
+            self.restorable(capture).await?;
+        }
         Ok(id)
     }
 
-    async fn start(&self, id: &str, url: &str) -> Result<(), Error> {
+    async fn start(&self, id: &str, fetch: &Fetch<'_>) -> Result<(), Error> {
         let env = json!({"name":self.slot.name,"instance_id":id,"repository":self.request.repository,
             "repository_id":self.request.repository_id,"target":self.request.target,"build":self.release.build});
         // Keep all provider data out of shell syntax. No pre-existing
         // process, checkout or saved queue is eligible as a base.
+        let mut stdin = format!("{env}\n").into_bytes();
+        let sha = &self.release.sha256;
+        let node = match fetch {
+            Fetch::Download {
+                url, capability, ..
+            } => {
+                stdin.extend(scripts::capability_stdin(capability));
+                bootstrap::install_node(url, sha, "127.0.0.1")
+            }
+            Fetch::Restore(_) => bootstrap::restored_node(sha, "127.0.0.1"),
+        };
         let start = format!(
             "set -eu; test ! -e /var/lib/aura/node.sock; test ! -e /workspace/queue; \
              test ! -e /var/lib/aura/merge-queue-runner.json; \
              command -v gh >/dev/null; command -v git >/dev/null; \
-             IFS= read -r AURA_MANAGED_RUNNER; export AURA_MANAGED_RUNNER; \n{}",
-            bootstrap::install_node(url, &self.release.sha256, "127.0.0.1")
+             IFS= read -r AURA_MANAGED_RUNNER; export AURA_MANAGED_RUNNER; \n{node}"
         );
-        let mut stdin = format!("{env}\n").into_bytes();
-        let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
-        stdin.extend(scripts::capability_stdin(&source.capability));
         self.exec(id, &start, Some(stdin), 34).await?;
         Ok(())
     }

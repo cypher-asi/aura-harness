@@ -120,7 +120,6 @@ fn parts(current: &Evidence, boxd: FakeBoxd, clock: Clock) -> HubParts {
     let slots = json!({(USER):{(current.binding.queue.name.clone()):{"aura.role":"queue-runner"}}});
     let hubs = CloudHubs {
         slots: Some(aura_api::config::Secret::new(slots.to_string())),
-        releases: None,
         boxd: Arc::new(boxd),
         makings: Arc::new(MemoryMakings::default()),
         launches: Arc::new(aura_api::launches::MakingsLaunches::new(Arc::new(
@@ -173,6 +172,7 @@ impl TestApp {
             world: World {
                 app,
                 boxd,
+                blob: crate::fake_blob::FakeBlob::start(crate::fake_blob::Mode::Works).await,
                 now,
                 _zauth: zauth,
             },

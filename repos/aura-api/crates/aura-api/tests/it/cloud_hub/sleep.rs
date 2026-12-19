@@ -18,7 +18,7 @@ async fn sleep_hibernates_the_hub_and_the_next_make_wakes_it() {
     assert_eq!(woken["state"], "ready", "{woken}");
     assert_eq!(woken["asleep"], false);
     assert_eq!(woken["machine"], hub["machine"]);
-    assert_eq!(world.count("CreateVm"), 1, "woken, not made again");
+    assert_eq!(world.created(), 1, "woken, not made again");
 }
 
 #[tokio::test]

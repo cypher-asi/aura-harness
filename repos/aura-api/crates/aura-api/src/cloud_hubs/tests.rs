@@ -1,6 +1,7 @@
+use super::boxd::{BuildSnapshot, Capture};
 use super::fake::FakeBoxd;
 use super::making::{machine_name, MakeState, Making, Step, DAY_MS, STARTS_PER_DAY};
-use super::{CloudBuildSource, CloudHubs, MakeError, Makings, MemoryMakings, Owner, LEASE_MS};
+use super::{CloudHubs, Makings, MemoryMakings, Owner, LEASE_MS};
 use crate::auth::{Caller, ZosUserId};
 use crate::hub_auth::{HubAuth, MemoryHubGrants};
 use crate::hubs::MemoryHubs;
@@ -10,30 +11,35 @@ use std::time::Duration;
 
 const NOW: i64 = 1_800_000_000_000;
 
-/// The build provider the tests' builds are held by.
-pub(super) const HOLDER: &str = "aura-builds-test";
+/// The releases [`boxd_with_releases`] holds the captures of.
+const PUBLISHED: [char; 3] = ['a', 'b', 'c'];
 
-/// The cloud build whose sha256 is `sha` repeated, held by [`HOLDER`].
-pub(super) fn build(sha: char) -> CloudBuildSource {
-    CloudBuildSource {
-        build: "0123456789abcdef".to_string(),
-        sha256: sha.to_string().repeat(64),
+/// The release CI published whose sha256 is `sha` repeated.
+pub(super) fn release(sha: char) -> BuildSnapshot {
+    BuildSnapshot {
+        build: sha.to_string().repeat(16),
         commit: "c".repeat(40),
-        holder: HOLDER.to_string(),
-        capability: "d".repeat(64),
+        sha256: sha.to_string().repeat(64),
+        snapshot: Capture {
+            id: format!("snapshot:{sha}"),
+            name: format!("aura-image-{sha}"),
+            version: 1,
+        },
     }
 }
 
-/// boxd with Aura's build provider [`HOLDER`] in it.
-pub(super) fn boxd_with_holder() -> FakeBoxd {
+/// boxd holding the first capture of each [`PUBLISHED`] release.
+pub(super) fn boxd_with_releases() -> FakeBoxd {
     let boxd = FakeBoxd::new();
-    boxd.put_machine(FakeBoxd::holder(HOLDER));
+    for sha in PUBLISHED {
+        let capture = release(sha).snapshot;
+        boxd.state().captures.insert(capture.id.clone(), capture);
+    }
     boxd
 }
 
 fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     CloudHubs {
-        releases: None,
         slots: None,
         recovery: Default::default(),
         coordinator_slots: false,
@@ -85,14 +91,14 @@ impl Rows {
 
 #[tokio::test]
 async fn a_request_while_another_holds_the_lease_runs_no_step() {
-    let boxd = boxd_with_holder();
+    let boxd = boxd_with_releases();
     let makings = Arc::new(MemoryMakings::default());
     let rows = Rows::new();
     let mut held = Making::start(machine_name(rows.tenant.user_id), None, NOW);
     held.lease_until_ms = NOW + LEASE_MS;
     makings.put(rows.tenant, &held).await.unwrap();
     let seen = hubs(&boxd, makings)
-        .make(&rows.owner(), &build('a'))
+        .make(&rows.owner(), &release('a'))
         .await
         .unwrap();
     assert_eq!(seen.step, Step::Machine);
@@ -101,14 +107,14 @@ async fn a_request_while_another_holds_the_lease_runs_no_step() {
 
 #[tokio::test]
 async fn a_lease_past_its_time_is_taken_over() {
-    let boxd = boxd_with_holder();
+    let boxd = boxd_with_releases();
     let makings = Arc::new(MemoryMakings::default());
     let rows = Rows::new();
     let mut held = Making::start(machine_name(rows.tenant.user_id), None, NOW);
     held.lease_until_ms = NOW - 1;
     makings.put(rows.tenant, &held).await.unwrap();
     let made = hubs(&boxd, Arc::clone(&makings))
-        .make(&rows.owner(), &build('a'))
+        .make(&rows.owner(), &release('a'))
         .await
         .unwrap();
     assert_eq!(made.state, MakeState::Ready);
@@ -156,58 +162,56 @@ fn rows_go_in_an_assigned_table() {
 }
 
 #[tokio::test]
-async fn a_private_build_provider_of_aura_apis_account_is_accepted() {
-    // As a desktop makes it: private to its boxd account, which is the
-    // account aura-api's key belongs to.
-    let boxd = boxd_with_holder();
-    assert!(!boxd.state().machines[HOLDER].shared);
+async fn a_hub_is_restored_from_the_published_snapshot_with_its_timer_disarmed() {
+    let boxd = boxd_with_releases();
     let rows = Rows::new();
     let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
-        .make(&rows.owner(), &build('a'))
+        .make(&rows.owner(), &release('a'))
         .await
         .unwrap();
     assert_eq!(made.state, MakeState::Ready, "{made:?}");
+    assert_eq!(made.sha256, Some("a".repeat(64)));
+    assert_eq!(made.build, Some("a".repeat(16)));
+    let calls = boxd.calls();
+    let restore = format!("BuildMachine {} snapshot:a", made.machine);
+    let at = calls.iter().position(|c| *c == restore).expect("restored");
+    assert!(
+        calls[at + 1].starts_with("RetainClaimed fake:"),
+        "{calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.starts_with("CreateVm")),
+        "{calls:?}"
+    );
+    let job = calls
+        .iter()
+        .find(|c| c.contains("systemd-run"))
+        .expect("the setup job");
+    assert!(
+        job.contains(&"a".repeat(64)) && !job.contains("curl"),
+        "{job}"
+    );
 }
 
 #[tokio::test]
-async fn a_holder_private_to_another_account_is_refused_naming_whose_it_must_be() {
+async fn a_snapshot_boxd_no_longer_has_fails_the_attempt_and_leaves_nothing() {
     let boxd = FakeBoxd::new();
-    boxd.put_foreign_machine(FakeBoxd::holder(HOLDER));
     let rows = Rows::new();
-    let refused = hubs(&boxd, Arc::new(MemoryMakings::default()))
-        .make(&rows.owner(), &build('a'))
-        .await;
-    let Err(MakeError::BuildRefused(why)) = refused else {
-        panic!("expected a refused build, got {refused:?}");
-    };
-    assert!(!why.contains(HOLDER));
-    assert!(!why.contains("another account"));
-    assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
-}
-
-#[tokio::test]
-async fn a_shared_holder_is_refused_as_it_may_be_another_members() {
-    let boxd = FakeBoxd::new();
-    let mut shared = FakeBoxd::holder(HOLDER);
-    shared.shared = true;
-    boxd.put_machine(shared);
-    let rows = Rows::new();
-    let refused = hubs(&boxd, Arc::new(MemoryMakings::default()))
-        .make(&rows.owner(), &build('a'))
-        .await;
-    let Err(MakeError::BuildRefused(why)) = refused else {
-        panic!("expected a refused build, got {refused:?}");
-    };
-    assert!(why.contains("another member's"), "{why}");
-    assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
+    let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
+        .make(&rows.owner(), &release('a'))
+        .await
+        .unwrap();
+    assert_eq!(made.state, MakeState::Failed, "{made:?}");
+    assert!(!made.cleanup_pending);
+    assert!(boxd.state().machines.is_empty());
 }
 
 #[tokio::test]
 async fn a_hub_is_made_without_a_boxd_key_of_its_own_and_told_its_machine() {
-    let boxd = boxd_with_holder();
+    let boxd = boxd_with_releases();
     let rows = Rows::new();
     let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
-        .make(&rows.owner(), &build('a'))
+        .make(&rows.owner(), &release('a'))
         .await
         .unwrap();
     assert_eq!(made.state, MakeState::Ready, "{made:?}");

@@ -5,7 +5,7 @@ mod oidc;
 
 use super::{configured, private, verify, AppState, Error, NewHubVm, VmStatus};
 use crate::blob::{BlobStore, Overwrite};
-use crate::cloud_hubs::{boxd::BuildSnapshot, Boxd};
+use crate::cloud_hubs::{boxd::BuildSnapshot, Boxd, CloudHubs};
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -110,6 +110,26 @@ pub(in crate::routes) async fn selected(store: &BlobStore) -> Result<BuildSnapsh
         return Err(Error::NoRelease);
     }
     Ok(receipt)
+}
+
+/// The release CI published ([`selected`]), whose first capture boxd can
+/// restore now: what cloud hubs and static queue runners are made from,
+/// as cloud VM launches are. Every gap is [`Error::NoRelease`].
+pub(in crate::routes) async fn published(
+    state: &AppState,
+    hubs: &CloudHubs,
+) -> Result<BuildSnapshot, Error> {
+    let store = state.uploads.as_deref().ok_or(Error::NoRelease)?;
+    let release = selected(store).await?;
+    if !hubs
+        .boxd
+        .ready(&release.snapshot)
+        .await
+        .map_err(|_| Error::NoRelease)?
+    {
+        return Err(Error::NoRelease);
+    }
+    Ok(release)
 }
 
 fn hex_id(value: &str, len: usize) -> bool {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::cloud_hubs::{fake::FakeBoxd, MemoryMakings};
+use crate::cloud_hubs::{fake::FakeBoxd, CloudBuildSource, MemoryMakings};
 use crate::github::fake::FakeGithub;
 use std::sync::Arc;
 
@@ -102,7 +102,6 @@ async fn allocation_is_one_shot_and_dispatch_requires_the_installed_process_and_
     boxd.put_machine(FakeBoxd::holder("holder"));
     let hubs = CloudHubs {
         slots: None,
-        releases: None,
         recovery: Default::default(),
         coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),

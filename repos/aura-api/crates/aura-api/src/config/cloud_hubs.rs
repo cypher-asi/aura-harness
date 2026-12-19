@@ -1,4 +1,6 @@
-//! Server-only Boxd account and private release and slot maps.
+//! Server-only Boxd account and private slot map. Releases are never
+//! configured: cloud hubs, runners and VM launches all use the release CI
+//! published (`POST /v1/cloud/images`).
 
 use super::env::Env;
 use super::{ConfigError, Secret};
@@ -11,10 +13,6 @@ pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
 pub struct CloudHubConfig {
     /// Independently enrolled managed project seed, absent by default.
     pub recovery_seed: Option<Secret>,
-    /// Server-published releases keyed by verified ZID, for the cloud hub
-    /// switch and runner catalogs only; VM launches use the release CI
-    /// published. Never sourced from a device.
-    pub releases: Option<Secret>,
     /// Exact preauthorized fleet slots by ZID.
     pub slots: Option<Secret>,
     /// Production account authority; never selected by a desktop.
@@ -50,7 +48,6 @@ pub(super) fn cloud_hubs<F: Fn(&str) -> Option<String>>(
     }
     Ok(Some(CloudHubConfig {
         recovery_seed: env.text("AURA_API_RECOVERY_SEED").map(Secret::new),
-        releases: env.text("AURA_API_CLOUD_RELEASES").map(Secret::new),
         boxd_api_key: Secret::new(key),
         slots: env.text("AURA_API_CLOUD_SLOTS").map(Secret::new),
         org: env.text("BOXD_ORG"),

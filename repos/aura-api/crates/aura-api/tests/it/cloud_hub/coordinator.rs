@@ -66,7 +66,7 @@ async fn retry_returns_the_same_private_machine_without_creating_another() {
     } = made(true).await;
     let machine = api.reserve_coordinator(AGENT).await.unwrap();
     assert_eq!(api.reserve_coordinator(AGENT).await.unwrap(), machine);
-    assert_eq!(world.count("CreateVm"), 2, "one hub and one coordinator");
+    assert_eq!(world.created(), 2, "one hub and one coordinator");
     let hub = &world.machines()[0];
     let state = world.boxd.state();
     let vm = &state.machines[&machine];
@@ -109,7 +109,7 @@ async fn another_users_hub_in_the_org_blocks_reservation() {
     world.boxd.put_machine(other);
     let error = api.reserve_coordinator(AGENT).await.unwrap_err();
     assert_refused(&error, 409, "CLOUD_ORG_SHARED");
-    assert_eq!(world.count("CreateVm"), 1);
+    assert_eq!(world.created(), 1);
 }
 
 #[tokio::test]
@@ -122,7 +122,7 @@ async fn retry_refuses_a_machine_bound_to_another_agent() {
     world.boxd.put_machine(vm);
     let error = api.reserve_coordinator(AGENT).await.unwrap_err();
     assert_refused(&error, 409, "COORDINATOR_REFUSED");
-    assert_eq!(world.count("CreateVm"), 2);
+    assert_eq!(world.created(), 2);
     assert_eq!(
         world.boxd.state().machines[&machine].labels["aura.agent"],
         other

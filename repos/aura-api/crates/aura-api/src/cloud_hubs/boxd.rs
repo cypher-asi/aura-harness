@@ -231,7 +231,7 @@ pub struct Capture {
 }
 
 /// Private, capability-free association stored by the trusted publisher.
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct BuildSnapshot {
     pub build: String,
     pub commit: String,

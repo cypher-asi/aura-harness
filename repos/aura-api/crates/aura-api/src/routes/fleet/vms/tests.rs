@@ -26,7 +26,6 @@ impl Fixture {
         let boxd = FakeBoxd::new();
         let hubs = CloudHubs {
             slots: None,
-            releases: None,
             recovery: Default::default(),
             coordinator_slots: false,
             boxd: Arc::new(boxd.clone()),

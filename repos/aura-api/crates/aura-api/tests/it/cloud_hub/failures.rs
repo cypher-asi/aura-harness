@@ -57,7 +57,7 @@ async fn an_attempt_past_its_deadline_is_undone() {
 async fn a_transient_boxd_error_is_retried_on_the_next_poll() {
     let world = World::new().await;
     world.boxd.fail_next(
-        "CreateVm",
+        "BuildMachine",
         BoxdError::Unavailable {
             op: "CreateVm",
             why: "timed out".to_string(),

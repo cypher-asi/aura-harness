@@ -60,7 +60,6 @@ pub const ENV_VARS: &[&str] = &[
     "AURA_API_ORIGIN",
     "AURA_API_HUB_SIGNING_KEY",
     "BOXD_API_KEY",
-    "AURA_API_CLOUD_RELEASES",
     "AURA_API_CLOUD_SLOTS",
     "BOXD_ORG",
     "BOXD_BASE_URL",
