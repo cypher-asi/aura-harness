@@ -128,3 +128,79 @@ async fn rerun_checks_for_orphans_without_deleting_them() {
     boxd.destroy(&job.instance).await.unwrap();
     check_prior_staging(&boxd).await.unwrap();
 }
+
+#[test]
+fn install_adds_git_and_verified_gh_after_aura() {
+    let script = image().install();
+    let at = |needle: &str| {
+        script
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing {needle}"))
+    };
+    let aura = at("/usr/local/bin/aura");
+    let url = format!(
+        "https://github.com/cli/cli/releases/download/v{GH_VERSION}/gh_{GH_VERSION}_linux_amd64.tar.gz"
+    );
+    assert!(aura < at(GIT_STEP));
+    assert!(at(GIT_STEP) < at(&url));
+    let digest = at(&format!("echo '{GH_SHA256}  '\"$t/gh.tgz\" | sha256sum -c"));
+    assert!(at(&url) < digest);
+    assert!(digest < at("/usr/local/bin/gh\n"));
+    assert!(at("/usr/local/bin/gh\n") < at("/usr/local/bin/gh --version"));
+    assert!(at("/usr/local/bin/gh --version") < at(WORKSPACE_LAYOUT));
+    assert!(GH_SHA256.len() == 64 && hex_id(GH_SHA256, 64));
+}
+
+/// Runs [`GIT_STEP`] with only `dir` on PATH; `sudo` logs and exits `sudo_exit`.
+#[cfg(target_os = "linux")]
+fn run_git_step(dir: &std::path::Path, sudo_exit: u8) -> (bool, String) {
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    let stub = |name: &str, body: &str| {
+        let path = dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let log = dir.join("sudo.log");
+    stub(
+        "sudo",
+        &format!("echo \"$*\" >> '{}'; exit {sudo_exit}", log.display()),
+    );
+    let ok = Command::new("/bin/sh")
+        .args(["-ec", GIT_STEP])
+        .env_clear()
+        .env("PATH", dir)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    (ok, fs::read_to_string(log).unwrap_or_default())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn git_step_leaves_an_existing_git_alone() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let git = dir.path().join("git");
+    fs::write(&git, "#!/bin/sh\necho 'git version 2.43.0'\n").unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let (ok, sudo) = run_git_step(dir.path(), 1);
+    assert!(ok);
+    assert_eq!(sudo, "");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn git_step_installs_from_apt_and_fails_closed_without_git() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ok, sudo) = run_git_step(dir.path(), 0);
+    assert!(!ok, "a base still without git must never be captured");
+    let calls: Vec<&str> = sudo.lines().collect();
+    assert_eq!(calls[0], "-n apt-get update -qq");
+    assert_eq!(
+        calls[1],
+        "-n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git"
+    );
+}
