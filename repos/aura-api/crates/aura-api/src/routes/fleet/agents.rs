@@ -61,7 +61,7 @@ pub(super) async fn slots(
         return Ok(slots);
     }
     if hubs.slots.is_some() {
-        if let Ok((registered, _)) = catalog::enrollment(hubs, subject) {
+        if let Ok(registered) = catalog::enrollment(hubs, subject) {
             for (name, labels) in registered {
                 if !labels.get(LABEL_ROLE).is_some_and(|r| r == "agent")
                     && !name.starts_with("aura-vm-")
@@ -72,7 +72,7 @@ pub(super) async fn slots(
             }
         }
     } else if request.action == Action::List {
-        append_runners(state, hubs, subject, tenant, &mut slots).await?;
+        append_runners(state, hubs, tenant, &mut slots).await?;
     }
     Ok(slots)
 }
@@ -80,7 +80,6 @@ pub(super) async fn slots(
 async fn append_runners(
     state: &AppState,
     hubs: &CloudHubs,
-    subject: &str,
     tenant: Tenant,
     slots: &mut Slots,
 ) -> Result<(), Error> {
@@ -92,7 +91,7 @@ async fn append_runners(
     };
     // A missing or inconsistent runner policy grants no visibility, but
     // cannot revoke access to the account's own agents.
-    if let Ok(policy) = catalog::for_pool(state, hubs, subject, tenant, link.github_user_id).await {
+    if let Ok(policy) = catalog::for_pool(state, hubs, tenant, link.github_user_id).await {
         managed::pool::append_inventory(db, tenant, &link, &policy, slots).await?;
     }
     Ok(())

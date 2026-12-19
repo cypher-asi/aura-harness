@@ -2,9 +2,11 @@
 //! [`super::run`]. Every step is safe to run again: it finds what an
 //! earlier run of it made.
 
-use super::boxd::{BoxdError, ExecOut, NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB};
+use super::boxd::{
+    BoxdError, BuildSnapshot, ExecOut, NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB,
+};
 use super::making::{Making, Step};
-use super::{scripts, CloudBuildSource, CloudHubs, Owner, HUB_SIZE};
+use super::{scripts, CloudHubs, Owner, HUB_SIZE};
 use crate::hub_auth::{AuditEvent, Grant, Jwk};
 use crate::hubs::{HubKind, HubRecord, HubState, Registration};
 use std::collections::BTreeMap;
@@ -52,18 +54,18 @@ impl From<aura_db::DbError> for StepError {
 type StepResult = Result<Flow, StepError>;
 
 impl CloudHubs {
-    /// Run `making`'s current step once, for a caller whose machines run
-    /// `build`.
+    /// Run `making`'s current step once; a machine not made yet is
+    /// restored from `release`, the release CI published.
     pub(super) async fn step(
         &self,
         making: &mut Making,
         owner: &Owner<'_>,
-        build: &CloudBuildSource,
+        release: &BuildSnapshot,
     ) -> StepResult {
         match making.step {
-            Step::Machine => self.find_or_create(making, owner).await,
+            Step::Machine => self.find_or_create(making, owner, release).await,
             Step::Running => self.await_running(making, owner).await,
-            Step::Build => self.start_build(making, build).await,
+            Step::Build => self.start_build(making).await,
             Step::BuildWait => self.await_build(making).await,
             Step::Checks => self.check(making, owner).await,
             Step::Key => self.tell_machine(making).await,
@@ -81,10 +83,21 @@ impl CloudHubs {
         }
     }
 
-    async fn find_or_create(&self, making: &Making, owner: &Owner<'_>) -> StepResult {
+    /// The user's hub machine, else a new one restored from `release`'s
+    /// snapshot. Either way boxd's restore timer is disarmed, so a
+    /// request cut off after the create is finished by the next one.
+    async fn find_or_create(
+        &self,
+        making: &mut Making,
+        owner: &Owner<'_>,
+        release: &BuildSnapshot,
+    ) -> StepResult {
         let user = owner.tenant.user_id.to_string();
         if let Some(vm) = self.boxd.get(&making.machine).await? {
-            return labelled_for(&vm, &user).map(|()| Flow::Next);
+            labelled_for(&vm, &user)?;
+            let (_, id) = self.boxd.runner_instance(&making.machine).await?;
+            self.boxd.retain_claimed(&id).await?;
+            return Ok(Flow::Next);
         }
         let labelled = self
             .boxd
@@ -104,8 +117,24 @@ impl CloudHubs {
                 (LABEL_USER.to_string(), user),
             ]),
         };
-        match self.boxd.create(&vm).await {
-            Ok(_) | Err(BoxdError::AlreadyExists { .. }) => Ok(Flow::Next),
+        // The machine is what the attempt checks, so it names the release
+        // it is restored from, even when a newer one was published since
+        // the attempt started.
+        making.take_release(release);
+        match self.boxd.build_machine(&vm, Some(&release.snapshot)).await {
+            Ok((made, id)) => {
+                if made.name != vm.name || !made.isolated || made.shared || made.labels != vm.labels
+                {
+                    return Err(StepError::Fatal(
+                        "boxd didn't make the hub's machine private, isolated and labelled as \
+                         asked"
+                            .to_string(),
+                    ));
+                }
+                self.boxd.retain_claimed(&id).await?;
+                Ok(Flow::Next)
+            }
+            Err(BoxdError::AlreadyExists { .. }) => Ok(Flow::Back(Step::Machine)),
             Err(error) => Err(error.into()),
         }
     }

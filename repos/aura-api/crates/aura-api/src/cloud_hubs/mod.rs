@@ -23,9 +23,12 @@
 //!   the caller with their own fresh sign-in, so everything it sends
 //!   aura-api carries its owner's token (`docs/cloud-isolation.md` D1,
 //!   D3, D4, I3).
-//! - Only the API selects a release for the verified user. It looks up a
-//!   private build provider or queue runner and verifies the artifact hash.
-//!   No capability is stored in the make row or sent back to the device.
+//! - The hub runs the release CI published (`POST /v1/cloud/images`), the
+//!   one cloud VM launches use: its machine is restored from that
+//!   release's boxd snapshot, and the installed binary's sha256 is checked
+//!   before the hub's unit is installed. No device names a build, and no
+//!   download capability is involved. A made hub keeps its release until
+//!   it is made again.
 //! - Keep the existing single-user guard until tenant isolation is proven.
 //! - A step that fails for good cleans up what the attempt made: the
 //!   machine, its `hubs` row and its grant. A clean-up
@@ -49,7 +52,7 @@ pub mod store;
 
 pub use aura_hub_client::CloudBuildSource;
 pub use boxd::{Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus};
-pub use making::{machine_name, BuildNamed, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY};
+pub use making::{machine_name, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY};
 pub use store::{Makings, MemoryMakings, PgMakings, CLOUD_HUB_MAKES};
 
 use crate::auth::Caller;
@@ -81,9 +84,6 @@ pub fn system_clock() -> Clock {
 pub struct CloudHubs {
     /// Explicit, server-only managed workspace enrollment.
     pub recovery: recovery::Recovery,
-    /// Private server release catalog for the hub switch and runner
-    /// catalogs. No default release across identities.
-    pub releases: Option<crate::config::Secret>,
     /// Operator-approved tenant fleet slots.
     pub slots: Option<crate::config::Secret>,
     /// Opt in only on disposable infrastructure.
@@ -123,11 +123,6 @@ pub enum MakeError {
     /// The hub couldn't be cleaned up; it says what is left.
     #[error("{0}")]
     Cleanup(String),
-    /// The build the caller named can't be fetched by a hub: its holder
-    /// isn't a private build provider or runner of aura-api's boxd
-    /// account. Nothing was made and no attempt was counted.
-    #[error("the cloud build you named can't be used for your hub: {0}")]
-    BuildRefused(String),
     /// Another user's hub runs in the same boxd account, whose keys reach
     /// every hub there. Nothing was made and no attempt was counted.
     #[error(
@@ -162,7 +157,6 @@ impl CloudHubs {
         api_origin: &str,
     ) -> Result<Self, BoxdError> {
         Ok(Self {
-            releases: config.releases.clone(),
             slots: config.slots.clone(),
             recovery: recovery::Recovery::configured(config.recovery_seed.as_ref())?,
             coordinator_slots: false,

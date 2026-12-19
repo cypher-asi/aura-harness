@@ -34,11 +34,6 @@ pub(super) async fn approve_two(pool: &PgPool, pin: &str) {
 
 #[tokio::test]
 async fn two_repositories_share_one_approval_without_redeploying() {
-    two_repositories(false).await;
-    two_repositories(true).await;
-}
-
-async fn two_repositories(static_release: bool) {
     let Some(scratch) = Scratch::open().await else {
         return;
     };
@@ -46,10 +41,8 @@ async fn two_repositories(static_release: bool) {
     aura_db::migrate(&pool).await.unwrap();
     let blob = FakeBlob::start(Mode::Works).await;
     let store = blob.store(Duration::from_secs(2));
-    if !static_release {
-        register(&store).await;
-    }
-    let (world, boxd) = with_store(false, static_release, Some(pool.clone()), Some(store)).await;
+    register(&store).await;
+    let (world, boxd) = with_store(false, false, Some(pool.clone()), Some(store)).await;
     world.linked(ALL, "read").await;
     let list = json!({"action":"list","name":""});
     assert_empty_inventory(&world).await;
@@ -62,14 +55,12 @@ async fn two_repositories(static_release: bool) {
     );
     world.fake.set_role("acme/app", "octo", 7, "write");
     exercise_runner(&world, &boxd, list).await;
-    if !static_release {
-        blob.kept.lock().unwrap().objects.clear();
-        assert_empty_inventory(&world).await;
-        assert_eq!(
-            world.post_json(MANAGED, &prepare()).await.status,
-            StatusCode::FORBIDDEN
-        );
-    }
+    blob.kept.lock().unwrap().objects.clear();
+    assert_empty_inventory(&world).await;
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.status,
+        StatusCode::FORBIDDEN
+    );
     pool.close().await;
     scratch.close().await;
 }

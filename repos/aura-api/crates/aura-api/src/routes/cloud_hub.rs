@@ -3,24 +3,22 @@
 //!
 //! | Route | What |
 //! |---|---|
-//! | `POST /v1/hub/cloud` | Body `{}`: only the server selects the signed-in user’s release. Make it, refresh it onto that build, wake it, or carry on, for up to about 18 s: `{"cloud_hub": {state, step, step_text, machine, hub_id, reason, asleep, ..}}`. Poll until `state` is `ready` or `failed`. Needs a sign-in under 10 minutes old. |
+//! | `POST /v1/hub/cloud` | Body `{}`: the hub is made from the release CI published, never one a device names. Make it, wake it, or carry on, for up to about 18 s: `{"cloud_hub": {state, step, step_text, machine, hub_id, reason, asleep, ..}}`. A made hub keeps its release; `reason` says when a newer one is published. Poll until `state` is `ready` or `failed`. Needs a sign-in under 10 minutes old. |
 //! | `GET /v1/hub/cloud` | Where it stands, running no step; 404 when never asked for. |
 //! | `POST /v1/hub/cloud/sleep` | Hibernate the made hub until the next make; one being made is left as it is. 404 when never asked for. Needs a fresh sign-in. |
 //! | `DELETE /v1/hub/cloud` | Destroy it: machine, grant and `hubs` row (204). Needs a fresh sign-in. |
 //!
 //! Errors: 503 `CLOUD_HUBS_UNAVAILABLE` without `BOXD_API_KEY`, 401
 //! `FRESH_SIGN_IN_REQUIRED`, 400 `HUB_BUILD_REQUIRED` for nonempty input,
-//! 503 `HUB_RELEASE_UNAVAILABLE` without a server release, 422 `HUB_BUILD_REFUSED` when
-//! its holder isn't a private build provider or runner of aura-api's boxd
-//! account, 409 `CLOUD_ORG_SHARED` while another user's hub runs there
-//! (none of
-//! these make or count anything), 429 `TOO_MANY_HUBS`, 502/503
+//! 503 `HUB_RELEASE_UNAVAILABLE` while CI has published no release boxd
+//! can restore, 409 `CLOUD_ORG_SHARED` while another user's hub runs
+//! there (none of these make or count anything), 429 `TOO_MANY_HUBS`, 502/503
 //! `CLOUD_HUB_BOXD` when boxd fails, 502 `CLOUD_HUB_CLEANUP` when a
 //! destroy left something behind. Every answer is `Cache-Control:
 //! no-store`.
 
 use crate::auth::Caller;
-use crate::cloud_hubs::{CloudBuildSource, CloudHubs, MakeError, Owner};
+use crate::cloud_hubs::{CloudHubs, MakeError, Owner};
 use crate::error::ApiError;
 use crate::state::AppState;
 use axum::body::Bytes;
@@ -57,15 +55,12 @@ pub enum CloudHubError {
     /// A destroy left something behind.
     #[error("{0}")]
     Cleanup(String),
-    /// No approved release for this authenticated user.
-    #[error("No server-approved cloud release is available for this user.")]
+    /// CI has published no cloud release boxd can restore.
+    #[error("No published cloud release is available yet.")]
     NoRelease,
     /// The device attempted to supply build data.
     #[error("{0}")]
     NoBuild(String),
-    /// The build's holder can't serve a hub; nothing was made.
-    #[error("{0}")]
-    BuildRefused(String),
     /// Another user's hub runs in the org; nothing was made.
     #[error("{0}")]
     OrgShared(String),
@@ -85,7 +80,6 @@ impl From<MakeError> for CloudHubError {
         match error {
             MakeError::Db(error) => error.into(),
             MakeError::TooMany => Self::TooMany(error.to_string()),
-            MakeError::BuildRefused(_) => Self::BuildRefused(format!("{error}; nothing was made")),
             MakeError::OrgShared(_) => Self::OrgShared(format!("{error}; nothing was made")),
             MakeError::Boxd { why, transient } => Self::Boxd(why, transient),
             MakeError::Cleanup(left) => Self::Cleanup(format!(
@@ -108,7 +102,6 @@ impl IntoResponse for CloudHubError {
             Self::Cleanup(_) => (StatusCode::BAD_GATEWAY, "CLOUD_HUB_CLEANUP"),
             Self::NoRelease => (StatusCode::SERVICE_UNAVAILABLE, "HUB_RELEASE_UNAVAILABLE"),
             Self::NoBuild(_) => (StatusCode::BAD_REQUEST, "HUB_BUILD_REQUIRED"),
-            Self::BuildRefused(_) => (StatusCode::UNPROCESSABLE_ENTITY, "HUB_BUILD_REFUSED"),
             Self::OrgShared(_) => (StatusCode::CONFLICT, "CLOUD_ORG_SHARED"),
             Self::Boxd(_, true) => (StatusCode::SERVICE_UNAVAILABLE, "CLOUD_HUB_BOXD"),
             Self::Boxd(_, false) => (StatusCode::BAD_GATEWAY, "CLOUD_HUB_BOXD"),
@@ -118,7 +111,7 @@ impl IntoResponse for CloudHubError {
     }
 }
 
-/// Make the caller's cloud hub run the build in the body, or carry on.
+/// Make the caller's cloud hub from the published release, or carry on.
 pub(super) async fn make(
     State(state): State<AppState>,
     caller: Caller,
@@ -128,10 +121,11 @@ pub(super) async fn make(
     if !caller.is_fresh() {
         return Err(CloudHubError::NotFresh);
     }
-    let build = release_for(hubs, &caller, &body)?;
+    empty_request(&body)?;
+    let release = super::fleet::images::published(&state, hubs).await?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
     let owner = owner(&state, &caller, tenant);
-    let making = hubs.make(&owner, &build).await?;
+    let making = hubs.make(&owner, &release).await?;
     Ok(private(&json!({ "cloud_hub": making.view() })))
 }
 
@@ -153,18 +147,14 @@ pub(super) async fn sleep(
 }
 
 /// A device may request activation, never designate code, credentials or a VM.
-fn release_for(
-    hubs: &CloudHubs,
-    caller: &Caller,
-    body: &[u8],
-) -> Result<CloudBuildSource, CloudHubError> {
-    if !matches!(serde_json::from_slice::<Value>(body), Ok(Value::Object(fields)) if fields.is_empty())
+fn empty_request(body: &[u8]) -> Result<(), CloudHubError> {
+    if matches!(serde_json::from_slice::<Value>(body), Ok(Value::Object(fields)) if fields.is_empty())
     {
-        return Err(CloudHubError::NoBuild(
-            "Update Aura: only the server selects the cloud build. Send an empty object.".into(),
-        ));
+        return Ok(());
     }
-    super::fleet::catalog::approved(hubs, caller.user.as_str())
+    Err(CloudHubError::NoBuild(
+        "Update Aura: only the server selects the cloud build. Send an empty object.".into(),
+    ))
 }
 
 /// Where making the caller's cloud hub stands.

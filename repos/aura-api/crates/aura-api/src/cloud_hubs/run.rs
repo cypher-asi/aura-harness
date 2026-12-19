@@ -2,30 +2,30 @@
 //! reading where it stands ([`CloudHubs::status`]), and ending it
 //! ([`CloudHubs::destroy`]), with the clean-up a failed attempt needs.
 
-use super::making::{machine_name, BuildNamed, MakeState, Making, Step, MAX_RETRIES};
+use super::boxd::BuildSnapshot;
+use super::making::{machine_name, MakeState, Making, Step, MAX_RETRIES};
 use super::steps::{Flow, StepError};
-use super::{CloudBuildSource, CloudHubs, MakeError, Owner, LEASE_MS};
+use super::{CloudHubs, MakeError, Owner, LEASE_MS};
 use crate::hubs::{HubKind, HubRecord, HubState};
 use aura_db::{DbError, Tenant};
 use std::time::Instant;
 
 impl CloudHubs {
-    /// Make the caller's hub run `build` (the cloud build their machines
-    /// run), or carry on making it, for up to [`Self::budget`]; where it
-    /// stands then. A made hub on another build is refreshed onto it, and
-    /// an asleep one is woken.
+    /// Make the caller's hub from `release` (the release CI published),
+    /// or carry on making it, for up to [`Self::budget`]; where it stands
+    /// then. An asleep made hub is woken. A made hub keeps the release it
+    /// was made from: its answer says when a newer one is published.
     ///
     /// # Errors
     /// [`MakeError::TooMany`] when a new attempt would pass the day's
-    /// limit; [`MakeError::BuildRefused`], [`MakeError::OrgShared`] or
-    /// [`MakeError::Boxd`] from [`Self::admit`], before anything is made
-    /// or counted; [`MakeError::Db`].
+    /// limit; [`MakeError::OrgShared`] or [`MakeError::Boxd`] from
+    /// [`Self::admit`], before anything is made or counted;
+    /// [`MakeError::Db`].
     pub async fn make(
         &self,
         owner: &Owner<'_>,
-        build: &CloudBuildSource,
+        release: &BuildSnapshot,
     ) -> Result<Making, MakeError> {
-        let named = BuildNamed::of(build);
         let now = self.now();
         let current = self.makings.get(owner.tenant).await?;
         let hub = owner.hubs.get(owner.tenant).await?;
@@ -34,19 +34,16 @@ impl CloudHubs {
         }
         let mut making = match current {
             Some(m) if m.state == MakeState::Making && m.is_leased(now) => return Ok(m),
-            Some(mut m) if m.state == MakeState::Making => {
-                self.follow_build(owner, &mut m, &named, build).await?;
-                m
-            }
+            Some(m) if m.state == MakeState::Making => m,
             Some(mut m)
                 if m.state == MakeState::Ready && names_machine(hub.as_ref(), &m.machine) =>
             {
-                let Some(step) = m.refresh_from(&named.sha256) else {
-                    return Ok(m);
-                };
-                self.admit(owner, build).await?;
-                tracing::info!(machine = %m.machine, step = step.as_str(), "refreshing a cloud hub");
-                m.begin_refresh(step, &named, now);
+                if !m.asleep {
+                    return Ok(m.noting_newer(release));
+                }
+                self.admit(owner).await?;
+                tracing::info!(machine = %m.machine, "waking a cloud hub");
+                m.begin_wake(now);
                 m
             }
             Some(m) if m.state == MakeState::Failed && m.cleanup_pending => {
@@ -56,39 +53,20 @@ impl CloudHubs {
                 if earlier.as_ref().is_some_and(|m| !m.may_start(now)) {
                     return Err(MakeError::TooMany);
                 }
-                self.admit(owner, build).await?;
+                self.admit(owner).await?;
                 let machine = machine_name(owner.tenant.user_id);
                 let mut making = Making::start(machine, earlier.as_ref(), now);
-                making.take_build(&named);
+                making.take_release(release);
                 making
             }
         };
         making.lease_until_ms = now + LEASE_MS;
         self.makings.put(owner.tenant, &making).await?;
-        self.run_steps(owner, &mut making, build).await?;
+        self.run_steps(owner, &mut making, release).await?;
         making.lease_until_ms = 0;
         making.updated_at_ms = self.now();
         self.makings.put(owner.tenant, &making).await?;
         Ok(making)
-    }
-
-    /// An attempt under way installs the caller's build when it hasn't
-    /// started installing one yet and the caller now names another.
-    async fn follow_build(
-        &self,
-        owner: &Owner<'_>,
-        making: &mut Making,
-        named: &BuildNamed,
-        build: &CloudBuildSource,
-    ) -> Result<(), MakeError> {
-        let early = matches!(making.step, Step::Machine | Step::Running | Step::Build);
-        let changed = making.sha256.as_deref() != Some(named.sha256.as_str())
-            || making.holder.as_deref() != Some(named.holder.as_str());
-        if early && changed {
-            self.admit(owner, build).await?;
-            making.take_build(named);
-        }
-        Ok(())
     }
 
     /// Where making the caller's hub stands, without running a step.
@@ -128,7 +106,7 @@ impl CloudHubs {
         &self,
         owner: &Owner<'_>,
         making: &mut Making,
-        build: &CloudBuildSource,
+        release: &BuildSnapshot,
     ) -> Result<(), MakeError> {
         let started = Instant::now();
         while making.state == MakeState::Making && started.elapsed() < self.budget {
@@ -145,7 +123,7 @@ impl CloudHubs {
                 *making = stopped;
                 break;
             }
-            let go_on = self.one_step(owner, making, build).await;
+            let go_on = self.one_step(owner, making, release).await;
             making.updated_at_ms = self.now();
             self.makings.put(owner.tenant, making).await?;
             if !go_on {
@@ -161,10 +139,10 @@ impl CloudHubs {
         &self,
         owner: &Owner<'_>,
         making: &mut Making,
-        build: &CloudBuildSource,
+        release: &BuildSnapshot,
     ) -> bool {
         let step = making.step;
-        match self.step(making, owner, build).await {
+        match self.step(making, owner, release).await {
             Ok(Flow::Next) => {
                 making.step = step.next();
                 making.retries = 0;

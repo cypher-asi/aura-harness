@@ -295,8 +295,10 @@ with aura-api's own `BOXD_API_KEY` (`src/cloud_hubs/`;
 `repos/aura-harness/docs/aura-in-the-cloud.md` section 4,
 "Activation"). The desktop's coordinator switch and
 `aura cloud activate` call `POST /v1/hub/cloud` with the user's own
-zauth token and `{}`. Only production aura-api selects the release. A
-nonempty payload is rejected, including a cached build from an old client.
+zauth token and `{}`. The hub runs the release CI published
+(`POST /v1/cloud/images`), the one cloud VM launches use; no setting
+names a release. A nonempty payload is rejected, including a cached build
+from an old client.
 The Boxd credential is never sent to any hub, desktop or machine.
 
 - **Polled.** A Vercel Function does no work after it answers, so each
@@ -307,11 +309,10 @@ The Boxd credential is never sent to any hub, desktop or machine.
   request cut off mid-step leaves the lease to lapse after 35 s.
 - **Steps**, each safe to run again: the machine `aura-hub-<user>`
   (private, isolated, `S2x8`, labelled `aura.role=hub` and
-  `aura.user=<user id>`); wait until it runs and check boxd's view of it;
-  a detached setup job (`systemd-run`) fetches the named build from its
-  holder (`GET /v1/builds/<id>/packed` with the capability, which goes
-  on `Exec` stdin into a root-only file the job removes), checks its
-  sha256, installs it (or keeps an installed aura of that sha256) and
+  `aura.user=<user id>`), restored from the published release's boxd
+  snapshot, with boxd's restore timer disarmed; wait until it runs and
+  check boxd's view of it; a detached setup job (`systemd-run`) checks
+  the installed aura is the release's sha256 (nothing is downloaded) and
   runs `aura hub cloud-setup unit`; the
   hub's own checks (`aura hub cloud-setup check`: `--cloud`, user
   `aura-hub`, no sudo, no `local-shell`); the machine name (no Boxd key); the `hubs` row
@@ -321,12 +322,16 @@ The Boxd credential is never sent to any hub, desktop or machine.
 - **One hub per user**: one row per user, one machine name per user, and
   a machine of that name not labelled as the user's hub is refused. A
   live cloud hub already in the user's `hubs` row is returned as it is.
-- **Refresh and wake.** A POST wakes an asleep hub and refreshes a
-  changed release. A failed refresh leaves the previous hub running.
-- **Eligibility.** Missing or invalid server selection is 503
-  `HUB_RELEASE_UNAVAILABLE`. A missing, invisible, shared or wrong-role
-  holder gives 422 `HUB_BUILD_REFUSED`; denial does not prove ownership.
-  The existing 409 `CLOUD_ORG_SHARED` second-user guard still applies.
+- **Wake, no in-place upgrade.** A POST wakes an asleep hub; a failed
+  wake leaves it asleep. A made hub keeps the release it was restored
+  from: the published binary exists only in its boxd snapshot, so a
+  newer release applies when the hub is destroyed and made again, and
+  `reason` says so meanwhile.
+- **Eligibility.** While CI has published no release, or boxd can't
+  restore its snapshot, the answer is 503 `HUB_RELEASE_UNAVAILABLE`
+  ("No published cloud release is available yet.") and nothing is made
+  or counted. The existing 409 `CLOUD_ORG_SHARED` second-user guard
+  still applies.
 - **Limits.** At most 3 new attempts per user a day (429
   `TOO_MANY_HUBS`); an attempt is given up after 20 minutes; a transient
   boxd error is retried on the next poll, ten times in a row at most.
@@ -340,22 +345,20 @@ The Boxd credential is never sent to any hub, desktop or machine.
 Every launch, even before activation, with a desktop hub, or during a
 replacement, must use production aura-api’s existing `BOXD_API_KEY`. Never
 swap it for a desktop key, share machines or export credentials. The
-following static settings apply to enrolled fleet roles, not account VM provisioning. Missing or
+following static setting applies to enrolled fleet roles, not account VM provisioning. Missing or
 invalid entries never fall through to another catalog or a desktop key.
+No setting names a release: cloud hubs, static-roster runners and cloud VM
+launches all use the release CI published through `POST /v1/cloud/images`
+(a GitHub OIDC token for the main workflow, the build and its sha256),
+checked against its receipt and restorable in boxd. No client can register
+a build.
 
-- `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated ZID
-  subject to `{build,sha256,commit,holder,capability}`, read only by the
-  cloud hub switch (`/v1/hub/cloud`) and the runner catalogs below. Cloud
-  VM launches (`/v1/cloud/launches`, `/v1/cloud/vms`) never read it: they
-  use the release CI published through `POST /v1/cloud/images`, the same
-  for every account. The trusted release
-  publisher must pin the verified artifact in the production account and
-  keep its existing per-build bearer private. No client can register a build.
-  Authorize only private providers or queue runners. Never publish this map.
 - `AURA_API_CLOUD_SLOTS` maps ZID subject to a map of approved VM names to
   string labels. `aura.role` must be `build-provider`, `queue-runner`,
   `coordinator` or `agent`. Use globally distinct, permanent slot names;
-  never recycle them across tenants or include secrets in labels. Enrollment
+  never recycle them across tenants or include secrets in labels. The API
+  sets `aura.user`, `aura.managed`, `aura.release` and `aura.build`, so the
+  roster may set none of them. Enrollment
   authorizes the listed lifecycle actions except that queue-runner slots
   cannot be hibernated or destroyed during the handoff hold. The API adds
   `aura.user` from its account DB and `aura.managed=fleet-v1`.
@@ -392,8 +395,8 @@ rows, including their release pins.
 
 ### Follow verified main builds for new runners
 
-For disposable tests leave `AURA_API_CLOUD_SLOTS` and `AURA_API_CLOUD_RELEASES`
-unset. This option replaces per-build registration, not capacity approval.
+For disposable tests leave `AURA_API_CLOUD_SLOTS` unset. This option
+replaces per-build registration, not capacity approval.
 
 1. Start a dedicated, private, isolated Linux `build-provider` running the
    updated Aura publisher with its system jail and the standard provider
@@ -420,8 +423,8 @@ unset. This option replaces per-build registration, not capacity approval.
 
 ### Registering one fixed private fleet build for database grants
 
-For a disposable queue candidate, leave both `AURA_API_CLOUD_RELEASES`
-and `AURA_API_CLOUD_SLOTS` unset. Use the API's existing private Blob store.
+For a disposable queue candidate, leave `AURA_API_CLOUD_SLOTS` unset.
+Use the API's existing private Blob store.
 The binary stays on its private build provider or queue runner. Register
 its download receipt once per approved executable, not per user or repo.
 
@@ -442,8 +445,8 @@ its download receipt once per approved executable, not per user or repo.
    single digest pinned by the tenant's enabled runner grants for the linked
    GitHub ID. No grant, conflicting digests, or a
    mismatched receipt cannot select a build. Disable grants to revoke
-   access; do not rely on deleting cached content. Runner enrollment does not
-   authorize `/v1/hub/cloud`, which still requires explicit hub registration.
+   access; do not rely on deleting cached content. Runner receipts and
+   grants play no part in `/v1/hub/cloud`, which runs the published release.
 
 ### Incumbent runner reconnect (fixtures only)
 
@@ -484,8 +487,8 @@ No client can choose a VM, snapshot, release, command or secret. A deployment
 and a working GitHub App alone enable no runner.
 
 **Database-backed runner pool.** Leave `AURA_API_CLOUD_SLOTS` unset.
-Use the main channel, fixed private receipt, or `AURA_API_CLOUD_RELEASES` entry
-for the approved identity and build. None contains repositories. In a disposable
+Use the main channel or fixed private receipt for the approved build.
+Neither contains repositories. In a disposable
 environment the release operator approves capacity in `runner_grants`:
 one row per allowed machine with a globally fresh eight-hex nonce, existing
 org and user IDs, linked GitHub user ID, lower-case GitHub owner login,
@@ -509,19 +512,28 @@ verify a live provider, publish a release or lift the handoff hold.
 
 **Legacy static roster.** If `AURA_API_CLOUD_SLOTS` is set, it takes
 precedence for the entire deployment, including on malformed or missing
-entries. In a disposable environment, register a verified release as for an agent
-and a **new** permanent slot `aura-queue-<repo8>-<nonce8>` for the same
-subject. `repo8` is the first eight hex digits of BLAKE3 of `aura-repo:`
+entries. A new static runner is restored from the release CI published
+(503 `HUB_RELEASE_UNAVAILABLE` while there is none) and checks its sha256;
+nothing is downloaded and no capability is used. The machine records that
+release in `aura.release` and `aura.build`, and its sealed installation
+receipt binds it, so a later publish never changes or orphans a bound
+runner. The published image must provide the runner's tools (`git`,
+`gh`); the start fails closed without them. Static machines made before
+these labels must be enrolled again under a new slot. In a disposable
+environment, add a **new** permanent slot `aura-queue-<repo8>-<nonce8>`
+for the subject. `repo8` is the first eight hex digits of BLAKE3 of `aura-repo:`
 followed by lowercase `owner/repo`; `nonce8` is eight fresh lowercase hex
 digits. The exact private slot labels include:
 
 - `aura.role`: `queue-runner`
 - `aura.queue-v1`: `<repository-id>:<linked-GitHub-user-id>:<target>`.
   Exactly one slot may match. Do not repin or reuse one.
-- `aura.snapshot`: the reviewed clean toolchain snapshot ID. No running
-  node, saved claim, queue, secrets, networks or repository in the snapshot.
-  Require systemd, sudo, git, gh, curl, the jail prerequisites and warmed
-  dependencies for the repository. Verify idle policy separately.
+- `aura.snapshot`: optional for static slots, which restore the published
+  release instead. For database-pool runners it is the reviewed clean
+  toolchain snapshot ID: no running node, saved claim, queue, secrets,
+  networks or repository in it. Require systemd, sudo, git, gh, curl, the
+  jail prerequisites and warmed dependencies for the repository. Verify
+  idle policy separately.
 
 Use an API request deadline within the host limit that accommodates startup
 (`AURA_API_REQUEST_TIMEOUT_SECS`, e.g. 55 on a 60-second function).

@@ -1,6 +1,7 @@
 //! A channel authorizes a specific private publisher, not a machine name.
 //! Consult it only for new launches. A bound machine never follows a new tip.
 use super::{CloudHubs, Error, VmStatus, LABEL_ROLE, ROLE_BUILD_PROVIDER};
+use crate::cloud_hubs::boxd::{BuildSnapshot, Capture};
 use crate::cloud_hubs::{release, CloudBuildSource};
 use aura_db::{FleetChannel, TenantTx};
 use std::time::Duration;
@@ -15,7 +16,16 @@ pub(super) enum Catalog {
 pub(super) struct Version {
     pub build: String,
     pub sha256: String,
-    pub source: Option<CloudBuildSource>,
+    pub source: Option<Source>,
+}
+
+/// Where a fresh allocation gets its build.
+pub(super) enum Source {
+    /// Downloaded from a private holder with its per-build capability
+    /// (the database pool's channel or staged receipt).
+    Holder(CloudBuildSource),
+    /// Restored from the release CI published (the static roster).
+    Image(Capture),
 }
 
 impl From<CloudBuildSource> for Version {
@@ -23,7 +33,17 @@ impl From<CloudBuildSource> for Version {
         Self {
             build: source.build.clone(),
             sha256: source.sha256.clone(),
-            source: Some(source),
+            source: Some(Source::Holder(source)),
+        }
+    }
+}
+
+impl From<BuildSnapshot> for Version {
+    fn from(release: BuildSnapshot) -> Self {
+        Self {
+            build: release.build,
+            sha256: release.sha256,
+            source: Some(Source::Image(release.snapshot)),
         }
     }
 }
@@ -72,10 +92,13 @@ impl Catalog {
         &self,
         tx: &mut TenantTx,
         machine: &str,
-        source: &CloudBuildSource,
+        version: &Version,
     ) -> Result<(), Error> {
         if let Self::Main(c) = self {
-            if !c.record(tx, machine, &source.build, &source.sha256).await? {
+            if !c
+                .record(tx, machine, &version.build, &version.sha256)
+                .await?
+            {
                 return Err(Error::Fleet);
             }
         }

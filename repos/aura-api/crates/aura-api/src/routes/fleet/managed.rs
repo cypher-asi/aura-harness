@@ -5,7 +5,6 @@ use super::{
     binding, catalog, configured, private, verify, AppState, Caller, CloudHubs, Error, NewHubVm,
     Slots, VmStatus, LABEL_ROLE, ROLE_QUEUE_RUNNER,
 };
-use crate::cloud_hubs::CloudBuildSource;
 use crate::github::{flow::plain_branch, GithubLink, GithubService, RepoName};
 use aura_hub_client::github::{TokenAccess, TokenAsk};
 use axum::{
@@ -21,6 +20,7 @@ use std::time::Duration;
 
 mod install;
 pub(super) mod pool;
+mod roster;
 #[cfg(test)]
 mod tests;
 
@@ -89,9 +89,6 @@ impl Request {
                     && s.bytes()
                         .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
             })
-            || !labels
-                .get("aura.snapshot")
-                .is_some_and(|s| !s.trim().is_empty())
         {
             return Err(Error::Fleet);
         }
@@ -213,14 +210,12 @@ async fn select<'a>(
     let link = state.github_links.get(account).await?.ok_or(Error::Fleet)?;
     let (slot, release, reservation) = if hubs.slots.is_some() {
         // Never broaden a static roster after an invalid or missing entry.
-        let (slots, release) = catalog::enrollment(hubs, identity)?;
-        (
-            request.slot(&slots, &tenant, link.github_user_id)?,
-            release.into(),
-            None,
-        )
+        let slots = catalog::enrollment(hubs, identity)?;
+        let slot = request.slot(&slots, &tenant, link.github_user_id)?;
+        let (slot, release) = roster::release(state, hubs, slot).await?;
+        (slot, release, None)
     } else {
-        pool::candidate(state, hubs, identity, account, &link, &request).await?
+        pool::candidate(state, hubs, account, &link, &request).await?
     };
     Ok(Selection {
         hubs,

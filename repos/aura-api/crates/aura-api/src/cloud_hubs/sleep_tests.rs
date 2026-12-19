@@ -3,7 +3,7 @@
 use super::boxd::VmStatus;
 use super::making::{MakeState, Step};
 use super::refresh_tests::World;
-use super::tests::build;
+use super::tests::release;
 use super::Makings;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -21,7 +21,7 @@ fn machine_status(world: &World) -> VmStatus {
 #[tokio::test]
 async fn sleep_hibernates_the_made_hub_and_keeps_everything() {
     let world = World::new();
-    world.made(&build('a')).await;
+    world.made(&release('a')).await;
     let slept = world.hubs().sleep(&world.rows.owner()).await.unwrap();
     let slept = slept.expect("a hub");
     assert!(slept.asleep);
@@ -45,7 +45,7 @@ async fn sleep_without_a_hub_says_none_and_a_hub_being_made_isnt_slept() {
     world.boxd.state().setup_polls = 1000;
     let making = world
         .hubs()
-        .make(&world.rows.owner(), &build('a'))
+        .make(&world.rows.owner(), &release('a'))
         .await
         .unwrap();
     assert_eq!(making.state, MakeState::Making);
@@ -57,11 +57,11 @@ async fn sleep_without_a_hub_says_none_and_a_hub_being_made_isnt_slept() {
 #[tokio::test]
 async fn the_next_make_wakes_an_asleep_hub_without_reinstalling() {
     let world = World::new();
-    world.made(&build('a')).await;
+    world.made(&release('a')).await;
     world.hubs().sleep(&world.rows.owner()).await.unwrap();
     let jobs_before = world.count("Exec");
     world.later(DAY_MS);
-    world.made(&build('a')).await;
+    world.made(&release('a')).await;
     assert_eq!(machine_status(&world), VmStatus::Running);
     let kept = world.makings.get(world.rows.tenant).await.unwrap().unwrap();
     assert!(!kept.asleep && !kept.refreshing);
@@ -74,14 +74,16 @@ async fn the_next_make_wakes_an_asleep_hub_without_reinstalling() {
 }
 
 #[tokio::test]
-async fn waking_on_a_new_build_installs_it() {
+async fn waking_while_a_newer_release_is_published_keeps_the_hubs_release() {
     let world = World::new();
-    world.made(&build('a')).await;
+    world.made(&release('a')).await;
     world.hubs().sleep(&world.rows.owner()).await.unwrap();
+    let jobs_before = world.count("Exec");
     world.later(DAY_MS);
-    world.made(&build('b')).await;
+    world.made(&release('b')).await;
     let kept = world.makings.get(world.rows.tenant).await.unwrap().unwrap();
     assert!(!kept.asleep);
-    assert_eq!(kept.sha256, Some("b".repeat(64)));
+    assert_eq!(kept.sha256, Some("a".repeat(64)));
     assert_eq!(machine_status(&world), VmStatus::Running);
+    assert_eq!(world.count("Exec"), jobs_before, "nothing is installed");
 }

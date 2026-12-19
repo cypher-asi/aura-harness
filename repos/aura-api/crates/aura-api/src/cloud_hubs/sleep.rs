@@ -1,7 +1,7 @@
 //! Putting a made hub to sleep ([`CloudHubs::sleep`]): its user brought
 //! their last coordinator home, so the hub's machine is hibernated until
 //! a coordinator moves to the cloud again, whose make wakes it
-//! ([`super::Making::refresh_from`]).
+//! ([`super::Making::begin_wake`]).
 //!
 //! # Invariants
 //!

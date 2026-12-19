@@ -2,8 +2,8 @@
 //! bind one, after live GitHub checks and before the first provider write.
 use super::super::channel::{Catalog, Version};
 use super::{
-    catalog, AppState, CloudBuildSource, CloudHubs, Error, GithubLink, NewHubVm, Request, Slots,
-    LABEL_ROLE, ROLE_QUEUE_RUNNER, ROLLOUT,
+    catalog, AppState, CloudHubs, Error, GithubLink, NewHubVm, Request, Slots, LABEL_ROLE,
+    ROLE_QUEUE_RUNNER, ROLLOUT,
 };
 use aura_db::{PgPool, RunnerSlot, Tenant, TenantTx};
 
@@ -23,7 +23,7 @@ impl Reservation<'_> {
         &self,
         request: &Request,
         machine: &str,
-        source: &CloudBuildSource,
+        version: &Version,
     ) -> Result<(), Error> {
         if request.action != "prepare" {
             return Err(Error::Fleet);
@@ -37,7 +37,7 @@ impl Reservation<'_> {
         {
             return Err(Error::Fleet);
         }
-        self.catalog.record(&mut tx, machine, source).await?;
+        self.catalog.record(&mut tx, machine, version).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -111,13 +111,12 @@ fn pick(
 pub(super) async fn candidate<'a>(
     state: &'a AppState,
     hubs: &CloudHubs,
-    identity: &str,
     account: Tenant,
     link: &GithubLink,
     request: &Request,
 ) -> Result<(NewHubVm, Version, Option<Reservation<'a>>), Error> {
     let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let catalog = catalog::for_pool(state, hubs, identity, account, link.github_user_id).await?;
+    let catalog = catalog::for_pool(state, hubs, account, link.github_user_id).await?;
     let rows = capacity(database, account, link, &catalog).await?;
     let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
     let repo = request.repository.to_ascii_lowercase();

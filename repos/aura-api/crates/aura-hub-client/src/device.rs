@@ -241,12 +241,14 @@ impl DeviceApi {
     /// [`CloudHubView::is_failed`]. Needs a sign-in under 10 minutes old
     /// and a client timeout over a minute.
     ///
-    /// Only the server selects the release. Never send local build or Boxd data.
+    /// The hub runs the release CI published; never send local build or
+    /// Boxd data.
     ///
     /// # Errors
     /// [`HubApiError::Refused`]: `FRESH_SIGN_IN_REQUIRED`,
-    /// `TOO_MANY_HUBS` (429), `HUB_BUILD_REFUSED` (422),
-    /// `CLOUD_ORG_SHARED` (409) or `CLOUD_HUBS_UNAVAILABLE` (503).
+    /// `TOO_MANY_HUBS` (429), `CLOUD_ORG_SHARED` (409),
+    /// `HUB_RELEASE_UNAVAILABLE` (503, no release published yet) or
+    /// `CLOUD_HUBS_UNAVAILABLE` (503).
     pub async fn make_cloud_hub(&self, zid: &str) -> Result<CloudHubView, HubApiError> {
         let body = self
             .call(zid, Method::POST, "/v1/hub/cloud", Some(&json!({})))

@@ -88,7 +88,6 @@ async fn list_refusal_stages_are_private_and_constant() {
 async fn authenticated_empty_inventory_needs_no_catalog_or_grant() {
     let world = World::with_catalog(crate::support::HUB_ORIGIN, false, |hubs| {
         hubs.slots = None;
-        hubs.releases = None;
     })
     .await;
     let list = json!({"action":"list","name":""});

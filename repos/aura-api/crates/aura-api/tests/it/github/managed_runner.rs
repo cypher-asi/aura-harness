@@ -3,6 +3,7 @@
 use super::{World, ALL};
 use crate::cloud_hub::{build, HOLDER};
 use crate::fake_blob::{FakeBlob, Mode};
+use crate::published;
 use crate::support::USER;
 use aura_api::cloud_hubs::release;
 use aura_api::cloud_hubs::{fake::FakeBoxd, CloudHubs, MemoryMakings};
@@ -46,36 +47,49 @@ fn prepare() -> Value {
     json!({"action":"prepare", "repository":"acme/app", "repository_id":11, "target":"main"})
 }
 
-async fn fixture(slots: bool, releases: bool) -> (World, FakeBoxd) {
-    configured(slots, releases, None).await
+/// A world with the static slot roster or not, and with a release CI
+/// published or not.
+async fn fixture(slots: bool, published: bool) -> (World, FakeBoxd) {
+    configured(slots, published, None).await
 }
 
 async fn configured(
     slots: bool,
-    releases: bool,
+    published: bool,
     pool: Option<aura_db::PgPool>,
 ) -> (World, FakeBoxd) {
-    with_store(slots, releases, pool, None).await
+    with_store(slots, published, pool, None).await
 }
 
+/// `published` publishes into a store of its own: a test passing `store`
+/// publishes into it itself.
 async fn with_store(
     slots: bool,
-    releases: bool,
+    published: bool,
     pool: Option<aura_db::PgPool>,
     store: Option<Arc<aura_api::blob::BlobStore>>,
 ) -> (World, FakeBoxd) {
-    with_makings(slots, releases, pool, store, Arc::default()).await
+    with_makings(slots, published, pool, store, Arc::default()).await
 }
 
 async fn with_makings(
     slots: bool,
-    releases: bool,
+    published: bool,
     pool: Option<aura_db::PgPool>,
     store: Option<Arc<aura_api::blob::BlobStore>>,
     memory: Arc<MemoryMakings>,
 ) -> (World, FakeBoxd) {
     let boxd = FakeBoxd::new();
     boxd.put_machine(FakeBoxd::holder(HOLDER));
+    let store = match (published, store) {
+        (false, store) => store,
+        (true, None) => {
+            let blob = FakeBlob::start(Mode::Works).await;
+            published::publish_main(&blob, &boxd);
+            Some(blob.store(Duration::from_secs(2)))
+        }
+        (true, Some(_)) => panic!("publish into the store you pass yourself"),
+    };
     let roster = json!({(USER): {(name()): {
         "aura.role":"queue-runner", "aura.queue-v1":"11:7:main", "aura.snapshot":"clean"
     }}});
@@ -89,7 +103,6 @@ async fn with_makings(
     };
     let hubs = CloudHubs {
         slots: slots.then(|| Secret::new(roster.to_string())),
-        releases: releases.then(|| Secret::new(json!({(USER): build()}).to_string())),
         boxd: Arc::new(boxd.clone()),
         makings,
         launches,
@@ -106,9 +119,9 @@ async fn with_makings(
 }
 
 #[tokio::test]
-async fn empty_inventory_needs_no_catalog_but_runners_need_both() {
-    for inputs in [(false, false), (true, false), (false, true)] {
-        let (world, boxd) = fixture(inputs.0, inputs.1).await;
+async fn empty_inventory_needs_no_catalog_but_runners_need_slots_or_grants() {
+    for published in [false, true] {
+        let (world, boxd) = fixture(false, published).await;
         world.linked(ALL, "write").await;
         assert_empty_inventory(&world).await;
         let before = boxd.calls();
@@ -117,6 +130,24 @@ async fn empty_inventory_needs_no_catalog_but_runners_need_both() {
         assert_eq!(refused.code(), "FLEET_REFUSED");
         assert_eq!(boxd.calls(), before);
     }
+}
+
+#[tokio::test]
+async fn a_static_runner_waits_for_a_published_release() {
+    let (world, boxd) = fixture(true, false).await;
+    world.linked(ALL, "write").await;
+    assert_empty_inventory(&world).await;
+    let before = boxd.calls();
+    let refused = world.post_json(MANAGED, &prepare()).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        refused.text
+    );
+    assert_eq!(refused.code(), "HUB_RELEASE_UNAVAILABLE");
+    let calls = boxd.calls();
+    assert_eq!(calls[before.len()..], [format!("GetVm {}", name())]);
 }
 
 async fn assert_empty_inventory(world: &World) {
@@ -173,6 +204,63 @@ async fn enrolled_candidate_is_prepared_once_and_has_no_initial_lease() {
             .count(),
         1
     );
+    restored_from_the_published_release(&boxd);
+}
+
+/// The static runner was restored from the published capture, checks its
+/// sha256 and was given no download capability.
+fn restored_from_the_published_release(boxd: &FakeBoxd) {
+    let state = boxd.state();
+    assert_eq!(state.runner_specs[&name()].0, published::capture(1).id);
+    let labels = &state.machines[&name()].labels;
+    assert_eq!(labels["aura.release"], crate::cloud_hub::SHA);
+    assert_eq!(labels["aura.build"], published::build_id());
+    let (start, stdin) = state
+        .stdins
+        .iter()
+        .find(|(command, _)| command.contains("AURA_MANAGED_RUNNER"))
+        .expect("the start script");
+    assert!(start.contains("sha256sum -c"), "{start}");
+    assert!(
+        !start.contains("/v1/builds/"),
+        "nothing is downloaded: {start}"
+    );
+    assert!(!String::from_utf8_lossy(stdin).contains("Authorization"));
+    assert!(!state.calls.iter().any(|c| c == &format!("GetVm {HOLDER}")));
+}
+
+#[tokio::test]
+async fn a_bound_static_runner_keeps_its_release_after_a_newer_publish() {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let (world, boxd) =
+        with_store(true, false, None, Some(blob.store(Duration::from_secs(2)))).await;
+    published::publish_main(&blob, &boxd);
+    world.linked(ALL, "write").await;
+    // A fresh sign-in makes the account the runner routes look up.
+    assert_empty_inventory(&world).await;
+    guest(&boxd, &name(), "fake:2", &prepare());
+    let answer = world.post_json(MANAGED, &prepare()).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    published::publish(&blob, &boxd, 2, &"e".repeat(64), &"e".repeat(16));
+    // Once made, the runner answers from its own sealed receipt and labels:
+    // neither a newer release nor none at all changes it.
+    for _ in 0..2 {
+        let answer = world.post_json(MANAGED, &prepare()).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        assert_eq!(answer.json()["build"], published::build_id());
+        published::unpublish(&blob);
+    }
+    let state = boxd.state();
+    assert_eq!(
+        state.machines[&name()].labels["aura.release"],
+        crate::cloud_hub::SHA
+    );
+    let made = state
+        .calls
+        .iter()
+        .filter(|c| c.starts_with("CreateVm"))
+        .count();
+    assert_eq!(made, 1);
 }
 
 fn guest(boxd: &FakeBoxd, slot: &str, instance: &str, request: &Value) {
