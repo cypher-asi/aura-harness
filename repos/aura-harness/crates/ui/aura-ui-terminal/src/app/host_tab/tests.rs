@@ -105,6 +105,33 @@ fn cloud_and_local_commands_ask_for_a_move() {
 }
 
 #[test]
+fn account_machine_commands_need_no_agent_and_a_bare_destroy_sends_nothing() {
+    use crate::host::CloudMachinesRequest;
+    let (mut app, mut rx) = app();
+    app.active_agent_id.clear();
+    app.handle_command("/cloud machines");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::CloudMachines(CloudMachinesRequest::List))
+    ));
+    app.handle_command("/cloud destroy-machine aura-vm-x");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::CloudMachines(CloudMachinesRequest::Destroy { name })) if name == "aura-vm-x"
+    ));
+    app.handle_command("/cloud destroy-machine");
+    assert!(rx.try_recv().is_err(), "no name: only a warning");
+    app.handle_command("/cloud destroy");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::HostAction {
+            action: HostAction::Destroy,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn a_move_under_way_is_not_asked_for_again() {
     let (mut app, mut rx) = app();
     set_placement(

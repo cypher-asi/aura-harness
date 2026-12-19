@@ -9,14 +9,10 @@ use std::sync::Arc;
 /// Channels and cloud placement.
 pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
-        UiEvent::SetPlacement {
-            agent_id,
-            placement,
-        } => cloud::handle_set_placement(state, &agent_id, placement).await,
-        UiEvent::HostAction { agent_id, action } => {
-            cloud::handle_host_action(state, &agent_id, action).await;
-        }
-        UiEvent::CloudSetup => cloud::handle_setup(state).await,
+        event @ (UiEvent::SetPlacement { .. }
+        | UiEvent::HostAction { .. }
+        | UiEvent::CloudSetup
+        | UiEvent::CloudMachines(_)) => cloud_event(state, event).await,
         UiEvent::ListSandbox(dir) => cloud::list_sandbox(state, dir),
         UiEvent::ReadSandboxFile(path) => cloud::read_sandbox_file(state, path),
         UiEvent::ReadAgentFile(request) => cloud::read_agent_file(state, request),
@@ -55,6 +51,23 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             stop_programmed(state, code);
         }
         channel_event => channel(state, channel_event).await,
+    }
+}
+
+/// Where an agent runs, its machine, and the account's machines.
+async fn cloud_event(state: &mut LoopState<'_>, event: UiEvent) {
+    match event {
+        UiEvent::SetPlacement {
+            agent_id,
+            placement,
+        } => cloud::handle_set_placement(state, &agent_id, placement).await,
+        UiEvent::HostAction { agent_id, action } => {
+            cloud::handle_host_action(state, &agent_id, action).await;
+        }
+        UiEvent::CloudSetup => cloud::handle_setup(state).await,
+        UiEvent::CloudMachines(request) => cloud::handle_account_machines(state, request).await,
+        // `handle` routes no other event here.
+        _ => {}
     }
 }
 

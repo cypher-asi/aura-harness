@@ -9,6 +9,7 @@
 //! starts and again when it ends, which confirms the switch or puts it
 //! back. A busy agent is not moved.
 
+mod account;
 mod menu;
 #[cfg(test)]
 mod menu_tests;
@@ -178,9 +179,12 @@ impl App {
     }
 
     /// `/cloud [setup|pull|sleep|wake|destroy|replace|renew-hub|revoke-hub]`,
-    /// `/local [force]` and
-    /// `/host`.
+    /// `/cloud machines`, `/cloud destroy-machine <name>`, `/local [force]`
+    /// and `/host`.
     pub(super) fn handle_cloud_command(&mut self, cmd: &str, arg: &str) {
+        if cmd == "cloud" && self.account_machines_command(arg) {
+            return;
+        }
         match (cmd, arg) {
             ("local", "all") => self.request_host_action(HostAction::LocalAll),
             ("local", "force") => self.request_host_action(HostAction::MoveAnyway),
@@ -206,7 +210,7 @@ impl App {
             ("cloud", "host" | "status") => self.show_side_tab(SidePanelTab::Host),
             (_, other) => self.notify(
                 &format!(
-                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake, destroy, replace, stop-runner, renew-hub or revoke-hub"
+                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake, destroy, replace, stop-runner, renew-hub, revoke-hub, machines or destroy-machine <name>"
                 ),
                 NotificationType::Warning,
             ),

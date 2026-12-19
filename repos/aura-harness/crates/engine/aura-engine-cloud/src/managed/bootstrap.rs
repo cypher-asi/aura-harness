@@ -302,7 +302,7 @@ impl ManagedProvider {
 
 // The server selects capacity. It cannot redirect a plan, node token or
 // cancellation outside the authenticated owner's canonical slot namespace.
-pub(super) fn account_slot(base: &str, selected: &str) -> bool {
+pub(crate) fn account_slot(base: &str, selected: &str) -> bool {
     selected == base
         || selected
             .strip_prefix(base)

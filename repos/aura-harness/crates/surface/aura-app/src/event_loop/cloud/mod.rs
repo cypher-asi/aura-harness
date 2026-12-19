@@ -55,6 +55,7 @@ use crate::cloud::host_info;
 use crate::cloud::hub::zns_agent;
 use crate::cloud::{CloudHub, PlaceRequest, RemoteEvent};
 
+mod account_machines;
 mod blocked_starts;
 pub(in crate::event_loop) mod board;
 mod boot;
@@ -111,6 +112,7 @@ mod view;
 #[cfg(test)]
 pub(crate) use forward::forward_followed;
 
+pub(super) use account_machines::handle_account_machines;
 pub(in crate::event_loop) use blocked_starts::StartCause;
 use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
 #[cfg(test)]
