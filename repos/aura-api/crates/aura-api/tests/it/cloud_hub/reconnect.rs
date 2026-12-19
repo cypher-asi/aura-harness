@@ -128,7 +128,6 @@ fn parts(current: &Evidence, boxd: FakeBoxd, clock: Clock) -> HubParts {
         ))),
         api_origin: crate::support::HUB_ORIGIN.into(),
         recovery: Default::default(),
-        vm_accounts: Default::default(),
         coordinator_slots: false,
         clock,
         budget: Duration::from_secs(5),

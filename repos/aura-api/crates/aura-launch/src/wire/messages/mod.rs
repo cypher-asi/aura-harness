@@ -30,8 +30,8 @@ pub fn sign_in_required() -> LaunchFailure {
 #[must_use]
 pub fn access_denied(rule: AccessRule) -> LaunchFailure {
     let message = match rule {
-        AccessRule::NotAllowedOrWriter => "This account is not on the cloud VM allowlist and is not a writer of the linked GitHub project.",
-        AccessRule::NoGithubLink => "This account has no linked GitHub account, so its access to cloud VMs cannot be checked.",
+        AccessRule::NoGrantNotWriter => "This account has no cloud VM slot grant and is not a writer of the linked GitHub project.",
+        AccessRule::NoGithubLink => "This account has no cloud VM slot grant and no linked GitHub account to check project access with.",
     };
     LaunchFailure::new(
         Phase::Authorize,
@@ -47,7 +47,7 @@ pub fn access_unavailable() -> LaunchFailure {
         Phase::Authorize,
         Code::AccessUnavailable,
         Next::Retry,
-        "GitHub could not be asked whether this account may launch cloud VMs.".into(),
+        "Aura could not check whether this account may launch cloud VMs; try again shortly.".into(),
     )
 }
 
@@ -63,7 +63,7 @@ pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
             Next::ContactSupport,
         ),
         Prerequisite::NoRelease => (
-            "The cloud API is not ready: no cloud release is approved for this account.".into(),
+            "The cloud API is not ready: no cloud release has been published yet.".into(),
             Next::ContactSupport,
         ),
         Prerequisite::SnapshotBuilding { snapshot } => (

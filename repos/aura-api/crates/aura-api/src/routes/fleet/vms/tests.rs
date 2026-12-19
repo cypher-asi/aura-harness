@@ -28,7 +28,6 @@ impl Fixture {
             slots: None,
             releases: None,
             recovery: Default::default(),
-            vm_accounts: Default::default(),
             coordinator_slots: false,
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),

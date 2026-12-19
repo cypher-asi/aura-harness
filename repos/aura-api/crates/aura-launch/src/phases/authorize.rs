@@ -1,6 +1,7 @@
 //! Phase 1, authorize: may this caller launch? A pure decision over what
-//! aura-api read about the caller (ZID freshness, the VM allowlist, the
-//! GitHub project writer check). No writes, nothing to clean.
+//! aura-api read about the caller (ZID freshness, the account's cloud VM
+//! slot grants, the GitHub project writer check). No writes, nothing to
+//! clean.
 
 use crate::wire::messages::{self, AccessRule};
 use crate::wire::LaunchFailure;
@@ -22,16 +23,16 @@ pub struct Caller {
 /// How the caller's access to cloud VMs was decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// On the operators' VM allowlist.
-    Allowlisted,
+    /// Holds a cloud VM slot grant, which only an operator writes.
+    Granted,
     /// A writer of the linked GitHub project.
     Writer,
-    /// Linked, but not a writer.
+    /// No grant; linked, but not a writer.
     NotWriter,
-    /// No GitHub account linked.
+    /// No grant and no GitHub account linked.
     NoGithubLink,
-    /// GitHub could not be asked.
-    GithubUnreachable,
+    /// The grants or GitHub could not be read.
+    Unavailable,
 }
 
 /// The caller may launch, or why not.
@@ -44,10 +45,10 @@ pub(crate) fn authorize(caller: &Caller) -> Result<(), LaunchFailure> {
         return Err(messages::sign_in_required());
     }
     match caller.access {
-        Access::Allowlisted | Access::Writer => Ok(()),
-        Access::NotWriter => Err(messages::access_denied(AccessRule::NotAllowedOrWriter)),
+        Access::Granted | Access::Writer => Ok(()),
+        Access::NotWriter => Err(messages::access_denied(AccessRule::NoGrantNotWriter)),
         Access::NoGithubLink => Err(messages::access_denied(AccessRule::NoGithubLink)),
-        Access::GithubUnreachable => Err(messages::access_unavailable()),
+        Access::Unavailable => Err(messages::access_unavailable()),
     }
 }
 
@@ -71,10 +72,10 @@ mod tests {
         let table = [
             (
                 false,
-                Access::Allowlisted,
+                Access::Granted,
                 Some((Code::SignInRequired, Next::SignIn)),
             ),
-            (true, Access::Allowlisted, None),
+            (true, Access::Granted, None),
             (true, Access::Writer, None),
             (
                 true,
@@ -88,7 +89,7 @@ mod tests {
             ),
             (
                 true,
-                Access::GithubUnreachable,
+                Access::Unavailable,
                 Some((Code::AccessUnavailable, Next::Retry)),
             ),
         ];
@@ -109,7 +110,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_link_is_named() {
+    fn a_refusal_names_the_slot_grant() {
+        for access in [Access::NoGithubLink, Access::NotWriter] {
+            let failure = authorize(&caller(true, access)).unwrap_err();
+            assert!(
+                failure.message.contains("no cloud VM slot grant"),
+                "{access:?}"
+            );
+        }
         let failure = authorize(&caller(true, Access::NoGithubLink)).unwrap_err();
         assert!(failure.message.contains("no linked GitHub account"));
     }

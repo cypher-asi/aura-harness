@@ -227,7 +227,6 @@ fn no_runner_from_an_incomplete_or_conflicting_receipt_or_inherited_secrets() {
 #[test]
 fn exec_keeps_the_instance_id_and_region_when_a_name_moves() -> Result<(), BoxdError> {
     let client = GrpcBoxd::new(&CloudHubConfig {
-        vm_accounts: None,
         recovery_seed: None,
         releases: None,
         slots: None,

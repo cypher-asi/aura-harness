@@ -87,8 +87,8 @@ On the wire:
 | Code | Phase | Next | Message says |
 |------|-------|------|--------------|
 | `SIGN_IN_REQUIRED` | authorize | sign_in | Sign in to ZID again; launches need a sign-in under 10 minutes old. |
-| `ACCESS_DENIED` | authorize | ask_admin | Which rule refused: not on the VM allowlist and not a writer of the linked project; or no GitHub link. |
-| `ACCESS_UNAVAILABLE` | authorize | retry | GitHub could not be asked whether the account may launch. |
+| `ACCESS_DENIED` | authorize | ask_admin | Which rule refused: no cloud VM slot grant and not a writer of the linked project; or no grant and no GitHub link. |
+| `ACCESS_UNAVAILABLE` | authorize | retry | The slot grants or GitHub could not be read to decide whether the account may launch. |
 | `SERVICE_NOT_READY` | preflight | contact_support or retry_after | The missing prerequisite: schema version, release, snapshot, boxd key reach. |
 | `REQUEST_INVALID` | reserve | update_app | Which request field is invalid (agent id, install name, protocol); usually an app and API out of step. |
 | `MEMBER_ALREADY_PLACED` | reserve | none | The member already has VM `<name>`, and its state; wake it instead. |

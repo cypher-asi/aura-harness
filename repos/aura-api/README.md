@@ -344,7 +344,11 @@ following static settings apply to enrolled fleet roles, not account VM provisio
 invalid entries never fall through to another catalog or a desktop key.
 
 - `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated ZID
-  subject to `{build,sha256,commit,holder,capability}`. The trusted release
+  subject to `{build,sha256,commit,holder,capability}`, read only by the
+  cloud hub switch (`/v1/hub/cloud`) and the runner catalogs below. Cloud
+  VM launches (`/v1/cloud/launches`, `/v1/cloud/vms`) never read it: they
+  use the release CI published through `POST /v1/cloud/images`, the same
+  for every account. The trusted release
   publisher must pin the verified artifact in the production account and
   keep its existing per-build bearer private. No client can register a build.
   Authorize only private providers or queue runners. Never publish this map.
@@ -1082,10 +1086,14 @@ do not. After a rejected staging check, a unique key-prefix metadata match
 can suggest the configured key kind, never authorize it. Unknown or unavailable
 metadata is not evidence of a credential problem.
 
-`POST /v1/cloud/vms` uses fresh Aura authentication, not the runner fleet
-roster. For this repository's shared compute, start and wake require the
-account's linked GitHub identity to retain write access to the pinned project.
-The API checks this with a short-lived server-only probe. Before provider creation,
+`POST /v1/cloud/vms` and `/v1/cloud/launches` use fresh Aura authentication, not the runner fleet
+roster. Start and wake need either a cloud VM slot grant (a `vm_slot_grants`
+row, which only an operator writes; the application role can only read it)
+or, for this repository's shared compute, the account's linked GitHub
+identity retaining write access to the pinned project. No environment
+setting authorizes an account. A signed-in account alone is not enough:
+slot 0 needs no grant, so that would let any new sign-up start a paid VM.
+The API checks write access with a short-lived server-only probe. Before provider creation,
 the API commits a unique `account_vms` reservation for **one** private 2x8
 slot per user. Drain previous API versions before enabling legacy creates;
 existing native machines without reservations still block allocation. List, stop and deletion stay available to the owner after access

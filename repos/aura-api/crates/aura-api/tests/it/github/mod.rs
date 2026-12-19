@@ -66,6 +66,8 @@ pub struct World {
     pub app: Router,
     pub fake: FakeGithub,
     pub zid: String,
+    /// The accounts the app signs in to, so a test can find a tenant.
+    pub accounts: Arc<FakeAccounts>,
     _zauth: StubZauth,
 }
 
@@ -96,7 +98,7 @@ impl World {
         }
         let app = app_with_pool(
             zauth.identity(),
-            accounts,
+            accounts.clone(),
             uploads,
             aura_api::uploads::FILE_LIMIT,
             &parts,
@@ -107,8 +109,14 @@ impl World {
             app,
             fake,
             zid: token_for(USER, "s1", 0),
+            accounts,
             _zauth: zauth,
         }
+    }
+
+    /// The tenant the user signed in to, once something signed them in.
+    pub fn tenant(&self) -> aura_db::Tenant {
+        self.accounts.tenants.lock().unwrap()[USER]
     }
 
     /// `method uri` with the user's bearer token (when `signed_in`), a

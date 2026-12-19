@@ -1,5 +1,5 @@
 //! Phase 2, preflight: is everything launch needs there before anything
-//! is made? The schema, an approved release, its snapshot, and the API
+//! is made? The schema, the published release, its snapshot, and the API
 //! key's reach to the account's machines. Read only; nothing to clean.
 
 use super::{timed, Env};
@@ -14,7 +14,8 @@ pub const SCHEMA_NEEDED: u32 = 12;
 const CALL_SECS: u32 = 5;
 
 /// What aura-api read before the launch: the database schema it applied
-/// and the release approved for this account.
+/// and the release CI published (`POST /v1/cloud/images`), the same for
+/// every account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prerequisites {
     pub schema: u32,

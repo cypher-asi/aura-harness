@@ -22,13 +22,24 @@ pub(super) async fn authorize<'a>(
     if matches!(
         request,
         Request::Bootstrap(_) | Request::Wake { .. } | Request::Model { .. }
-    ) && !hubs.vm_accounts.contains(caller.user.as_str())
+    ) && !has_slot_grant(hubs, tenant, diagnostic).await?
     {
-        // A tenant row alone is not spend authority. Existing project writers
-        // retain access even when no independent VM policy is configured.
+        // A tenant row alone is not spend authority: slot 0 needs no grant.
+        // An operator's slot grant or project write access is.
         writer(state, tenant, diagnostic).await?;
     }
     Ok((hubs, tenant))
+}
+
+/// Whether an operator granted the tenant cloud VM slots
+/// (`vm_slot_grants`), which authorizes account VMs without GitHub.
+async fn has_slot_grant(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    diagnostic: &mut Diagnostic,
+) -> Result<bool, Error> {
+    diagnostic.stage = "grant_lookup";
+    Ok(!hubs.makings.vm_grants(tenant).await?.is_empty())
 }
 
 pub(super) async fn rollback(

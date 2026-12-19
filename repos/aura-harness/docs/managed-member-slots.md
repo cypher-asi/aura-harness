@@ -1,6 +1,6 @@
 # Managed member placement
 
-A sleeping VM still occupies its slot. The original account name is ordinal zero. Additional names append a canonical decimal ordinal (`-1` through `-63`). The range bounds the protocol, **not** the account entitlement. The database grants no extras by default. Project write access or the VM allowlist permits launch but does not raise capacity. Provider quotas still apply.
+A sleeping VM still occupies its slot. The original account name is ordinal zero. Additional names append a canonical decimal ordinal (`-1` through `-63`). The range bounds the protocol, **not** the account entitlement. The database grants no extras by default. Any slot grant, or project write access, permits launch; only grants raise capacity. No environment setting authorizes an account, and a signed-in account alone does not: slot zero needs no grant. Provider quotas still apply.
 
 ## Rollout and authorization
 

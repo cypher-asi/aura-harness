@@ -9,11 +9,11 @@ pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
 /// Making users' cloud hubs in the central boxd account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudHubConfig {
-    /// JSON array of exact verified ZID subjects with account VM spend authority.
-    pub vm_accounts: Option<Secret>,
     /// Independently enrolled managed project seed, absent by default.
     pub recovery_seed: Option<Secret>,
-    /// Server-published releases keyed by verified ZID. Never sourced from a device.
+    /// Server-published releases keyed by verified ZID, for the cloud hub
+    /// switch and runner catalogs only; VM launches use the release CI
+    /// published. Never sourced from a device.
     pub releases: Option<Secret>,
     /// Exact preauthorized fleet slots by ZID.
     pub slots: Option<Secret>,
@@ -49,7 +49,6 @@ pub(super) fn cloud_hubs<F: Fn(&str) -> Option<String>>(
         });
     }
     Ok(Some(CloudHubConfig {
-        vm_accounts: env.text("AURA_API_VM_ACCOUNTS").map(Secret::new),
         recovery_seed: env.text("AURA_API_RECOVERY_SEED").map(Secret::new),
         releases: env.text("AURA_API_CLOUD_RELEASES").map(Secret::new),
         boxd_api_key: Secret::new(key),

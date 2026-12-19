@@ -6,8 +6,7 @@ B3 (`vm_launches` table and store functions), B4 (the phase machine,
 its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
 router in `aura-launch`), B5b (the endpoint served, dark), B6 (the client
 uses it when the API offers it), B7 (sleep, wake and the sweeper), B8 (the smoke check, built and not yet
-run: its run is the operator's, on the fixture account only the user can
-create). B9 waits for the user's approval. B5 is built as B5a and B5b, each small enough to
+run: its run is the operator's, on their own signed-in account). B9 waits for the user's approval. B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
 
@@ -21,7 +20,7 @@ tests for every phase, and a much smaller code path.
 | `README.md` (this file) | Why launch fails today, the new shape, what is deleted, version skew, build order, decisions. |
 | [`phases.md`](phases.md) | Every launch phase: owner module, inputs, outputs, idempotency, failure and cleanup. |
 | [`errors.md`](errors.md) | The one error model, its codes and next actions, and how each past failure maps onto it. |
-| [`testing.md`](testing.md) | Unit tests per phase with a fake provider, the end-to-end launch against fakes, and the live smoke check on a disposable fixture. |
+| [`testing.md`](testing.md) | Unit tests per phase with a fake provider, the end-to-end launch against fakes, and the live smoke check on the operator's own account. |
 
 ## 1. Scope
 
@@ -252,7 +251,7 @@ work in `repos/aura-api`, client work in `repos/aura-harness`.
 | B5b | aura-api mounts the router under `routes/launch/`: callers from ZID, `Provider` over its boxd client, `LaunchStore` over aura-db, sharing `account_vms` with `/vms`; the store contract against Postgres; the legacy-row tests. | Dark: no client calls it | `cargo test -p aura-api --test it launch` |
 | B6 | Client driver `managed/launch/`: the server phases through `/v1/cloud/launches` in place of the old select and bootstrap, the receipt checks of the old path, `ready` after publish, cancel through `DELETE`, and `CloudError::Launch` shown as written. Used only when capabilities answer protocol 1. Register, sync and the probe stay in the managed placement they run in today. | New launches use the new path once B5 is deployed | `cargo test -p aura-engine-cloud --lib managed::launch managed::provision_tests::launch` |
 | B7 | Sleep and wake as phases on launch records, served and used by the client for machines it launched; the cleanup sweeper, run at each start; closing a launch whose reservation the old path released; legacy-row tests. | Wake reports node health; leftovers get cleaned | `cargo test -p aura-launch`, `cargo test -p aura-api --test it launches::`, `cargo test -p aura-engine-cloud --lib managed::launch` |
-| B8 | `repos/aura-harness/scripts/cloud-boot-smoke.sh`, run once by an operator on the disposable fixture; the end-to-end launch with a real in-process aura-node (`cloud::hub_e2e_tests::launch`), moved here from B6. | None in CI | Operator run, output kept in the PR; `cargo test -p aura-app --lib cloud::hub_e2e_tests::launch` |
+| B8 | `repos/aura-harness/scripts/cloud-boot-smoke.sh`, run once by an operator on their own signed-in account; the end-to-end launch with a real in-process aura-node (`cloud::hub_e2e_tests::launch`), moved here from B6. | None in CI | Operator run, output kept in the PR; `cargo test -p aura-app --lib cloud::hub_e2e_tests::launch` |
 | B9 | Delete the old path (section 4). Removed actions answer 410 `UPDATE_APP`. | Smaller code; old clients told to update | Full CI |
 
 B9 waits for two things: the API logs show no launch request below
@@ -301,7 +300,6 @@ Each can be changed later; the alternative is named.
 
 ## 9. What only the user can do
 
-- Create the disposable fixture account the smoke check runs against
-  (`testing.md`, section 5): a ZID account in its own org with one slot
-  grant and nothing else on it.
+- Run the smoke check (`testing.md`, section 5) once, signed in to the
+  Aura app on their own account; no separate fixture account is needed.
 - Approve the B9 deletion once its two conditions hold.
