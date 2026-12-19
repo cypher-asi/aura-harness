@@ -73,7 +73,7 @@ mod links;
 mod local_fallback;
 mod machine_files;
 mod machine_work;
-mod machines;
+pub mod machines;
 mod managed_work;
 mod marks;
 mod meters;

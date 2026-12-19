@@ -1,6 +1,7 @@
 //! Ordinary account VMs and legacy managed slots. The API authorizes each slot against the current ZID and
 //! owns its spec and labels. Bootstrap also binds an agent and owner.
 
+pub(crate) mod account;
 mod bootstrap;
 pub(crate) mod candidate;
 pub(crate) mod model;

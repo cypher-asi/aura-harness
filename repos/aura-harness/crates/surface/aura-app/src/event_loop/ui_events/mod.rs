@@ -95,6 +95,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::AddDefinitionToProject(_) | E::EditDefinition(_) => Domain::Roster,
         E::CreateDefinition(_) | E::DeleteDefinition(_) | E::DefinitionEdited(_) => Domain::Roster,
         E::SetPlacement { .. } | E::HostAction { .. } | E::CloudSetup => Domain::Places,
+        E::CloudMachines(_) => Domain::Places,
         E::ChannelProject(_) => Domain::Places,
         E::CreateChannel { .. } | E::OpenChannel(_) | E::CloseChannel => Domain::Places,
         E::ResolveQueuePage(_)

@@ -276,6 +276,21 @@ impl HostAction {
     }
 }
 
+/// What `/cloud machines` and `/cloud destroy-machine` ask about the
+/// signed-in account's cloud machines, which need no agent on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudMachinesRequest {
+    /// List them, each with its state and the agent recorded on it.
+    List,
+    /// Destroy the one named, when no agent is recorded on it and this
+    /// app doesn't use it, freeing its slot.
+    Destroy {
+        /// Its name (`aura-vm-…`)
+        name: String,
+    },
+}
+
 /// A live preview link: a port of the agent's host the user may open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostLink {

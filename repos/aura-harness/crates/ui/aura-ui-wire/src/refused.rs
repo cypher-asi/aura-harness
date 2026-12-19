@@ -104,6 +104,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::SetPlacement { .. }
         | UiEvent::HostAction { .. }
         | UiEvent::CloudSetup
+        | UiEvent::CloudMachines { .. }
         | UiEvent::ChannelProject { .. }
         | UiEvent::CreateChannel { .. }
         | UiEvent::OpenChannel { .. }
