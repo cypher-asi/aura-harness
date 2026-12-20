@@ -10,6 +10,8 @@ are in its folder.
 - [unshipped-work.md](unshipped-work.md): how members' unshipped work is
   checkpointed to the remote, guarded across machine changes and
   restored.
+- [dependency-security.md](dependency-security.md): the dependency
+  advisories found on 2026-12-08 and how each was repaired.
 
 Each project's docs:
 
