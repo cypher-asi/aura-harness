@@ -209,12 +209,7 @@ impl ManagedProvider {
         {
             return Err(unverified_receipt());
         }
-        let slot = receipt.validate(name, agent, owner)?;
-        if let Some(grant) = body.get("plan") {
-            let generation = &slot.machine.labels[GENERATION];
-            *self.published_plan.lock() = Some(super::model::fingerprint(generation, grant));
-        }
-        Ok(slot)
+        receipt.validate(name, agent, owner)
     }
 }
 
@@ -229,20 +224,14 @@ impl ManagedProvider {
         install: &str,
         plan: Option<aura_core_auth::ProviderKind>,
     ) -> CloudResult<BootstrappedAgent> {
-        let (access, grant) = match plan {
+        let access = match plan {
             Some(kind) => {
                 let grant = self.plan(name, kind).await?;
-                let access = serde_json::from_value(grant.clone()).map_err(|_| invalid("plan"))?;
-                (Some(access), Some(grant))
+                Some(serde_json::from_value(grant).map_err(|_| invalid("plan"))?)
             }
-            None => (None, None),
+            None => None,
         };
-        let slot = self.launch(name, agent, owner, install, access).await?;
-        if let Some(grant) = grant {
-            let generation = &slot.machine.labels[GENERATION];
-            *self.published_plan.lock() = Some(super::model::fingerprint(generation, &grant));
-        }
-        Ok(slot)
+        self.launch(name, agent, owner, install, access).await
     }
 }
 

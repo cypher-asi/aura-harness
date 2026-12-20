@@ -22,6 +22,7 @@
 mod call;
 mod calls;
 mod exec;
+mod instance;
 mod plan;
 mod proto;
 mod token;

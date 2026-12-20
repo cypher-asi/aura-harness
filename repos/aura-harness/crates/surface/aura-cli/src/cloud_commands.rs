@@ -182,15 +182,24 @@ pub(crate) async fn cmd_node(args: NodeCommand) -> anyhow::Result<()> {
         }
         NodeSubcommand::Checkpoint { member, max_mb } => node_checkpoint(member, max_mb).await,
         NodeSubcommand::Restore { member } => node_restore(&member).await,
-        NodeSubcommand::Claim { stdin } => {
+        NodeSubcommand::Claim { stdin, model_only } => {
             if !stdin {
                 anyhow::bail!("the claim is only read from stdin: aura node claim --stdin");
             }
             let mut claim = Vec::new();
             std::io::stdin()
-                .take(64 * 1024)
+                .take(64 * 1024 + 1)
                 .read_to_end(&mut claim)
                 .context("reading the claim")?;
+            anyhow::ensure!(claim.len() <= 64 * 1024, "claim too large");
+            let data_dir = aura_node::NodeConfig::from_env().data_dir;
+            let socket = aura_node::cloud_node::claim_socket_path(&data_dir);
+            if model_only {
+                let revision =
+                    aura_node::cloud_node::send_model_claim(&socket, &claim, placeholder).await?;
+                println!("{}", serde_json::json!({"revision": revision}));
+                return Ok(());
+            }
             let mut parsed: aura_core_protocol::cloud::NodeClaim =
                 serde_json::from_slice(&claim).context("parsing the claim")?;
             let filled = aura_node::cloud_node::fill_placeholders(&mut parsed, placeholder)
@@ -211,8 +220,6 @@ pub(crate) async fn cmd_node(args: NodeCommand) -> anyhow::Result<()> {
                 );
             }
             let claim = serde_json::to_vec(&parsed).context("encoding the claim")?;
-            let data_dir = aura_node::NodeConfig::from_env().data_dir;
-            let socket = aura_node::cloud_node::claim_socket_path(&data_dir);
             let answer = aura_node::cloud_node::send_claim(&socket, &claim).await?;
             println!("{}", String::from_utf8_lossy(&answer));
             Ok(())

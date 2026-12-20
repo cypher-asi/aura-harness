@@ -142,3 +142,101 @@ async fn reserved_legacy_member_can_switch_to_gateway_only_for_its_allocation() 
         assert!(!denied.text.contains("test-subject"));
     }
 }
+
+#[tokio::test]
+async fn switch_on_reserved_member_preserves_allocation_and_revokes_old_plan() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let generation = &receipt["machines"][0]["labels"]["aura.generation"];
+    let mut switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":generation,"route":{"kind":"select","revision":0,
+        "plan":{"provider":"claude","access_token":"synthetic-claude"}}});
+    let first = world.post_json(VMS, &switch).await;
+    assert_eq!(first.json(), json!({"ok":true,"revision":1}));
+    assert_eq!(first.headers[header::CACHE_CONTROL], "no-store");
+    let before = boxd.calls();
+    assert_eq!(
+        world.post_json(VMS, &switch).await.code(),
+        "VM_MODEL_DENIED"
+    );
+    assert!(!boxd.calls()[before.len()..]
+        .iter()
+        .any(|call| call.contains("Plan")));
+    switch["route"] = json!({"kind":"select","revision":1,"plan":null});
+    let gateway = world.post_json(VMS, &switch).await.json();
+    assert_eq!(gateway["revision"], 2);
+    assert_eq!(gateway["expires_in"], 900);
+    switch["route"] = json!({"kind":"select","revision":2,"plan":req["plan"]});
+    switch["route"]["plan"]["account_id"] = json!("new-account");
+    assert_eq!(
+        world.post_json(VMS, &switch).await.json(),
+        json!({"ok":true,"revision":3})
+    );
+    let view = world
+        .post_json(VMS, &json!({"action":"get","name":req["name"]}))
+        .await
+        .json();
+    let labels = &view["machines"][0]["labels"];
+    assert_eq!(&labels["aura.generation"], generation);
+    assert_eq!(labels["aura.agent"], req["agent"]);
+    assert_eq!(labels["aura.plan"], "chatgpt");
+    assert!(!view.to_string().contains("new-account"));
+    check_revocation(&boxd);
+}
+
+fn check_revocation(boxd: &FakeBoxd) {
+    let calls = boxd.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|s| s.starts_with("RemovePlanSecret "))
+            .count(),
+        2
+    );
+    assert!(!calls
+        .iter()
+        .any(|s| s.contains("DestroyVm") || s.contains("synthetic")));
+    assert!(boxd
+        .state()
+        .stdins
+        .iter()
+        .all(|(_, stdin)| !String::from_utf8_lossy(stdin).contains("synthetic-")));
+}
+
+#[tokio::test]
+async fn rejected_switch_leaves_files_reachable_and_does_not_authorize_another_route() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let generation = &receipt["machines"][0]["labels"]["aura.generation"];
+    let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":generation,"route":{"kind":"select","revision":0,"plan":req["plan"]}});
+    for (pointer, value) in [
+        ("/agent", json!("c".repeat(64))),
+        ("/generation", json!("f".repeat(64))),
+        ("/route/revision", json!(1)),
+        ("/route/plan/access_token", json!("bad grant")),
+    ] {
+        let mut wrong = switch.clone();
+        *wrong.pointer_mut(pointer).unwrap() = value;
+        assert_eq!(world.post_json(VMS, &wrong).await.code(), "VM_MODEL_DENIED");
+    }
+    assert!(!boxd.calls().iter().any(|s| s.starts_with("SwitchPlan")));
+    let op = "Exec";
+    boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+    let denied = world.post_json(VMS, &switch).await;
+    assert_eq!(denied.code(), "VM_MODEL_DENIED");
+    assert!(!denied.text.contains("synthetic"));
+    let view = world
+        .post_json(VMS, &json!({"action":"get","name":req["name"]}))
+        .await
+        .json();
+    assert_eq!(
+        &view["machines"][0]["labels"]["aura.generation"],
+        generation
+    );
+    assert_eq!(
+        world.post_json(VMS, &switch).await.code(),
+        "VM_MODEL_DENIED"
+    );
+    assert!(!boxd.calls().iter().any(|s| s.starts_with("DestroyVm")));
+}

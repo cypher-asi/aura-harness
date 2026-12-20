@@ -69,40 +69,7 @@ pub struct FakeState {
     pub boots: Option<VmStatus>,
 }
 
-impl FakeState {
-    fn insert(&mut self, vm: Vm) -> String {
-        self.next_id += 1;
-        let id = format!("fake:{}", self.next_id);
-        self.instance_ids.insert(vm.name.clone(), id.clone());
-        self.runner_specs.remove(&vm.name);
-        self.machines.insert(vm.name.clone(), vm);
-        id
-    }
-
-    fn resolve<'a>(&'a self, target: &'a str) -> &'a str {
-        self.instance_ids
-            .iter()
-            .find_map(|(name, id)| (id == target).then_some(name.as_str()))
-            .unwrap_or(target)
-    }
-
-    fn create(&mut self, vm: &NewHubVm) -> Result<(Vm, String), BoxdError> {
-        if self.machines.contains_key(&vm.name) {
-            return Err(BoxdError::AlreadyExists { op: "CreateVm" });
-        }
-        let made = Vm {
-            name: vm.name.clone(),
-            status: self.boots.clone().unwrap_or(VmStatus::Running),
-            isolated: true,
-            shared: false,
-            labels: vm.labels.clone(),
-            region: "nyc".to_string(),
-            domain: format!("{}.boxd.sh", vm.name),
-        };
-        let id = self.insert(made.clone());
-        Ok((made, id))
-    }
-}
+mod state;
 
 /// boxd in memory, as aura-api's key.
 #[derive(Clone)]
@@ -204,6 +171,19 @@ impl FakeBoxd {
     fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
         let mut state = self.state();
         if let Some(stdin) = stdin {
+            if command.ends_with("node claim --stdin --model-only") {
+                let revision = serde_json::from_slice::<serde_json::Value>(&stdin)
+                    .ok()
+                    .and_then(|input| input.get("revision").cloned());
+                state.stdins.push((command.to_string(), stdin));
+                return ExecOut {
+                    exit_code: i32::from(revision.is_none()),
+                    stdout: serde_json::json!({"revision": revision})
+                        .to_string()
+                        .into_bytes(),
+                    stderr: vec![],
+                };
+            }
             state.stdins.push((command.to_string(), stdin));
         }
         if state.digest_failure && command.contains("sha256sum -c") {
@@ -308,7 +288,9 @@ impl Boxd for FakeBoxd {
 
     async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {
         self.state().plan.fresh.remove(id);
-        self.call("RetainClaimed", id)
+        self.call("RetainClaimed", id)?;
+        self.state().plan.pending.remove(id);
+        Ok(())
     }
 
     async fn build_machine(
@@ -327,6 +309,9 @@ impl Boxd for FakeBoxd {
             }
         }
         let made = state.create(vm)?;
+        if snapshot.is_some() {
+            state.plan.pending.insert(made.1.clone());
+        }
         if std::mem::take(&mut state.lose_create_reply) {
             return Err(BoxdError::Failed {
                 op: "BuildMachine",
@@ -426,6 +411,17 @@ impl Boxd for FakeBoxd {
         self.attach_plan(id, name)
     }
 
+    async fn switch_plan(
+        &self,
+        id: &str,
+        expected: &BTreeMap<String, String>,
+        labels: &BTreeMap<String, String>,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<(), BoxdError> {
+        self.replace_plan(id, expected, labels, old, new)
+    }
+
     async fn remove_plan_secret(&self, name: &str) -> Result<(), BoxdError> {
         self.remove_plan(name)
     }
@@ -456,10 +452,13 @@ impl Boxd for FakeBoxd {
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {
         self.call("DestroyVm", name)?;
         let mut state = self.state();
-        state.plan.fresh.remove(name);
         let name = state.resolve(name).to_string();
         state.machines.remove(&name);
-        state.instance_ids.remove(&name);
+        if let Some(id) = state.instance_ids.remove(&name) {
+            state.plan.fresh.remove(&id);
+            state.plan.pending.remove(&id);
+            state.plan.attached.remove(&id);
+        }
         state.runner_specs.remove(&name);
         state.foreign.remove(&name);
         Ok(())

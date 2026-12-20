@@ -35,6 +35,17 @@ pub(in crate::gateway) async fn run_start_handler(
     State(state): State<RouterState>,
     Json(req): Json<RuntimeRequest>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<serde_json::Value>)> {
+    if !state
+        .cloud
+        .accepts_model_revision(req.model.managed_revision)
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": "Model authorization changed. Select the model again to resume."
+            })),
+        ));
+    }
     if let Some(agent) = req
         .agent_identity
         .partition_id
@@ -51,8 +62,11 @@ pub(in crate::gateway) async fn run_start_handler(
         }
         state.cloud.host(agent);
     }
-    let auth_token =
-        resolve_run_auth_token(req.auth_jwt.clone(), &headers, state.config.require_auth);
+    let auth_token = resolve_run_auth_token(
+        req.auth_jwt.clone(),
+        &headers,
+        state.config.require_auth || req.model.managed_revision.is_some(),
+    );
 
     match req.r#type {
         RuntimeRequestType::Chat { .. } => start_chat_run(state, req, auth_token).await,
@@ -64,22 +78,8 @@ pub(in crate::gateway) async fn run_start_handler(
     }
 }
 
-fn resolve_run_auth_token(
-    body_auth_jwt: Option<String>,
-    headers: &HeaderMap,
-    require_auth: bool,
-) -> Option<String> {
-    body_auth_jwt.or_else(|| {
-        if require_auth {
-            return None;
-        }
-        headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.strip_prefix("Bearer "))
-            .map(String::from)
-    })
-}
+mod auth;
+use auth::resolve_run_auth_token;
 
 async fn start_chat_run(
     state: RouterState,

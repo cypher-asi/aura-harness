@@ -19,10 +19,11 @@ pub(super) async fn authorize(
 ) -> Result<(), String> {
     if hub.managed_fleet() {
         let model = ask.model.as_deref().unwrap_or_default();
-        let grant = hub
+        let (grant, revision) = hub
             .managed_model_token(agent, model)
             .await
             .map_err(|error| error.to_string())?;
+        ask.managed_revision = Some(revision);
         ask.auth_jwt = grant.map(|token| token.expose().to_owned());
         ask.plan_limit_fallback = Some(aura_model::PlanLimitFallback::Off.as_str().to_owned());
     } else {

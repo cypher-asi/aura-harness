@@ -84,7 +84,15 @@ impl VmFleet {
             });
         }
         if target.state.is_asleep() || matches!(target.state, VmState::Error(_)) {
-            self.wake_reported(agent, &target, boot).await?;
+            if let Err(err) = self.wake_reported(agent, &target, boot).await {
+                // Leave a failed wake retryable, not permanently Waking.
+                if let Some(entry) = self.machines.lock().get_mut(agent) {
+                    if entry.state == VmState::Waking && entry.machine == target.machine {
+                        entry.state = target.state;
+                    }
+                }
+                return Err(err);
+            }
         }
         if !target.claimed {
             self.claim_reported(agent, &target.machine.name, &[], Accept::Any, boot)
@@ -412,11 +420,20 @@ impl VmFleet {
     /// Take in boxd's `info` on `agent`'s machine, which the fleet had
     /// in state `was`. Returns whether it woke up without the fleet
     /// waking it.
-    fn note_seen(&self, agent: &str, was: &VmState, info: MachineInfo) -> bool {
+    fn note_seen(&self, agent: &str, was: &VmState, mut info: MachineInfo) -> bool {
+        use crate::managed::model::{revision, same_allocation, REVISION};
         let mut machines = self.machines.lock();
         let Some(entry) = machines.get_mut(agent) else {
             return false;
         };
+        // A poll started before a selection may finish after it.
+        if entry.machine.labels.contains_key(REVISION) && same_allocation(&entry.machine, &info) {
+            if let (Ok(old), Ok(new)) = (revision(&entry.machine), revision(&info)) {
+                if new < old {
+                    info.labels.insert(REVISION.into(), old.to_string());
+                }
+            }
+        }
         entry.seen_ms = now_ms();
         let mut woke = false;
         match (was, &info.status) {
