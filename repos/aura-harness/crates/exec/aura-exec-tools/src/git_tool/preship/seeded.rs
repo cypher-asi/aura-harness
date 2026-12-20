@@ -70,9 +70,19 @@ pub(in crate::git_tool) async fn check_preship_seeded(
     let top = PathBuf::from(rev_parse(workspace, "--show-toplevel", timeout).await?);
     let git_dir = rev_parse(workspace, "--absolute-git-dir", timeout).await?;
     let log = Path::new(&git_dir).join(LOG_NAME);
-    let env = [(BASE_ENV.to_string(), seeded.clone())];
+    let scratch = check_dir().ok();
+    // Even if setup fails, never let the check reuse an inherited directory.
+    let path = scratch
+        .as_ref()
+        .and_then(|dir| dir.path().to_str())
+        .unwrap_or_default();
+    let env = [
+        (BASE_ENV.to_string(), seeded.clone()),
+        ("AURA_SEEDED_CHECK_DIR".to_string(), path.to_string()),
+    ];
     let started = Instant::now();
     let ran = run_check_on(&top, &command, limit, &log, &env).await;
+    drop(scratch);
     let secs = started.elapsed().as_secs();
     let at = seeded.get(..7).unwrap_or(&seeded);
     match ran {
@@ -97,6 +107,18 @@ pub(in crate::git_tool) async fn check_preship_seeded(
             Ok(Some(said))
         }
     }
+}
+
+/// Private scratch space that stays addressable when the check changes directory.
+fn check_dir() -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("aura-seeded-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir_in(std::path::absolute(std::env::temp_dir())?)
 }
 
 /// What `git <op> <args>` prints, trimmed; `None` when git ran and
