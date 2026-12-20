@@ -381,7 +381,9 @@ Older clients post `action=bootstrap`, `name`, `agent` and `owner` to
 agent name and creates the real `aura-agent-…` machine. Its name, Boxd host
 and claimed node ID must agree before the desktop sends its bearer. Native
 launches still use `aura-vm-…`. Both routes require the same GitHub write
-access, verified main snapshot and single account reservation. Use the name
+access and verified main snapshot. This old route places only the account's
+primary (ordinal 0); `/v1/cloud/vms` and `/v1/cloud/launches` place any
+number of members, each on the next free name. Use the name
 from inventory for lifecycle operations. Neither an `agent_grants` row nor a static agent slot
 can provision another machine; `ensure` is blocked for agents.
 
@@ -389,7 +391,8 @@ For inventory, send `action=list` with an empty `name` and no `agent` or
 `owner`. The response includes the account VM if present, the caller's
 historical database agent bindings (even without a current grant), and
 runner inventory the caller is authorized to see. A historical binding is
-cleanup-only: allowing wake, even for a writer, would bypass account capacity.
+cleanup-only: allowing wake, even for a writer, would wake a machine with no
+current reservation.
 Only the current reserved image with matching ownership and generation can
 wake under an installation name. Retired static agents with server-stamped tenant labels
 can be inspected, hibernated or destroyed by their owner, not restarted.
@@ -1102,40 +1105,54 @@ can suggest the configured key kind, never authorize it. Unknown or unavailable
 metadata is not evidence of a credential problem.
 
 `POST /v1/cloud/vms` and `/v1/cloud/launches` use fresh Aura authentication, not the runner fleet
-roster. Start and wake need either a cloud VM slot grant (a `vm_slot_grants`
+roster. Start and wake need either a cloud VM grant (any `vm_slot_grants`
 row, which only an operator writes; the application role can only read it)
 or, for this repository's shared compute, the account's linked GitHub
-identity retaining write access to the pinned project. No environment
-setting authorizes an account. A signed-in account alone is not enough:
-slot 0 needs no grant, so that would let any new sign-up start a paid VM.
-The API checks write access with a short-lived server-only probe. Before provider creation,
-the API commits a unique `account_vms` reservation for **one** private 2x8
-slot per user. Drain previous API versions before enabling legacy creates;
-existing native machines without reservations still block allocation. List, stop and deletion stay available to the owner after access
+identity retaining write access to the pinned project. A grant is spend
+authority only: it never sets how many machines an account has. No
+environment setting authorizes an account. A signed-in account alone is
+not enough: that would let any new sign-up start a paid VM.
+The API checks write access with a short-lived server-only probe.
+
+**No fixed number of slots.** A user has as many cloud VMs as they launch,
+one per member. Before provider creation, the API commits a unique
+`account_vms` reservation for the first free machine name: `aura-vm-<user>`,
+then `-1`, `-2` and so on (ordinals are bounded only by their `smallint`
+column, migration 0013). A name is free when it has no reservation and boxd
+has no machine of it, so a name a destroyed machine left is used again before
+a new one. A boxd machine without a reservation keeps its name and is
+skipped, never adopted; one start passes at most four such names, then
+answers `CAPACITY_EXHAUSTED` asking support to remove them. boxd's own account quota, if reached, refuses the
+create (`PROVIDER_REFUSED`, `RESOURCE_EXHAUSTED`); the API sets no count of
+its own. List, stop and deletion stay available to the owner after access
 revocation. The client selects the verified main receipt, then passes its
 SHA-256 back at bootstrap. The API rejects selection drift, restores by ID,
 checks the snapshot again, and checks the executable on that very instance
 before starting and claiming the node. The client verifies the claim's build
 and machine labels before it sends project history. No start request can
 supply a snapshot, executable URL, script or secret. A failed claim triggers
-instance-specific cleanup. After a lost response inspect the account slot;
-do not adopt or automatically delete a preexisting machine. An ambiguous
-create or failed cleanup keeps the reservation. After draining in-flight
-requests, an operator must verify the provider operation has finished and
-that the exact instance is absent before clearing only the matching tenant
-and generation. A confirmed destroy releases that generation automatically. Runner workflows
-and legacy enrolled machines remain separate.
+instance-specific cleanup. After a lost response inspect the account's
+machines; do not adopt or automatically delete a preexisting machine. An
+ambiguous create or failed cleanup keeps the reservation. After draining
+in-flight requests, an operator must verify the provider operation has
+finished and that the exact instance is absent before clearing only the
+matching tenant and generation. A confirmed destroy releases that generation
+automatically. Runner workflows and legacy enrolled machines remain separate.
 
-**Fresh placement is not recovery.** The primary reservation counts against
-capacity even if stopped or never enrolled. A different member can use a
-separately granted free ordinal. For a legacy primary without a member binding
-or recovery receipt, two read-only provider lookups must agree on instance
-and labels, including valid member and install identity. The API checks tenant,
-owner, isolation and generation and rechecks the reservation. This evidence
-only excludes the incumbent: it cannot enroll, adopt, wake or recover it.
-A conflicting receipt, ambiguous identity, provider error, duplicate member or
-lack of capacity blocks placement. Bootstrap repeats selection, rejects a stale
-name and reserves the member and slot atomically before creation.
+**Fresh placement is not recovery.** A member with a reservation, even a
+stopped or never-enrolled one, gets no second machine: it is told to wake
+it. A different member takes the next free name beside it. For a legacy
+primary without a member binding or recovery receipt, two read-only provider
+lookups must agree on instance and labels, including valid member and
+install identity. The API checks tenant, owner, isolation and generation and
+rechecks the reservation. This evidence only excludes the incumbent: it
+cannot enroll, adopt, wake or recover it. A conflicting receipt, ambiguous
+identity, provider error or duplicate member blocks placement, since a second
+machine for the incumbent's member must not be made. Bootstrap repeats
+selection, rejects a stale name (another start took it: `VM_SLOT_OCCUPIED`;
+select again) and reserves the member and name atomically before creation.
+A launch just started is dated at reserve, so another member's start does
+not sweep it until it has been idle for ten minutes.
 
 **Cancelling a managed start before its first turn.** Cancellation targets only
 an allocation claimed by that start. It does not guarantee capacity is free.

@@ -196,20 +196,6 @@ impl LaunchStore for MakingsLaunchStore {
             .collect()
     }
 
-    async fn grants(&self) -> Result<Vec<u16>, StoreError> {
-        let grants = self
-            .makings
-            .vm_grants(self.tenant)
-            .await
-            .map_err(db("read slot grants"))?;
-        let mut grants: Vec<u16> = grants
-            .into_iter()
-            .filter_map(|g| u16::try_from(g).ok())
-            .collect();
-        grants.sort_unstable();
-        Ok(grants)
-    }
-
     async fn release_reservation(&self, generation: &str) -> Result<(), StoreError> {
         self.makings
             .release_vm(self.tenant, generation)

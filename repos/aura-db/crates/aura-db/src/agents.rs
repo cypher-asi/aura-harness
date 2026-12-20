@@ -153,7 +153,8 @@ pub async fn vm_slots(tx: &mut TenantTx) -> Result<Vec<VmSlot>, DbError> {
         .collect())
 }
 
-/// Additional capacity only; rechecked at reservation.
+/// Spend authority only: any grant lets the account launch cloud VMs.
+/// Grants never bound how many it has (migration 0013).
 /// # Errors
 /// Returns a database error if grants cannot be read.
 pub async fn vm_grants(tx: &mut TenantTx) -> Result<Vec<i16>, DbError> {
@@ -166,7 +167,8 @@ pub async fn vm_grants(tx: &mut TenantTx) -> Result<Vec<i16>, DbError> {
         .map_err(|e| failed("read VM grants", &e))
 }
 
-/// Commit before provider create. Contention or absent grant returns false.
+/// Commit before provider create. Any free ordinal may be reserved; an
+/// ordinal, machine, generation or member already reserved returns false.
 /// # Errors
 /// Returns a database error if insertion failed.
 pub async fn reserve_member(tx: &mut TenantTx, slot: &VmSlot) -> Result<bool, DbError> {

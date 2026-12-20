@@ -63,7 +63,7 @@ impl Fixture {
                 machine_base: BASE.into(),
             },
             prerequisites: Prerequisites {
-                schema: 12,
+                schema: super::SCHEMA_NEEDED,
                 release: Some(release()),
             },
             token: NodeToken::from_bytes([7; 32]),

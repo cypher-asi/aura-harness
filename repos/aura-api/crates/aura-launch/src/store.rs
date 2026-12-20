@@ -1,7 +1,8 @@
 //! [`LaunchStore`]: the launch record and the reservations beside it, for
 //! one tenant. aura-api implements it over aura-db (`vm_launches`,
-//! `account_vms`, `vm_slot_grants`); `crate::fake::MemoryStore` in tests,
-//! with the same rules.
+//! `account_vms`); `crate::fake::MemoryStore` in tests, with the same
+//! rules. Any free ordinal may be reserved: a user has no fixed number of
+//! slots.
 
 use crate::record::Launch;
 use crate::wire::{LaunchState, Phase};
@@ -70,8 +71,6 @@ pub trait LaunchStore: Send + Sync {
     async fn release_lease(&self, id: Uuid, owner: &str) -> Result<(), StoreError>;
     /// Every reservation of the tenant, launch-made and legacy.
     async fn slots(&self) -> Result<Vec<Slot>, StoreError>;
-    /// The extra ordinals granted beyond slot 0.
-    async fn grants(&self) -> Result<Vec<u16>, StoreError>;
     /// Drop the reservation of `generation`, and only it.
     async fn release_reservation(&self, generation: &str) -> Result<(), StoreError>;
     /// Launches mid-way whose lease ended before `before_ms`.

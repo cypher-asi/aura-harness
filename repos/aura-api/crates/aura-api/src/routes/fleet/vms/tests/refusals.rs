@@ -47,7 +47,7 @@ const STAGES: [(&str, Phase, Code, Next); 22] = [
         "capacity",
         Phase::Reserve,
         Code::CapacityExhausted,
-        Next::AskAdmin,
+        Next::ContactSupport,
     ),
     (
         "member_placed",

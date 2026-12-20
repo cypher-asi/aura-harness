@@ -19,15 +19,52 @@ impl Bootstrap {
         if self.name == account.name && hubs.makings.account_vm(tenant).await?.is_some() {
             return Err(Error::Fleet);
         }
+        let base = account.name.clone();
+        // Checks of the request alone come first: a bad pin never reaches boxd.
+        self.precheck(&account, &image, diagnostic)?;
         account
             .choose(hubs, tenant, &self.agent, diagnostic)
             .await?;
+        // Another start took the selected name of this account meanwhile:
+        // the pin is stale, an occupied target. Selecting again gives the
+        // next free name.
+        if self.name != account.name
+            && is_numbered(&base, &self.name)
+            && pin_taken(hubs, tenant, &self.name).await?
+        {
+            diagnostic.stage = "reservation_occupied";
+            return Err(Error::Fleet);
+        }
         account.validate_pin(&self.owner, &self.name, &self.sha256, &image, diagnostic)?;
         diagnostic.stage = "slot_validation";
         account.plan = self.plan;
         let mut slot = account.slot(&self.agent, &self.install, &image)?;
         account.recovery = recovery::prepare(hubs, tenant, &mut slot)?;
         launch(hubs, tenant, &account, slot, &image, diagnostic).await
+    }
+
+    /// The pin's owner, name family and digest, and the member's identity,
+    /// read from the request alone.
+    fn precheck(
+        &self,
+        account: &Account,
+        image: &BuildSnapshot,
+        diagnostic: &mut Diagnostic,
+    ) -> Result<(), Error> {
+        diagnostic.stage = "owner_mismatch";
+        if self.owner != account.owner {
+            return Err(Error::Fleet);
+        }
+        diagnostic.stage = "name_mismatch";
+        if !is_numbered(&account.name, &self.name) {
+            return Err(Error::Fleet);
+        }
+        diagnostic.stage = "digest_mismatch";
+        if self.sha256 != image.sha256 {
+            return Err(Error::Fleet);
+        }
+        diagnostic.stage = "slot_validation";
+        Account::validate_member(&self.agent, &self.install)
     }
 }
 
@@ -200,17 +237,83 @@ impl Account {
             }
         }
         d.vm = None;
-        d.stage = "capacity";
-        let grants = hubs.makings.vm_grants(t).await?;
-        let n = std::iter::once(0)
-            .chain(grants)
-            .find(|n| !rows.iter().any(|r| r.ordinal == *n))
-            .ok_or(Error::Fleet)?;
+        let n = self.free_ordinal(hubs, &rows, d).await?;
         self.name = self.numbered(n);
         self.ordinal = n;
         d.vm = Some(self.name.clone());
         Ok(())
     }
+
+    /// The first ordinal with no reservation whose name boxd does not have:
+    /// no fixed number of slots. A boxd machine without a reservation keeps
+    /// its name and is passed, never adopted, up to `MAX_UNRESERVED` per
+    /// request. `launch` checks the name again (`check_names`) for races.
+    async fn free_ordinal(
+        &self,
+        hubs: &CloudHubs,
+        rows: &[VmSlot],
+        d: &mut Diagnostic,
+    ) -> Result<i16, Error> {
+        let reserved: std::collections::BTreeSet<i16> = rows.iter().map(|r| r.ordinal).collect();
+        let mut passed = 0;
+        for n in (0..=i16::MAX).filter(|n| !reserved.contains(n)) {
+            let name = self.numbered(n);
+            d.stage = "namesake_lookup";
+            d.vm = Some(name.clone());
+            if hubs
+                .boxd
+                .get(&name)
+                .await
+                .map_err(|_| Error::Fleet)?
+                .is_none()
+            {
+                d.stage = "capacity";
+                return Ok(n);
+            }
+            passed += 1;
+            if passed >= MAX_UNRESERVED {
+                break;
+            }
+        }
+        d.stage = "capacity";
+        Err(Error::Fleet)
+    }
+}
+
+/// The most names one selection passes because boxd holds them with no
+/// reservation, as on the launch path. Not a number of machines.
+const MAX_UNRESERVED: usize = 4;
+
+/// Whether the pinned `name` is reserved, or held at boxd, now.
+async fn pin_taken(hubs: &CloudHubs, t: Tenant, name: &str) -> Result<bool, Error> {
+    if hubs
+        .makings
+        .vm_slots(t)
+        .await?
+        .iter()
+        .any(|r| r.machine == name)
+    {
+        return Ok(true);
+    }
+    Ok(hubs
+        .boxd
+        .get(name)
+        .await
+        .map_err(|_| Error::Fleet)?
+        .is_some())
+}
+
+/// Whether `name` is one of the machine names of the account `base`
+/// names: `base` itself, or `base-<n>` with a canonical decimal `n`.
+pub(super) fn is_numbered(base: &str, name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(base) else {
+        return false;
+    };
+    let Some(n) = rest.strip_prefix('-') else {
+        return rest.is_empty();
+    };
+    n.parse::<i16>()
+        .is_ok_and(|ordinal| ordinal > 0 && ordinal.to_string() == n)
 }
 
 pub(in crate::routes::fleet) async fn inventory(

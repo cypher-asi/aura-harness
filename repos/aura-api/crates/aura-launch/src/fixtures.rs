@@ -69,7 +69,7 @@ fn server_failures() -> Vec<LaunchFailure> {
         }),
         messages::request_invalid(RequestField::Agent),
         messages::member_already_placed(Some(&member), &vm, MachineState::Sleeping),
-        messages::capacity_exhausted(&occupants(&vm, &member), false),
+        messages::capacity_exhausted(&occupants(&vm, &member)),
         messages::slot_contended(),
         messages::slot_conflict(Phase::Create, &vm),
         messages::provider_refused(

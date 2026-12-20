@@ -122,7 +122,8 @@ stated. Timeouts are per call.
   `routes/launch/mod.rs`.
 - **Inputs:** ZID caller (fresh sign-in, under 10 minutes), tenant from
   `accounts.find`, the tenant's `vm_slot_grants` rows (any grant, written
-  only by an operator, authorizes), else the GitHub project writer check
+  only by an operator, authorizes; a grant is never a count of machines),
+  else the GitHub project writer check
   (today `vms.rs::writer`). No environment setting authorizes an account.
 - **Outputs:** an `Authorized { tenant, owner }` value; no writes.
 - **Idempotency:** pure read.
@@ -141,7 +142,7 @@ stated. Timeouts are per call.
 - **Outputs:** the pinned release; no writes.
 - **Idempotency:** read only. Timeouts: 5 s per call.
 - **On failure:** `SERVICE_NOT_READY` naming the missing prerequisite:
-  "database schema is at 11, launch needs 12", "no cloud release is
+  "database schema is at 12, launch needs 13", "no cloud release is
   approved for this account", "release snapshot `<name>` is not ready",
   "the API's boxd key may not read this account's VMs (GetVm denied)".
   `next: retry_after` for a snapshot still building, `contact_support`
@@ -153,10 +154,13 @@ stated. Timeouts are per call.
 
 - **Owner:** `phases/reserve.rs`; store function `reserve_launch` in aura-db.
 - **Inputs:** member, install, idempotency key, node token hash, plan,
-  pinned release; the tenant's `account_vms` rows and `vm_slot_grants`; one
-  provider `get` per candidate name.
+  pinned release; the tenant's `account_vms` rows; one provider `get` per
+  candidate name without a row.
 - **Outputs:** the launch row and its `account_vms` row, written in one
-  transaction; `ordinal`, `machine`, `generation` (32 random bytes).
+  transaction; `ordinal`, `machine`, `generation` (32 random bytes). The
+  launch is dated at reserve (`lease_until_ms`, no owner), so another
+  member's start does not sweep it until it has been idle for
+  `ABANDONED_MS`.
 - **Idempotency:** the idempotency key returns the existing launch. A
   second open launch for the same member returns that launch rather than
   making another. The unique constraints of migration 0011 still fence
@@ -164,22 +168,24 @@ stated. Timeouts are per call.
 - **Legacy rows without a member** (machines reserved before members
   were recorded) are identified by their machine's `aura.agent` label,
   read only and never adopted: the requesting member's own is
-  `MEMBER_ALREADY_PLACED`; one whose owner cannot be read blocks every
-  slot with `CAPACITY_EXHAUSTED` (`next: contact_support`), since a second
+  `MEMBER_ALREADY_PLACED`; one whose owner cannot be read blocks placement
+  with `CAPACITY_EXHAUSTED` (`next: contact_support`), since a second
   machine for its member must not be made (RUS1001's rule).
-- **Slot rule:** candidates are ordinal 0 then each granted ordinal, in
-  order. An ordinal is free only when it has no `account_vms` row **and**
-  the provider has no VM by its name. A provider VM without a row occupies
-  its ordinal, is reported and is never adopted (RUS1001's rule, applied to
-  every ordinal). A member that already has a row is not given a second.
+- **Slot rule:** a user has no fixed number of slots. Candidates are every
+  ordinal from 0 up to `LAST_ORDINAL` (32767, the `smallint` column), in
+  order, with no grant needed (migration 0013 lifted the 63 ceiling). An
+  ordinal is free only when it has no `account_vms` row **and** the
+  provider has no VM by its name, so a name a destroyed machine left is
+  used again before a new one. A provider VM without a row occupies its
+  ordinal, is reported and is never adopted (RUS1001's rule); the scan
+  moves past it, at most `MAX_UNRESERVED` (4) of them per start, then
+  answers `CAPACITY_EXHAUSTED` listing them. A member that already has a row is not given a second.
 - **On failure:** `MEMBER_ALREADY_PLACED` naming the VM and its state
-  (`next: none`; wake it instead). `CAPACITY_EXHAUSTED` listing every
-  occupied ordinal with what occupies it (a sleeping or running member and
-  which, a provider VM with no reservation, a launch still running) and
-  whether the account has any extra grants (`next: ask_admin`, or
-  `contact_support` when a provider VM has no reservation). A lost race
-  returns `SLOT_CONTENDED` (`next: retry`). Nothing to clean: the
-  transaction either committed or did not.
+  (`next: none`; wake it instead). `CAPACITY_EXHAUSTED` only for a legacy
+  machine whose member cannot be read, or if every ordinal were taken,
+  listing what occupies them (`next: contact_support`; no grant adds
+  room). A lost race returns `SLOT_CONTENDED` (`next: retry`). Nothing to
+  clean: the transaction either committed or did not.
 
 ### 4. create (or reuse)
 

@@ -70,6 +70,7 @@ mod input_selection;
 mod integration_page;
 mod integrations;
 mod menu_at_pointer;
+mod mid_turn_history;
 mod modals;
 mod model_selector;
 mod multi_line_input;

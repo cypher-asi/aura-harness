@@ -3,7 +3,7 @@
 //! store there, so the two cannot drift (`testing.md`, section 1).
 //!
 //! Each case panics with what differed. They need an empty tenant, and a
-//! [`Seed`] to grant slots and write legacy rows as an operator would.
+//! [`Seed`] to write legacy rows as an operator would.
 
 // The cases assert by panicking, as tests do. They are compiled into the
 // library (hidden) so aura-api's tests can run them on its own store, and
@@ -21,18 +21,12 @@ use uuid::Uuid;
 /// What an operator, not the store, writes.
 #[async_trait]
 pub trait Seed: Send + Sync {
-    async fn grant(&self, ordinal: u16);
-    /// A reservation with no launch: a machine made before launches. Above
-    /// slot 0 it is granted first, as the old path requires.
+    /// A reservation with no launch: a machine made before launches.
     async fn add_legacy(&self, ordinal: u16, machine: &str, generation: &str, member: Option<&str>);
 }
 
 #[async_trait]
 impl Seed for MemoryStore {
-    async fn grant(&self, ordinal: u16) {
-        MemoryStore::grant(self, ordinal);
-    }
-
     async fn add_legacy(
         &self,
         ordinal: u16,
@@ -92,13 +86,12 @@ async fn created(store: &dyn LaunchStore, launch: &Launch) -> Launch {
 
 /// Run every case on `store`, an empty tenant.
 pub async fn check_store(store: &dyn LaunchStore, seed: &dyn Seed, base: &str) {
-    reservations(store, seed, base).await;
-    seed.grant(2).await;
+    reservations(store, base).await;
     lease_and_swap(store, base).await;
     stale_and_slots(store, seed, base).await;
 }
 
-async fn reservations(store: &dyn LaunchStore, seed: &dyn Seed, base: &str) {
+async fn reservations(store: &dyn LaunchStore, base: &str) {
     let first = created(store, &sample("key-1", 'a', 0, base)).await;
     assert_eq!(
         store.find("key-1", &"z".repeat(64)).await.unwrap(),
@@ -124,15 +117,9 @@ async fn reservations(store: &dyn LaunchStore, seed: &dyn Seed, base: &str) {
         Reserved::SlotTaken,
         "slot 0 is taken"
     );
-    let ungranted = sample("key-3", 'c', 1, base);
-    assert_eq!(
-        store.reserve(&ungranted).await.unwrap(),
-        Reserved::SlotTaken,
-        "slot 1 needs a grant"
-    );
-    seed.grant(1).await;
-    created(store, &ungranted).await;
-    assert_eq!(store.grants().await.unwrap(), vec![1], "grants");
+    // Any free ordinal needs no grant, past 63 too (migration 0013).
+    created(store, &sample("key-3", 'c', 1, base)).await;
+    created(store, &sample("key-4", 'e', 64, base)).await;
     assert_eq!(store.get(first.id).await.unwrap(), Some(first));
 }
 
@@ -207,7 +194,7 @@ async fn expired_lease(store: &dyn LaunchStore, id: Uuid, next: &Launch) {
 
 async fn stale_and_slots(store: &dyn LaunchStore, seed: &dyn Seed, base: &str) {
     let legacy_generation = "e".repeat(64);
-    // Above slot 0 a reservation always names its member (migration 0011).
+    // A reservation above slot 0 always names its member (migration 0011).
     let legacy_member = "f".repeat(64);
     seed.add_legacy(
         5,

@@ -135,10 +135,12 @@ fn only_read(boxd: &FakeBoxd, from: usize, name: &str, generation: &str) {
     }
 }
 
-/// EXP294's case: a sleeping machine the old path made has a reservation
-/// and no launch. A launch for another member, its own member's start, a
-/// list and the new machine's cleanup leave it and its row as they were,
-/// and nothing is run on it.
+/// EXP294's case, and the production refusal of ENG288's smoke run: a
+/// sleeping machine the old path made has a reservation and no launch. A
+/// launch for another member of the same user now gets a new machine,
+/// with no grant, instead of `CAPACITY_EXHAUSTED`. That launch, its own
+/// member's start, a list and the new machine's cleanup leave the
+/// sleeping machine and its row as they were, and nothing is run on it.
 #[tokio::test]
 async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
     let memory = Arc::new(MemoryMakings::default());
@@ -147,24 +149,25 @@ async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
     let (name, before, tenant, calls) = sleeping(&world, &memory, &boxd, &req).await;
     let rows = format!("{:?}", memory.vm_slots(tenant).await.unwrap());
     let token = NodeToken::from_bytes([9; 32]);
-    let other = world
+    let started = world
         .post_json(LAUNCHES, &start_body('b', "key-b", &token))
         .await;
-    assert_eq!(other.code(), "CAPACITY_EXHAUSTED", "{}", other.text);
-    assert!(other.json()["error"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("sleeping"));
+    assert_eq!(started.status, StatusCode::OK, "{}", started.text);
     let own = world
         .post_json(LAUNCHES, &start_body('a', "key-a", &token))
         .await;
     assert_eq!(own.code(), "MEMBER_ALREADY_PLACED", "{}", own.text);
-    memory.grant_slots(tenant, vec![1]);
-    let started = world
-        .post_json(LAUNCHES, &start_body('b', "key-b2", &token))
-        .await;
     let id = started.json()["id"].as_str().unwrap().to_owned();
-    assert_eq!(run(&world, &id, &token).await["state"], "ready_server");
+    let ready = run(&world, &id, &token).await;
+    assert_eq!(ready["state"], "ready_server", "{ready}");
+    assert_eq!(
+        ready["machine"]["name"],
+        format!("{name}-1"),
+        "a new machine"
+    );
+    assert!(boxd
+        .calls()
+        .contains(&format!("BuildMachine {name}-1 snapshot:1")));
     let listed = world
         .post_json(VMS, &json!({"action":"list","name":""}))
         .await;

@@ -9,7 +9,7 @@ async fn launch_failure_messages_replace_fixed_refusal_text() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(&dir);
     let refusal = |code: &str, message: &str| -> reqwest::Response {
-        let body = json!({"error": {"code": code, "phase": "reserve", "next": "ask_admin",
+        let body = json!({"error": {"code": code, "phase": "reserve", "next": "contact_support",
             "launch_code": "CAPACITY_EXHAUSTED", "message": message, "cleanup": {"state": "nothing"}}});
         axum::http::Response::builder()
             .status(403)
@@ -17,7 +17,8 @@ async fn launch_failure_messages_replace_fixed_refusal_text() {
             .unwrap()
             .into()
     };
-    let said = "No free cloud VM slot. Every slot this account is granted is in use.";
+    let said =
+        "No cloud VM can be placed for this agent. Every cloud VM name of this account is in use.";
     let capacity = provider
         .decode::<Value>("bootstrap", refusal("VM_CAPACITY_EXHAUSTED", said), 4096)
         .await

@@ -8,7 +8,7 @@ type Missing = (fn(&mut Fixture), &'static str, Next);
 
 #[tokio::test]
 async fn each_missing_prerequisite_is_named_and_nothing_is_made() {
-    let schema = |f: &mut Fixture| f.prerequisites.schema = 11;
+    let schema = |f: &mut Fixture| f.prerequisites.schema = 12;
     let release = |f: &mut Fixture| f.prerequisites.release = None;
     let building = |f: &mut Fixture| f.provider.state().snapshot_ready = false;
     let denied = |f: &mut Fixture| {
@@ -21,7 +21,7 @@ async fn each_missing_prerequisite_is_named_and_nothing_is_made() {
     let table: [Missing; 4] = [
         (
             schema,
-            "schema is at 11, launch needs 12",
+            "schema is at 12, launch needs 13",
             Next::ContactSupport,
         ),
         (

@@ -94,6 +94,10 @@ pub struct NewLaunch {
     pub phase: String,
     pub state: String,
     pub body: String,
+    /// When the launch was last active, in ms of the caller's clock: the
+    /// reserve time, so a sweep leaves a launch just started alone. No
+    /// lease owner is written.
+    pub lease_until_ms: Option<i64>,
 }
 
 /// What [`reserve_launch`] did.
@@ -104,7 +108,7 @@ pub enum Reservation {
     /// The idempotency key or the member already has this open launch;
     /// nothing was written.
     Existing(LaunchRow),
-    /// The ordinal is taken, not granted, or the member already holds a
+    /// The ordinal or machine is taken, or the member already holds a
     /// reservation; nothing was written.
     SlotTaken,
 }
@@ -214,6 +218,7 @@ async fn insert(tx: &mut TenantTx, launch: &NewLaunch) -> Result<bool, DbError> 
         .bind(&launch.phase)
         .bind(&launch.state)
         .bind(&launch.body)
+        .bind(launch.lease_until_ms)
         .execute(tx.conn())
         .await
         .map_err(|e| failed("record launch", &e))?;
