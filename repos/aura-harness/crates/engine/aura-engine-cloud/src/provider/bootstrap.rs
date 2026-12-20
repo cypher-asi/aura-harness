@@ -36,6 +36,21 @@ pub trait ManagedBootstrap: Send + Sync {
         Ok(())
     }
 
+    /// Have the server give the node on `machine`, `agent`'s running slot,
+    /// a new token, and return it with what the node answered. This is
+    /// how a hub that holds no token the node takes (it restarted, or the
+    /// claim ran out) reaches a slot again: it has no shell there to run
+    /// the claim itself.
+    ///
+    /// # Errors
+    /// When the server has no launch of `agent`'s, its machine is not the
+    /// one given or is not running, or the node did not take the claim.
+    async fn reclaim(
+        &self,
+        machine: &MachineInfo,
+        agent: &str,
+    ) -> CloudResult<(BoxdToken, NodeClaimed)>;
+
     /// Issue a short-lived gateway-only grant for a verified slot.
     ///
     /// # Errors

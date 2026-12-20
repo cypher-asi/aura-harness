@@ -209,6 +209,10 @@ The API deploys before any client that needs it, always.
 - `GET /v1/cloud/launches/capabilities` answers `{"launch_protocol": 1}`.
   A client that gets 404 or an older protocol uses the old `/v1/cloud/vms`
   path, unchanged, so a new client works against an old API.
+  It also answers `"claim": true` once `POST /v1/cloud/launches/claim` is
+  served (`phases.md`, 13a). A client checks it before asking for a claim
+  and says the API is too old when it is absent, instead of failing on a
+  404.
 - The old `/v1/cloud/vms` actions stay until B9, so an old client works
   against a new API. Machines either path makes have an `account_vms` row
   and are listed, woken and destroyed by both.

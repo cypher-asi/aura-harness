@@ -72,3 +72,29 @@ async fn a_node_held_back_keeps_what_was_kept() {
     assert_eq!(hub.update_failure(&hex), None, "held back is no failure");
     assert!(hub.take_update_notices().is_empty());
 }
+
+/// A managed slot runs the release the Aura API pinned at its launch and
+/// takes no build from a hub. Trying anyway failed on every turn, and the
+/// row showed an update failure nothing could clear.
+#[tokio::test]
+async fn a_managed_slots_node_is_never_updated_from_the_hub() {
+    let (mut hub, _fake, dir, agent, installed, _said) = old_node_and_a_build().await;
+    let hex = agent.to_hex();
+    let provider = crate::managed::runner_fixture(&dir, "http://127.0.0.1:9");
+    Arc::get_mut(&mut hub).expect("one hub").managed = Some(Arc::new(provider));
+    // A failure kept from before, as a hub that tried once holds.
+    hub.record_update(
+        &hex,
+        crate::hub::update_outcome::Outcome::Failed("refused".into()),
+    );
+    hub.take_update_notices();
+
+    let restarted = hub.update_outdated_node(&hex, &BootReporter::none()).await;
+    assert!(!restarted);
+    let put = installed.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!put, "no build was put on it");
+    assert_eq!(hub.update_failure(&hex), None, "and no failure is shown");
+    let told = hub.take_update_notices();
+    assert_eq!(told.len(), 1, "the row is told the mark is gone");
+    assert_eq!(told[0].failed, None);
+}

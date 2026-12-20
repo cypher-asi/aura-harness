@@ -72,13 +72,19 @@ pub(super) struct ClaimTarget {
 }
 
 impl VmFleet {
-    /// Give `agent`'s node fresh tokens over `Exec`, sealing `seal`.
+    /// Give `agent`'s node fresh tokens, sealing `seal`: over `Exec`, or
+    /// through the Aura API for a managed slot, which gives the hub no
+    /// shell ([`Self::claim_managed`]).
     ///
     /// # Errors
     ///
-    /// When the command fails or answers something unreadable.
+    /// When the command fails or answers something unreadable, or the API
+    /// refuses the claim.
     pub async fn claim(&self, agent: &str, seal: &[String]) -> CloudResult<NodeClaimed> {
         let target = self.claim_target(agent)?;
+        if let Some(api) = self.provider.managed_bootstrap() {
+            return self.claim_managed(api, agent, &target, seal).await;
+        }
         self.attach_plan_secrets(agent, &target).await;
         self.ensure_domain(agent, &target.machine.name).await;
         let node_token = random_token();
@@ -293,7 +299,7 @@ impl VmFleet {
 
     /// `agent`'s node holds `node_token` now and answered `claimed`: its
     /// machine is up and ready for work.
-    fn mark_claimed(&self, agent: &str, node_token: BoxdToken, claimed: &NodeClaimed) {
+    pub(super) fn mark_claimed(&self, agent: &str, node_token: BoxdToken, claimed: &NodeClaimed) {
         let mut machines = self.machines.lock();
         if let Some(entry) = machines.get_mut(agent) {
             entry.node_token = Some(node_token);

@@ -4,8 +4,8 @@
 
 use aura_launch::fixtures;
 use aura_launch::wire::{
-    AdvanceRequest, Capabilities, CleanupState, Code, EnrollRequest, ErrorBody, LaunchView, Next,
-    Phase, ReadyRequest, StartRequest,
+    AdvanceRequest, Capabilities, ClaimRequest, CleanupState, Code, EnrollRequest, ErrorBody,
+    LaunchView, Next, Phase, ReadyRequest, StartRequest,
 };
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -61,6 +61,7 @@ fn request_and_response_fixtures_hold_the_typed_wire() {
     round_trips::<AdvanceRequest>("requests/advance.json");
     round_trips::<ReadyRequest>("requests/ready.json");
     round_trips::<EnrollRequest>("requests/enroll.json");
+    round_trips::<ClaimRequest>("requests/claim.json");
     round_trips::<Capabilities>("responses/capabilities.json");
     round_trips::<LaunchView>("responses/launch_pending.json");
     round_trips::<LaunchView>("responses/launch_ready_server.json");

@@ -11,9 +11,9 @@ use crate::wire::messages::{
     ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
 };
 use crate::wire::{
-    AdvanceRequest, Capabilities, EnrollRequest, Ident, LaunchFailure, LaunchState, LaunchView,
-    MachineStatus, MachineView, MaskedTail, NodeToken, NodeView, Phase, PlanAccess, PlanChoice,
-    ReadyRequest, StartRequest,
+    AdvanceRequest, Capabilities, ClaimRequest, EnrollRequest, Ident, LaunchFailure, LaunchState,
+    LaunchView, MachineStatus, MachineView, MaskedTail, NodeToken, NodeView, Phase, PlanAccess,
+    PlanChoice, ReadyRequest, StartRequest,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -162,6 +162,14 @@ pub fn messages() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
             "requests/enroll.json",
             to_value(EnrollRequest {
                 protocol: 1,
+                node_token: node_token(),
+            })?,
+        ),
+        (
+            "requests/claim.json",
+            to_value(ClaimRequest {
+                protocol: 1,
+                agent: "d4".repeat(32),
                 node_token: node_token(),
             })?,
         ),

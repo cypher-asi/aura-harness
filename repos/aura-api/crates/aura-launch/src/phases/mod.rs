@@ -35,7 +35,7 @@ mod secure;
 pub mod sweep;
 
 pub use authorize::{Access, Caller};
-pub use lifecycle::{sleep, wake};
+pub use lifecycle::{reclaim, sleep, wake};
 pub use preflight::{Prerequisites, SCHEMA_NEEDED};
 pub use run::{advance, cancel, enroll, mark_ready, start, view, Failed};
 pub use sweep::sweep;

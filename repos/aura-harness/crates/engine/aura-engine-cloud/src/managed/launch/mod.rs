@@ -11,6 +11,7 @@
 
 mod lifecycle;
 mod receipt;
+mod reclaim;
 mod request;
 
 use std::collections::HashMap;
