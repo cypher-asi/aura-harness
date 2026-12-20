@@ -2,7 +2,7 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
-use crate::managed::model::plan_for;
+use crate::managed::model::{check_plan_binding, plan_for};
 use aura_config::BoxdToken;
 use aura_core_types::AgentId;
 
@@ -120,12 +120,29 @@ impl CloudHub {
             what: "managed machine",
             name: hex.clone(),
         })?;
-        if view.agent != hex || view.machine.labels.get(names::LABEL_AGENT) != Some(&hex) {
-            return Err(CloudError::Auth(
-                "The managed machine is not bound to this agent. Restart placement.".into(),
-            ));
-        }
-        match plan_for(model)? {
+        let check_agent = |view: &MachineView| {
+            if view.agent != hex || view.machine.labels.get(names::LABEL_AGENT) != Some(&hex) {
+                return Err(CloudError::Auth(
+                    "The managed machine is not bound to this agent. Restart placement.".into(),
+                ));
+            }
+            Ok(())
+        };
+        check_agent(&view)?;
+        let route = plan_for(model)?;
+        // The model endpoint requires a running VM. Reject a mismatched
+        // plan before waking, then authorize only the refreshed binding.
+        let view = if view.state.is_asleep() {
+            if let Some(kind) = route {
+                check_plan_binding(&view.machine, kind)?;
+            }
+            let awake = self.fleet.ensure_awake(&hex).await?;
+            check_agent(&awake)?;
+            awake
+        } else {
+            view
+        };
+        match route {
             Some(kind) => {
                 provider.renew(&view.machine, kind).await?;
                 Ok(None)
@@ -195,16 +212,22 @@ mod tests {
 
     async fn managed_hub() -> (
         Arc<CloudHub>,
-        UnboundedReceiver<serde_json::Value>,
+        UnboundedReceiver<(serde_json::Value, Option<crate::MachineStatus>)>,
         tokio::task::JoinHandle<()>,
         FakeProvider,
         tempfile::TempDir,
     ) {
+        let fake = FakeProvider::new();
+        crate::hub::tests::answer_claims(&fake, false);
+        let observed = fake.clone();
         let (tx, calls) = tokio::sync::mpsc::unbounded_channel();
         let app = Router::new().route(
             "/v1/cloud/vms",
             post(move |Json(body): Json<serde_json::Value>| async move {
-                tx.send(body).unwrap();
+                let status = observed
+                    .machine(body["name"].as_str().unwrap())
+                    .map(|m| m.status);
+                tx.send((body, status)).unwrap();
                 Json(json!({"token": "only.gateway.grant", "expires_in": 600}))
             }),
         );
@@ -212,7 +235,6 @@ mod tests {
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let dir = tempfile::tempdir().unwrap();
-        let fake = FakeProvider::new();
         let store = aura_store_db::RocksStore::open(dir.path().join("db"), false).unwrap();
         let mut hub = CloudHub::new(
             aura_config::CloudConfig::defaults(),
@@ -227,38 +249,65 @@ mod tests {
         (hub, calls, server, fake, dir)
     }
 
-    #[tokio::test]
-    async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() {
-        use crate::NewMachine;
-
-        let (hub, mut calls, server, fake, _dir) = managed_hub().await;
-        let agent = AgentId::new([1; 32]);
-        let other = AgentId::new([2; 32]);
-        let gateway = "aura-claude-opus-4-7";
-        assert!(hub.managed_model_token(agent, gateway).await.is_err());
-        let mut spec = NewMachine::named("aura-vm-test");
+    async fn adopt_sleeping(
+        hub: &CloudHub,
+        fake: &FakeProvider,
+        agent: AgentId,
+        agents: impl IntoIterator<Item = AgentId>,
+    ) {
+        let mut spec = crate::NewMachine::named("aura-vm-test");
         spec.labels
             .insert(names::LABEL_AGENT.into(), agent.to_hex());
         spec.labels.insert("aura.generation".into(), "a".repeat(64));
         fake.create(&spec, &MachineOrigin::Fresh).await.unwrap();
-        for id in [agent, other] {
+        fake.hibernate(&spec.name).await.unwrap();
+        for id in agents {
             hub.fleet
                 .adopt(&id.to_hex(), "0://a", "p", &spec.name, ("", vec![]), None)
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn failed_wake_prevents_a_model_grant() {
+        let (hub, calls, server, fake, _dir) = managed_hub().await;
+        let agent = AgentId::new([1; 32]);
+        adopt_sleeping(&hub, &fake, agent, [agent]).await;
+        fake.destroy("aura-vm-test").await.unwrap();
+        assert!(hub
+            .managed_model_token(agent, "aura-claude-opus-4-7")
+            .await
+            .is_err());
+        assert_eq!(fake.calls_matching("Wake(").len(), 1);
+        assert!(calls.is_empty());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() {
+        let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+        let agent = AgentId::new([1; 32]);
+        let other = AgentId::new([2; 32]);
+        let gateway = "aura-claude-opus-4-7";
+        assert!(hub.managed_model_token(agent, gateway).await.is_err());
+        adopt_sleeping(&hub, &fake, agent, [agent, other]).await;
         assert!(hub.managed_model_token(other, gateway).await.is_err());
         for model in ["gate", "claude/claude-opus-4-7", "chatgpt/gpt-5"] {
             assert!(hub.managed_model_token(agent, model).await.is_err());
         }
         assert!(calls.is_empty());
+        assert!(fake.calls_matching("Wake(").is_empty());
         let token = hub
             .managed_model_token(agent, gateway)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(token.expose(), "only.gateway.grant");
-        let call = calls.try_recv().unwrap();
+        let (call, status) = calls.try_recv().unwrap();
+        assert_eq!(status, Some(crate::MachineStatus::Running));
+        hub.managed_model_token(agent, gateway).await.unwrap();
+        assert_eq!(fake.calls_matching("Wake(").len(), 1);
         assert_eq!(call["agent"], agent.to_hex());
         assert_eq!(call["route"], json!({"kind": "gateway"}));
         server.abort();
