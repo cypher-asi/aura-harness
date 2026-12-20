@@ -1,9 +1,15 @@
 //! Exercise the hub entry points against a loopback node, never the fleet API.
+//!
+//! The hub no longer asks a node to save: it carries a managed member's
+//! checkpoint itself (`hub/checkpoint/carried.rs`, tested in
+//! `hub/tests/managed_checkpoint.rs`). The node's save operation is still
+//! part of the workspace API, so what its replies may and may not confirm
+//! is checked here by asking for it directly ([`node_save`]).
 use std::{sync::Arc, time::Duration};
 
 use crate::hub::tests::{adopt_machine_info, answer_claims, hub, local_machine};
 use crate::hub::CloudHub;
-use crate::work_recovery::MAX_REPLY;
+use crate::work_recovery::{WorkRequest, MAX_REPLY};
 use crate::FakeProvider;
 use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::checkpoint::{
@@ -89,6 +95,23 @@ impl Fixture {
     }
 }
 
+/// The node's own save of the fixture's member, asked over the workspace
+/// API as a restore is.
+async fn node_save(f: &Fixture, max_mb: u64, limit: Duration) -> Result<Saved, Failed> {
+    let member = f.agent.to_hex();
+    let operation = WorkRequest::Checkpoint {
+        member: member.clone(),
+        max_mb,
+    };
+    let asked = f
+        .hub
+        .managed_recovery(&member, "placed-node", operation, limit);
+    match asked.await? {
+        Report::Saved(saved) => Ok(saved),
+        other => Err(Failed::new(FailKind::Other, format!("{other:?}"))),
+    }
+}
+
 fn inspection(files: &[&str], commits: &[&str]) -> Response {
     axum::Json(json!({"result":"inspection", "uncommitted":files, "unpushed":commits}))
         .into_response()
@@ -141,13 +164,7 @@ async fn recovery_requests_deliver_the_matching_reports() {
     })
     .await;
     saved.refname = format!("refs/aura/wip/{}/main", f.agent.to_hex());
-    assert_eq!(
-        f.hub
-            .checkpoint_work(f.agent, 42, false, LIMIT)
-            .await
-            .unwrap(),
-        saved
-    );
+    assert_eq!(node_save(&f, 42, LIMIT).await.unwrap(), saved);
     assert_eq!(f.hub.restore_work(f.agent, LIMIT).await, restore);
     let member = f.agent.to_hex();
     f.assert_requests(&[
@@ -165,11 +182,7 @@ async fn checkpoint_failure_is_not_retried_over_exec() {
         )))
     })
     .await;
-    let error = f
-        .hub
-        .checkpoint_work(f.agent, 100, true, LIMIT)
-        .await
-        .unwrap_err();
+    let error = node_save(&f, 100, LIMIT).await.unwrap_err();
     assert_eq!(error.kind, FailKind::Auth);
     f.assert_requests(&[
         json!({"operation":"checkpoint", "member":f.agent.to_hex(), "max_mb":100}),
@@ -202,11 +215,7 @@ async fn unauthorized_unsupported_or_incomplete_replies_are_never_clean() {
 #[tokio::test]
 async fn wrong_operation_neither_confirms_a_save_nor_restores() {
     let f = Fixture::new(|_| inspection(&[], &[])).await;
-    assert!(f
-        .hub
-        .checkpoint_work(f.agent, 12, true, LIMIT)
-        .await
-        .is_err());
+    assert!(node_save(&f, 12, LIMIT).await.is_err());
     assert_eq!(
         f.hub.restore_work(f.agent, LIMIT).await.state,
         RestoreState::Failed
@@ -225,9 +234,7 @@ async fn a_stalled_checkpoint_is_unconfirmed_and_not_replayed() {
         Response::new(axum::body::Body::from_stream(stalled))
     })
     .await;
-    let result = f
-        .hub
-        .checkpoint_work(f.agent, 99, true, Duration::from_secs(1));
+    let result = node_save(&f, 99, Duration::from_secs(1));
     let error = tokio::time::timeout(LIMIT, result)
         .await
         .expect("caller deadline honored")
@@ -270,11 +277,7 @@ async fn kept_checkpoint_is_refused_without_waking_or_contacting_a_machine() {
 async fn old_nodes_and_missing_credentials_never_confirm_recovery() {
     for status in [StatusCode::NOT_FOUND, StatusCode::PRECONDITION_FAILED] {
         let f = Fixture::new(move |_| status.into_response()).await;
-        assert!(f
-            .hub
-            .checkpoint_work(f.agent, 42, true, LIMIT)
-            .await
-            .is_err());
+        assert!(node_save(&f, 42, LIMIT).await.is_err());
         assert_eq!(
             f.hub.restore_work(f.agent, LIMIT).await.state,
             RestoreState::Failed
@@ -298,9 +301,5 @@ async fn another_members_receipt_cannot_authorize_replacement() {
         }))
     })
     .await;
-    assert!(f
-        .hub
-        .checkpoint_work(f.agent, 42, true, LIMIT)
-        .await
-        .is_err());
+    assert!(node_save(&f, 42, LIMIT).await.is_err());
 }

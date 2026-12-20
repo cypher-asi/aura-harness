@@ -1,7 +1,9 @@
 //! Checkpoints of a cloud member's unshipped work, taken and restored on
 //! its machine (`docs/unshipped-work.md`).
 //!
-//! Managed members use the authenticated workspace API of their assigned node.
+//! A managed member's machine can't push, so the hub reads its work off
+//! the machine and saves it from the project ([`carried`]); a restore
+//! there still asks the assigned node's authenticated workspace API.
 //! For unmanaged members the hub runs `aura node checkpoint|restore --member <hex>` in the
 //! machine's workspace over boxd's exec API, which needs no node and
 //! reaches a stuck one; the command pushes to or fetches from `origin`
@@ -31,6 +33,10 @@ use super::unsaved::unreadable;
 use super::{managed_work, node_client::NodeClient, CloudHub};
 use crate::work_recovery::{WorkReply, WorkRequest};
 
+mod carried;
+mod on_origin;
+mod position;
+
 /// Longest a checkpoint before a machine sleeps may take.
 const BEFORE_SLEEP: Duration = Duration::from_secs(180);
 
@@ -43,6 +49,8 @@ pub type CheckpointResult = Result<Saved, Failed>;
 pub(super) struct SleepCheckpoints {
     members: Mutex<HashSet<AgentId>>,
     reports: Mutex<Vec<(AgentId, CheckpointResult)>>,
+    /// The saves the hub carries for managed members, one of each at a time
+    carrying: carried::Carrying,
 }
 
 impl CloudHub {
@@ -58,18 +66,13 @@ impl CloudHub {
     ) -> CheckpointResult {
         let hex = agent.to_hex();
         let machine = self.checkpoint_machine(agent, wake)?;
-        let report = if self.managed_fleet() {
-            let operation = WorkRequest::Checkpoint {
-                member: hex.clone(),
-                max_mb,
-            };
-            self.managed_recovery(&hex, &machine, operation, timeout)
-                .await?
-        } else {
-            let args = format!("node checkpoint --member {hex} --max-mb {max_mb}");
-            self.run_aura(&machine, &hex, &args, timeout).await?
-        };
-        match report {
+        if self.managed_fleet() {
+            return self
+                .carry_checkpoint(agent, &machine, max_mb, timeout)
+                .await;
+        }
+        let args = format!("node checkpoint --member {hex} --max-mb {max_mb}");
+        match self.run_aura(&machine, &hex, &args, timeout).await? {
             Report::Saved(saved) => Ok(saved),
             Report::Failed(failed) => Err(failed),
             Report::Restore(_) => Err(Failed::new(
@@ -101,6 +104,13 @@ impl CloudHub {
         match result {
             Ok(Report::Restore(restore)) => restore,
             Ok(_) => failed("the machine answered with a checkpoint".to_string()),
+            // The hub can't restore there either, but it can say what the
+            // member's checkpoint is to the machine ([`on_origin`]).
+            Err(why) if self.managed_fleet() => {
+                let told = self.unrestored(agent, &machine, &why.message);
+                let told = tokio::time::timeout(timeout, told).await;
+                told.unwrap_or_else(|_| failed(why.message.into()))
+            }
             Err(why) => failed(why.message.into()),
         }
     }
@@ -114,6 +124,15 @@ impl CloudHub {
         operation: WorkRequest,
         timeout: Duration,
     ) -> Result<WorkReply, Failed> {
+        let node = self.managed_node(hex, machine)?;
+        managed_work::request(&node, operation, timeout)
+            .await
+            .map_err(|why| Failed::new(FailKind::Other, why.to_string()))
+    }
+
+    /// A client of `hex`'s node on `machine`, by the placement's own
+    /// authenticated claim.
+    pub(super) fn managed_node(&self, hex: &str, machine: &str) -> Result<NodeClient, Failed> {
         let (claimed, token) = self
             .fleet
             .claimed_machine(hex)
@@ -132,13 +151,10 @@ impl CloudHub {
                 )
             })?;
         let base = claimed.url();
-        let node = NodeClient::new(claimed.name, base, token);
-        managed_work::request(&node, operation, timeout)
-            .await
-            .map_err(|why| Failed::new(FailKind::Other, why.to_string()))
+        Ok(NodeClient::new(claimed.name, base, token))
     }
 
-    async fn managed_recovery(
+    pub(super) async fn managed_recovery(
         &self,
         hex: &str,
         machine: &str,

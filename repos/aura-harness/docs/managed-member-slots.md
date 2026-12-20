@@ -36,7 +36,35 @@ Two more things a seeded workspace lacks are stood in for on the machine. Git ha
 - **A new machine with an app from before this:** the ship fails, since the app does not know the call. Update and restart the app.
 - **A machine from before this with a current app:** its `git_ship` still reports "queued" without asking. The hub then does the same steps when the queue's admission sees the push. Its node has no bundle route, and a managed machine's node is installed at launch and can't be updated in place, so the hub reads the branch another way: every node serves its workspace's files, and a commit git has not packed yet is one file per object under `.git/objects`. The hub reads the shipped commit's own object, then the objects it reaches that the project lacks, has git store each one and checks that the id git gives it is the id it was read under, and takes the branch from the scratch repository they are kept in (`hub/pull/loose.rs`, `delta/loose.rs`). At most 5,000 objects and 64 MiB are read. The commit's own file is read even when the project already has the commit (under a ref someone made by hand, say): the file is what shows the machine holds it, and the branch is then published like any other. A commit the project has and the machine gives no file for is published only when `origin` has it already. A machine whose git packed its objects (it does so on its own only after several thousand loose ones) can't be read this way; the hub then refuses the entry and sends the agent an urgent notice saying the branch was not queued and why. Commits left on such a machine by ships that failed before this come off the same way: the member calls `git_ship` again.
 
-Not covered yet: a managed machine never receives the target's newer commits, so each branch it ships starts from the commit it was seeded at and a conflict with the target can't be resolved there; and the hub's list of a machine's "unpushed" commits (`cloud_status`) does not know what was published this way. A pull or recall brings the pinned branch home through the same node route; task branches that were never shipped are not listed on a managed machine and stay there. Checkpoints of uncommitted work on managed machines are a separate matter (`managed-node-broker.md`).
+Not covered yet: a managed machine never receives the target's newer commits, so each branch it ships starts from the commit it was seeded at and a conflict with the target can't be resolved there; and the hub's list of a machine's "unpushed" commits (`cloud_status`) does not know what was published this way. A pull or recall brings the pinned branch home through the same node route; task branches that were never shipped are not listed on a managed machine and stay there.
+
+## Checkpoints from a managed machine
+
+A checkpoint (`docs/unshipped-work.md` at the top of the repo) is a push to `origin`, which a managed machine can't make. The node's own save hands the commit to a recovery broker on the machine's host (`managed-node-broker.md`); no machine has that broker, so every save through it was refused with "managed repository recovery access unavailable or unverified". The hub carries the checkpoint instead, as it carries a ship, with routes every node has (`hub/checkpoint/carried.rs`):
+
+1. It reads where the workspace is from its git files (`.git/HEAD`, the branch's ref file or `packed-refs`) over `/api/read-file-part`.
+2. It asks the node for the working tree as a git tree (`GET /v1/workspace/patch`, the route a pull uses; only the tree's id is used), and reads `HEAD` again: a branch that moved meanwhile is read once more.
+3. It brings what the project lacks into it: the branch as a bundle where the node has that route and the branch is an `aura/` one, everything else from the machine's object files, each object stored by git and kept only under the id it was asked for (`hub/pull/loose/work.rs`). The work is kept at `refs/aura-cloud/carried/<member>` until the checkpoint is confirmed.
+4. It commits the tree on the branch tip with the previous checkpoint as second parent, pushes `refs/aura/wip/<member>/<branch>` without force with the user's own git credentials and confirms it with `ls-remote` (`git_tool::checkpoint::checkpoint_carried`). No branch, index or working tree file of the project changes.
+
+What a checkpoint taken this way leaves out is listed as skipped, never passed over:
+
+- A file larger than 32 MiB, files past the project's checkpoint size limit, and files past the 64 MiB one read may take. Commits and folders are never left out; a read that can't hold them fails.
+- `.env` and `.env.*` files the workspace changed, which the node's tree never holds. The node is asked which files changed (the inspect operation); a node that can't say leaves this unchecked.
+
+What can't be saved this way fails with its reason, and nothing is pushed:
+
+- **Packed objects.** Object files are all a node from before the bundle route gives, and git packs them after several thousand (or on `git gc`). The member ships its branch instead. On a current node only a file that was staged and then packed is affected.
+- **A node whose patch names no tree** (older than any managed slot in use).
+- **More than 5,000 new objects** in one read.
+
+A save that failed after the work reached the project leaves it at `refs/aura-cloud/carried/<member>` on this computer.
+
+It costs a patch of everything since the seeded commit on every checkpoint, since that is the route's answer, and one request per object on a node without the bundle route: the first checkpoint of a long branch there is the slow one, later ones read only what is new.
+
+Restoring a checkpoint onto a managed machine still needs the broker, so it does not happen. A member placed on a freshly seeded machine while `origin` holds a checkpoint of its work is told so at its next turn (the checkpoint, its time, and to ask its coordinator to recover it) instead of starting over unaware; a machine that already holds the checkpoint, or has work of its own, is left as it is and nothing is said (`hub/checkpoint/on_origin.rs`).
+
+`git_checkpoint` called by a member on a managed machine still answers `no_origin`: the tool does not ask the hub yet. The app's own checkpoints (after commits, at the end of turns, on a timer, before a machine sleeps or is replaced) are the ones that save its work.
 
 ## Reaching a managed machine again
 

@@ -1,5 +1,7 @@
 //! Git objects taken one by one into a scratch repository beside the
-//! project: how a branch comes off a machine whose node can't bundle it.
+//! project: how a branch comes off a machine whose node can't bundle it,
+//! and how a machine's uncommitted work comes off any machine for a
+//! checkpoint.
 //!
 //! A node from before the bundle route still serves its workspace's
 //! files, and a commit git has not packed yet is a file per object under
@@ -16,6 +18,7 @@
 //! - An object's size is bounded before and after it is inflated.
 //! - All of it is blocking IO: call it from `spawn_blocking`.
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -44,6 +47,9 @@ impl ObjectKind {
         }
     }
 }
+
+/// Where [`Scratch::carry`] keeps the commit that holds a machine's work.
+pub const CARRIER_REF: &str = "refs/heads/carried";
 
 /// A bare repository that sees the project's objects and takes new ones.
 pub struct Scratch {
@@ -89,12 +95,23 @@ impl Scratch {
 
     /// `git args` here, fed `input`; its standard output.
     fn fed(&self, args: &[&str], input: &[u8]) -> CloudResult<Vec<u8>> {
+        self.fed_with(args, input, &[])
+    }
+
+    /// [`Self::fed`] with `env` set for git.
+    fn fed_with(
+        &self,
+        args: &[&str],
+        input: &[u8],
+        env: &[(&str, &std::ffi::OsStr)],
+    ) -> CloudResult<Vec<u8>> {
         let failed = |err| CloudError::io(format!("run git {}", args.join(" ")), err);
         let mut child = Command::new("git")
             .arg("-C")
             .arg(self.path())
             .args(NO_REPO_PROGRAMS)
             .args(args)
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -178,6 +195,112 @@ impl Scratch {
         )?;
         Ok(())
     }
+
+    /// `tree` without the files whose object is one of `left_out`: the
+    /// tree to keep, and the paths of the files it lacks. `tree` itself
+    /// when it names none of them.
+    ///
+    /// # Errors
+    ///
+    /// When `tree` can't be listed, or a file kept is not here.
+    pub fn without(
+        &self,
+        tree: &str,
+        left_out: &HashSet<String>,
+    ) -> CloudResult<(String, Vec<String>)> {
+        if !is_object_id(tree) {
+            return Err(self.refuse(format!("refusing tree {tree:?}")));
+        }
+        if left_out.is_empty() {
+            return Ok((tree.to_string(), Vec::new()));
+        }
+        let listed = self.fed(&["ls-tree", "-r", "-z", tree], &[])?;
+        let mut kept = Vec::with_capacity(listed.len());
+        let mut paths = Vec::new();
+        for entry in listed.split(|byte| *byte == 0).filter(|e| !e.is_empty()) {
+            let tab = entry.iter().position(|byte| *byte == b'\t');
+            let (meta, path) = entry.split_at(tab.unwrap_or(entry.len()));
+            let id = meta.rsplit(|byte| *byte == b' ').next().unwrap_or_default();
+            if left_out.contains(String::from_utf8_lossy(id).as_ref()) {
+                let path = path.get(1..).unwrap_or_default();
+                paths.push(String::from_utf8_lossy(path).into_owned());
+            } else {
+                kept.extend_from_slice(entry);
+                kept.push(0);
+            }
+        }
+        // `ls-tree`'s own lines are what `--index-info` takes; the index
+        // is this repository's, which has no other use for one.
+        let index = self.dir.path().join("carried.index");
+        let _ = std::fs::remove_file(&index);
+        let env = [("GIT_INDEX_FILE", index.as_os_str())];
+        self.fed_with(&["update-index", "-z", "--index-info"], &kept, &env)?;
+        let written = self.fed_with(&["write-tree"], &[], &env)?;
+        Ok((String::from_utf8_lossy(&written).trim().to_string(), paths))
+    }
+
+    /// Commit `tree` on `head` and keep the commit at [`CARRIER_REF`],
+    /// for the project to fetch both from here.
+    ///
+    /// # Errors
+    ///
+    /// When an id is unsafe, or `head` or `tree` is not here.
+    pub fn carry(&self, head: &str, tree: &str) -> CloudResult<()> {
+        if !is_object_id(head) || !is_object_id(tree) {
+            return Err(self.refuse(format!("refusing {tree:?} on {head:?}")));
+        }
+        let who = std::ffi::OsStr::new("aura");
+        let mail = std::ffi::OsStr::new("aura@localhost");
+        let env = [
+            ("GIT_AUTHOR_NAME", who),
+            ("GIT_AUTHOR_EMAIL", mail),
+            ("GIT_COMMITTER_NAME", who),
+            ("GIT_COMMITTER_EMAIL", mail),
+        ];
+        let args = ["commit-tree", tree, "-p", head, "-m", "carried work"];
+        let made = self.fed_with(&args, &[], &env)?;
+        let commit = String::from_utf8_lossy(&made).trim().to_string();
+        git(self.path(), &["update-ref", CARRIER_REF, &commit])?;
+        Ok(())
+    }
+}
+
+/// The kind and size a loose object's inflated bytes start with, and
+/// where its body starts in them.
+fn header(whole: &[u8]) -> Result<(ObjectKind, u64, usize), &'static str> {
+    let nul = whole
+        .iter()
+        .position(|byte| *byte == 0)
+        .ok_or("not a git object file")?;
+    let header = std::str::from_utf8(&whole[..nul]).map_err(|_| "not a git object file")?;
+    let (kind, size) = header.split_once(' ').ok_or("not a git object file")?;
+    let kind = match kind {
+        "commit" => ObjectKind::Commit,
+        "tree" => ObjectKind::Tree,
+        "blob" => ObjectKind::Blob,
+        _ => return Err("neither a commit, a tree nor a file"),
+    };
+    let size: u64 = size.parse().map_err(|_| "not a git object file")?;
+    Ok((kind, size, nul + 1))
+}
+
+/// The kind and inflated size of the loose object file that starts with
+/// `start`, read from its first bytes alone; `None` when they are no
+/// such file's.
+#[must_use]
+pub fn peek(start: &[u8]) -> Option<(ObjectKind, u64)> {
+    let mut first = [0u8; 40];
+    let mut inflated = flate2::read::ZlibDecoder::new(start);
+    let mut got = 0;
+    // A file cut short still gives its first bytes before it fails.
+    while got < first.len() {
+        match inflated.read(&mut first[got..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => got += n,
+        }
+    }
+    let (kind, size, _) = header(&first[..got]).ok()?;
+    Some((kind, size))
 }
 
 /// The object in the bytes of a loose object file (`raw`): its kind and
@@ -193,23 +316,11 @@ pub fn inflate(raw: &[u8], limit: u64) -> Result<(ObjectKind, Vec<u8>), &'static
         .take(limit.saturating_add(64))
         .read_to_end(&mut whole)
         .map_err(|_| "not a git object file")?;
-    let nul = whole
-        .iter()
-        .position(|byte| *byte == 0)
-        .ok_or("not a git object file")?;
-    let header = std::str::from_utf8(&whole[..nul]).map_err(|_| "not a git object file")?;
-    let (kind, size) = header.split_once(' ').ok_or("not a git object file")?;
-    let kind = match kind {
-        "commit" => ObjectKind::Commit,
-        "tree" => ObjectKind::Tree,
-        "blob" => ObjectKind::Blob,
-        _ => return Err("neither a commit, a tree nor a file"),
-    };
-    let size: u64 = size.parse().map_err(|_| "not a git object file")?;
+    let (kind, size, start) = header(&whole)?;
     if size > limit {
         return Err("larger than an object read from a machine may be");
     }
-    let body = whole.split_off(nul + 1);
+    let body = whole.split_off(start);
     if body.len() as u64 != size {
         return Err("not the size it says");
     }

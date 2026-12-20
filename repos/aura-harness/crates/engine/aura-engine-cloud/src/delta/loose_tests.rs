@@ -147,3 +147,88 @@ fn a_tree_names_its_entries_but_a_submodules_commit() {
     assert!(children(ObjectKind::Commit, b"\nno tree", 40).is_err());
     assert_eq!(children(ObjectKind::Blob, b"tree x", 40), Ok(Vec::new()));
 }
+
+/// Take `id` and what it reaches into `scratch` as [`take`] does, but
+/// the object `left`.
+fn take_but(scratch: &Scratch, machine: &Path, id: &str, left: &str) {
+    let mut wanted = scratch.missing(&[id.to_string()]).expect("missing");
+    while let Some(id) = wanted.pop().filter(|id| id != left) {
+        let (kind, body) = inflate(&object_file(machine, &id), 1 << 20).expect("inflate");
+        let named = children(kind, &body, id.len()).expect("children");
+        scratch.store(&id, kind, &body).expect("store");
+        wanted.extend(scratch.missing(&named).expect("missing"));
+    }
+}
+
+#[test]
+fn a_machines_working_tree_is_carried_into_the_project_without_what_was_left_out() {
+    const MEMBER: &str = "ab12";
+    let (_root, project, machine, head) = machine_ahead();
+    std::fs::write(machine.join("notes.md"), "uncommitted").expect("write");
+    std::fs::write(machine.join("a big one.bin"), "too large to read").expect("write");
+    sh(&machine, &["add", "-A"]);
+    let tree = out(&machine, &["write-tree"]);
+    let big = out(&machine, &["rev-parse", &format!("{tree}:a big one.bin")]);
+    let scratch = Scratch::beside(&project).expect("scratch");
+    take(&scratch, &machine, &head);
+    take_but(&scratch, &machine, &tree, &big);
+    let kept = format!("{}/{MEMBER}", crate::delta::CARRIED_REFS);
+    let fetch = || crate::delta::fetch_carried(&project, scratch.path(), CARRIER_REF, MEMBER);
+
+    // A tree with a file that was not read can't reach the project.
+    scratch.carry(&head, &tree).expect("committed");
+    assert!(fetch().is_err(), "an object is missing");
+
+    let none = HashSet::new();
+    assert_eq!(
+        scratch.without(&tree, &none).expect("whole"),
+        (tree.clone(), Vec::new())
+    );
+    let (smaller, paths) = scratch
+        .without(&tree, &HashSet::from([big]))
+        .expect("rewritten");
+    assert_eq!(paths, ["a big one.bin"]);
+    scratch.carry(&head, &smaller).expect("committed");
+    fetch().expect("fetched");
+    assert_eq!(out(&project, &["rev-parse", &format!("{kept}^")]), head);
+    assert_eq!(
+        out(&project, &["rev-parse", &format!("{kept}^{{tree}}")]),
+        smaller
+    );
+    assert_eq!(
+        out(&project, &["ls-tree", "-r", "--name-only", &kept]),
+        "a.rs\nnotes.md\nsrc/new.rs"
+    );
+    assert_eq!(out(&project, &["status", "--porcelain"]), "");
+    assert_eq!(out(&project, &["branch", "--list"]), "* main");
+
+    crate::delta::drop_carried(&project, MEMBER).expect("dropped");
+    assert_eq!(
+        out(&project, &["for-each-ref", crate::delta::CARRIED_REFS]),
+        ""
+    );
+    for (source_ref, member) in [("refs/tags/v1", MEMBER), (CARRIER_REF, "../x")] {
+        let refused = crate::delta::fetch_carried(&project, scratch.path(), source_ref, member);
+        assert!(refused.is_err(), "{source_ref} for {member}");
+    }
+    assert!(scratch.carry("HEAD", &smaller).is_err());
+}
+
+#[test]
+fn the_start_of_an_object_file_says_what_it_is_and_how_large() {
+    let (_root, _project, machine, head) = machine_ahead();
+    let body = "x".repeat(200_000);
+    std::fs::write(machine.join("large.txt"), &body).expect("write");
+    let blob = out(&machine, &["hash-object", "-w", "large.txt"]);
+    let raw = object_file(&machine, &blob);
+    assert_eq!(peek(&raw), Some((ObjectKind::Blob, 200_000)));
+    assert_eq!(
+        peek(&raw[..raw.len().min(24)]),
+        Some((ObjectKind::Blob, 200_000)),
+        "a file's first part is enough"
+    );
+    let commit = object_file(&machine, &head);
+    assert!(matches!(peek(&commit), Some((ObjectKind::Commit, _))));
+    assert_eq!(peek(b"not zlib"), None);
+    assert_eq!(peek(&[]), None);
+}

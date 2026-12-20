@@ -49,22 +49,34 @@ pub(super) struct Tree {
     pub(super) skipped: Vec<String>,
 }
 
-/// A scratch copy of the index, removed when dropped.
-struct Scratch(PathBuf);
+/// A scratch index, removed when dropped.
+pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
+    /// A scratch copy of `root`'s index.
     async fn new(root: &Path) -> Result<Self, GitToolError> {
+        let (index, scratch) = Self::beside_index(root).await?;
+        if tokio::fs::try_exists(&index).await.unwrap_or(false) {
+            tokio::fs::copy(&index, &scratch.0)
+                .await
+                .map_err(|e| GitToolError::Spawn("checkpoint scratch index", e))?;
+        }
+        Ok(scratch)
+    }
+
+    /// A scratch index with nothing in it yet, for a tree read into it.
+    pub(super) async fn empty(root: &Path) -> Result<Self, GitToolError> {
+        Ok(Self::beside_index(root).await?.1)
+    }
+
+    /// `root`'s index, and a scratch one named beside it.
+    async fn beside_index(root: &Path) -> Result<(PathBuf, Self), GitToolError> {
         let index = git(root, "rev-parse", &["--git-path", "index"]).await?;
         let index = root.join(index);
         let n = SCRATCH.fetch_add(1, Ordering::Relaxed);
         let name = format!("aura-checkpoint-{}-{n}.index", std::process::id());
         let path = index.with_file_name(name);
-        if tokio::fs::try_exists(&index).await.unwrap_or(false) {
-            tokio::fs::copy(&index, &path)
-                .await
-                .map_err(|e| GitToolError::Spawn("checkpoint scratch index", e))?;
-        }
-        Ok(Self(path))
+        Ok((index, Self(path)))
     }
 }
 
@@ -124,7 +136,7 @@ pub(super) async fn build_tree(
 }
 
 /// The paths of a `-z` listing.
-fn paths_z(out: &str) -> Vec<String> {
+pub(super) fn paths_z(out: &str) -> Vec<String> {
     out.split('\0')
         .filter(|path| !path.is_empty())
         .map(str::to_string)

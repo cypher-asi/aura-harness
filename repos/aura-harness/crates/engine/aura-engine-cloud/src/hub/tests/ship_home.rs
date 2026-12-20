@@ -19,7 +19,7 @@ const OTHERS: &str = "aura/their-task-rus204";
 
 /// What a node answers for `branch` of `workspace`: its commits past
 /// what the hub seeded, bundled, as the node's route does.
-fn bundled(workspace: &Path, branch: &str) -> Response {
+pub(super) fn bundled(workspace: &Path, branch: &str) -> Response {
     let refname = format!("refs/heads/{branch}");
     let git = |args: &[&str]| {
         std::process::Command::new("git")
@@ -53,7 +53,7 @@ fn bundled(workspace: &Path, branch: &str) -> Response {
 
 /// A part of file `path` under `workspace`, as a node's
 /// `/api/read-file-part` answers: the bytes and the file's whole size.
-fn file_part(workspace: &Path, query: &HashMap<String, String>) -> Response {
+pub(super) fn file_part(workspace: &Path, query: &HashMap<String, String>) -> Response {
     let number = |key: &str| query.get(key).and_then(|n| n.parse::<usize>().ok());
     let path = query.get("path").map_or("", String::as_str);
     let Ok(bytes) = std::fs::read(workspace.join(path)) else {

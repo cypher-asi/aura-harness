@@ -44,7 +44,9 @@ pub use seed::{
     BRANCH_BUNDLE_LIMIT, BRANCH_BUNDLE_PATH, BRANCH_COUNT_HEADER, BRANCH_TIP_HEADER, SEED_IDLE,
     SEED_LIMIT, SEED_PATH,
 };
-pub use shipped::{fetch_shipped, SHIPPED_REFS};
+pub use shipped::{
+    drop_carried, fetch_carried, fetch_shipped, tree_of, CARRIED_REFS, SHIPPED_REFS,
+};
 pub(crate) use source::on_origin;
 pub use source::{
     build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,

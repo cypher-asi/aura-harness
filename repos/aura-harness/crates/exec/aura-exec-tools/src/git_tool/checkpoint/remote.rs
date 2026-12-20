@@ -10,6 +10,9 @@
 //! flagged untracked files. A checkpoint is confirmed only when
 //! `ls-remote` shows the ref at the commit pushed; the local ref of the
 //! same name then records it, so an unchanged workspace needs no network.
+//!
+//! The same run saves work that is not in a working tree here but was
+//! brought into the repository as a commit and a tree ([`super::carried`]).
 
 use std::path::Path;
 
@@ -17,6 +20,7 @@ use super::super::push::{
     stderr_looks_remote_exhausted, stderr_looks_transient, stderr_looks_unauthorized,
 };
 use super::super::GitToolError;
+use super::carried::Carried;
 use super::snapshot::{build_tree, commit, head_of, message, Head, Tree};
 use super::{
     git, git_env, git_ok, is_member_id, scan, unsaved_lists, wip_ref, CheckpointRequest, FailKind,
@@ -40,12 +44,25 @@ pub async fn checkpoint(root: &Path, request: &CheckpointRequest) -> Result<Save
         ));
     }
     let head = head_of(root).await?;
-    let (ahead, dirty) = unsaved_lists(root).await.map_err(|error| {
+    let unsaved = unsaved_lists(root).await.map_err(|error| {
         Failed::new(
             FailKind::Other,
             format!("could not check workspace: {error}"),
         )
     })?;
+    save(root, request, &head, unsaved, None).await
+}
+
+/// Push and confirm the checkpoint of `head` from `root`, whose unsaved
+/// commits and files are `(ahead, dirty)`: of `root`'s working tree, or
+/// of the tree `given` names.
+pub(super) async fn save(
+    root: &Path,
+    request: &CheckpointRequest,
+    head: &Head,
+    (ahead, dirty): (Vec<String>, Vec<String>),
+    given: Option<&Carried>,
+) -> Result<Saved, Failed> {
     let unsaved = |failed: Failed| Failed {
         branch: Some(head.branch.clone()),
         head: Some(head.head.clone()),
@@ -66,7 +83,8 @@ pub async fn checkpoint(root: &Path, request: &CheckpointRequest) -> Result<Save
         root,
         request,
         refname: wip_ref(&request.member, &head.branch),
-        head: &head,
+        head,
+        given,
         drop: Vec::new(),
         attempts: 0,
     };
@@ -103,6 +121,7 @@ pub async fn prepare_local(root: &Path, request: &CheckpointRequest) -> Result<S
                 request,
                 head: &head,
                 refname: wip_ref(&request.member, &head.branch),
+                given: None,
                 drop: Vec::new(),
                 attempts: 1,
             };
@@ -154,6 +173,8 @@ struct Run<'a> {
     request: &'a CheckpointRequest,
     refname: String,
     head: &'a Head,
+    /// The tree to checkpoint instead of `root`'s working tree
+    given: Option<&'a Carried>,
     /// Untracked files left out after the remote refused them
     drop: Vec<String>,
     attempts: u32,
@@ -216,9 +237,11 @@ impl Run<'_> {
     /// checkpoint when the remote holds this state already.
     async fn make(&self, previous: Option<&Previous>) -> Result<Result<Made, Saved>, Failed> {
         let other = |e: GitToolError| Failed::new(FailKind::Other, e.to_string());
-        let tree = build_tree(self.root, self.request.max_bytes, &self.drop)
-            .await
-            .map_err(other)?;
+        let tree = match self.given {
+            None => build_tree(self.root, self.request.max_bytes, &self.drop).await,
+            Some(carried) => carried.tree_without(self.root, &self.drop).await,
+        }
+        .map_err(other)?;
         if let Some(previous) = previous.filter(|p| p.head == self.head.head && p.tree == tree.tree)
         {
             return Ok(Err(self.saved(
@@ -229,7 +252,10 @@ impl Run<'_> {
                 true,
             )));
         }
-        let flagged = scan::scan(self.root, &tree.tree).await;
+        let flagged = match self.given {
+            None => scan::scan(self.root, &tree.tree).await,
+            Some(carried) => scan::scan_tree(self.root, &carried.head, &tree.tree).await,
+        };
         let regressed = match previous {
             Some(previous) => !is_ancestor(self.root, &previous.head, &self.head.head).await,
             None => false,
