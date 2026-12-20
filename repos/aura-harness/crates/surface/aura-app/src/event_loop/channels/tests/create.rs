@@ -319,6 +319,16 @@ fn the_coordinator_is_told_how_to_reach_a_busy_member() {
     }
 }
 
+/// Archiving a member is the coordinator's to decide; only a machine
+/// replace that would lose work still goes to the user.
+#[test]
+fn the_coordinator_is_told_archiving_is_its_own_call() {
+    let rules = super::super::prompt::COORDINATOR_RULES;
+    assert!(rules.contains("Archiving is your call, never the user's"));
+    assert!(rules.contains("its answer names anything it couldn't save"));
+    assert!(rules.contains("`cloud_replace`") && rules.contains("`accept_loss`"));
+}
+
 #[test]
 fn coordinator_turns_are_not_sent_back_to_their_todos() {
     let fixture = fixture("unused");

@@ -10,6 +10,10 @@
 //!   [`crate::event_loop::inbox::archived_member`] to unarchive).
 //! - What costs the user money, `fallback_zos`, needs `user_approved`:
 //!   the coordinator asked the user first.
+//! - An `archive` is the coordinator's own call and is never refused for
+//!   unsaved work: the member's work is checkpointed first, and what
+//!   couldn't be saved is in the answer, the member's chat and the
+//!   channel ([`crate::event_loop::checkpoints::unsaved`]).
 //! - It doesn't wake its caller: the caller's assignments to a member it
 //!   archives or stops are taken back first, so nobody tells it what it
 //!   did. Each member's chat says what was done to it.
@@ -22,6 +26,7 @@ mod tests;
 pub(crate) use desk::{MemberAction, MemberAsk, MemberDesk, RETRY_EVERY};
 
 use crate::agent_definitions::MANAGE_MEMBERS_TOOL_NAME;
+use crate::event_loop::checkpoints::unsaved::{self, Unsaved};
 use crate::event_loop::inbox;
 use crate::event_loop::subagents::AgentHub;
 use crate::event_loop::HubLink;
@@ -48,19 +53,18 @@ const NOT_COORDINATOR: &str = "only a channel's coordinator acts on its members"
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MANAGE_MEMBERS_TOOL_NAME,
-        "Act on channel members: `archive` (saves unshipped work; `accept_loss` only with the \
-         user's yes), `unarchive`, `stop` a turn or cancel a start (releases its machine and \
-         takes back your work), `retry` a hold, `move_local` or `move_cloud` (request, not \
-         confirmation), `fallback_zos` spend zOS credits at a Claude plan limit (only with the \
-         user's yes and `user_approved`), `fallback_off`.",
+        "Act on channel members: `archive` (saves unshipped work first, then archives either \
+         way; the answer says what wasn't saved), `unarchive`, `stop` a turn or cancel a start \
+         (releases its machine and takes back your work), `retry` a hold, `move_local` or \
+         `move_cloud` (request, not confirmation), `fallback_zos` spend zOS credits at a Claude \
+         plan limit (only with the user's yes and `user_approved`), `fallback_off`.",
         json!({
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": MemberAction::NAMES},
                 "members": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_MEMBERS},
                 "reason": {"type": "string"},
-                "user_approved": {"type": "boolean"},
-                "accept_loss": {"type": "boolean"}
+                "user_approved": {"type": "boolean"}
             },
             "required": ["action", "members"]
         }),
@@ -75,8 +79,6 @@ struct Args {
     reason: Option<String>,
     #[serde(default)]
     user_approved: bool,
-    #[serde(default)]
-    accept_loss: bool,
 }
 
 /// `manage_members`.
@@ -138,12 +140,24 @@ async fn run(hub: &Arc<AgentHub>, caller: AgentId, args: &Args) -> Result<Value,
             Err(why) => outcomes.push((target.to_string(), Err(why))),
         }
     }
+    let mut left = Vec::new();
     if args.action == MemberAction::Archive {
-        found = saved_first(hub, found, args.accept_loss, &mut outcomes).await;
+        left = saved_first(hub, &found).await;
     }
     if !found.is_empty() {
         let members = found.iter().map(|(member, _)| *member).collect();
-        let done = ask_loop(hub, caller, args, members).await?;
+        let asked = ask_loop(hub, caller, args, members).await;
+        // Said even when the loop's answer was lost: the archive may
+        // have gone through.
+        let unsaved = show_unsaved(hub, left).await;
+        let done = asked?.into_iter().zip(&found).map(|(outcome, (id, _))| {
+            let lost = unsaved.iter().find(|(member, _)| member == id);
+            match (outcome, lost) {
+                (Ok(done), Some((_, lost))) => Ok(format!("{done}; not saved: {lost}")),
+                (outcome, _) => outcome,
+            }
+        });
+        let done: Vec<_> = done.collect();
         outcomes.extend(found.into_iter().map(|(_, name)| name).zip(done));
     }
     Ok(json!({"action": args.action.as_str(), "results": grouped(&outcomes)}))
@@ -166,24 +180,34 @@ pub(crate) async fn check_move_member(
     }
 }
 
-/// The members of `found` whose unshipped work is checkpointed on the
-/// remote, or nothing of it at stake, or its loss accepted (R2); the
-/// others' refusals go to `outcomes`.
-async fn saved_first(
-    hub: &AgentHub,
-    found: Vec<(AgentId, String)>,
-    accept_loss: bool,
-    outcomes: &mut Vec<(String, Result<String, String>)>,
-) -> Vec<(AgentId, String)> {
-    use crate::event_loop::checkpoints::{guard, Transition};
-    let mut kept = Vec::with_capacity(found.len());
-    for (member, name) in found {
-        match guard(hub, member, Transition::Archive, accept_loss).await {
-            Ok(_) => kept.push((member, name)),
-            Err(blocked) => outcomes.push((name, Err(blocked.describe()))),
+/// Checkpoint each of `found` before it is archived (R2). None is held
+/// back: returns the members whose archive goes ahead with work the
+/// remote doesn't have, and what that work is.
+async fn saved_first(hub: &AgentHub, found: &[(AgentId, String)]) -> Vec<(AgentId, Unsaved)> {
+    let mut left = Vec::new();
+    for &(member, _) in found {
+        if let Some(unsaved) = unsaved::save_before_archive(hub, member).await {
+            left.push((member, unsaved));
         }
     }
-    kept
+    left
+}
+
+/// Say in the chat and channel of each of `left` that is archived now
+/// what its archive went ahead without. Returns that, per member, for
+/// the caller's answer.
+async fn show_unsaved(hub: &AgentHub, left: Vec<(AgentId, Unsaved)>) -> Vec<(AgentId, String)> {
+    let mut said = Vec::with_capacity(left.len());
+    for (member, unsaved) in left {
+        let archived = crate::event_loop::subagents::lock(&hub.registry)
+            .find(member)
+            .is_some_and(|agent| agent.archived);
+        if archived {
+            unsaved::show(hub, member, &unsaved.note()).await;
+            said.push((member, unsaved.sentence()));
+        }
+    }
+    said
 }
 
 /// Why the call is refused before any member is looked up.

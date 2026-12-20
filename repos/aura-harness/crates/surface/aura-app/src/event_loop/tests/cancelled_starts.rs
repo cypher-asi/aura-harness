@@ -17,7 +17,7 @@ use aura_store_db::NewChannel;
 use tokio::sync::oneshot;
 
 /// The machine a placed start got.
-const MACHINE: &str = "aura-eng9-1efc";
+pub(super) const MACHINE: &str = "aura-eng9-1efc";
 
 /// Do `action` to `member` as `coordinator`. Returns its outcome.
 async fn act(
@@ -353,7 +353,10 @@ async fn taking_back_the_only_work_of_a_starting_member_says_its_start_was_cance
 
 /// A cloud hub on fake boxd on which `agent` was just placed on
 /// [`MACHINE`], as a start finishing does.
-async fn hub_placing(agent: AgentId, dir: &std::path::Path) -> (Arc<CloudHub>, FakeProvider) {
+pub(super) async fn hub_placing(
+    agent: AgentId,
+    dir: &std::path::Path,
+) -> (Arc<CloudHub>, FakeProvider) {
     let store: Arc<dyn aura_store_db::Store> =
         Arc::new(RocksStore::open(dir.join("db"), false).unwrap());
     let fake = FakeProvider::new();

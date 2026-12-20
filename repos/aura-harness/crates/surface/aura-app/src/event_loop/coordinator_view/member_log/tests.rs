@@ -264,9 +264,8 @@ fn captured_log(write: impl FnOnce()) -> String {
 /// Write one of each transition, restore and recovery line about
 /// `member`, the recovery from `source`.
 fn write_transition_lines(member: AgentId, source: AgentId) {
-    use crate::event_loop::checkpoints::book::WorkEntry;
     use crate::event_loop::checkpoints::guard::{log, Blocked, Passed};
-    use crate::event_loop::checkpoints::{archive, restore, Transition};
+    use crate::event_loop::checkpoints::{restore, Transition};
     use crate::event_loop::coordinator_view::work::audit_recover;
     use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Restore, RestoreState, Saved};
     let failed = Failed {
@@ -276,14 +275,14 @@ fn write_transition_lines(member: AgentId, source: AgentId) {
         ..Failed::new(FailKind::Auth, "denied")
     };
     let blocked = Blocked {
-        transition: Transition::Archive,
+        transition: Transition::Move,
         failed: failed.clone(),
     };
-    log(member, Transition::Archive, &Err(blocked));
+    log(member, Transition::Move, &Err(blocked));
     log(
         member,
         Transition::Destroy,
-        &Ok(Passed::LossAccepted(failed)),
+        &Ok(Passed::LossAccepted(failed.clone())),
     );
     let restored = Restore {
         sha: Some("cccc3333dddd4444".into()),
@@ -291,12 +290,16 @@ fn write_transition_lines(member: AgentId, source: AgentId) {
         ..Restore::only(RestoreState::AlreadyThere, "already there")
     };
     restore::settle(member, &restored, 0);
-    let entry = WorkEntry {
+    // An archive is never refused: it goes ahead and is logged.
+    let unsaved = Failed {
         head: Some("9999aaaa8888bbbb".into()),
-        ahead: 2,
-        ..WorkEntry::default()
+        ..failed
     };
-    archive::log_accepted_archive(member, Some(&entry));
+    log(
+        member,
+        Transition::Archive,
+        &Ok(Passed::LossAccepted(unsaved)),
+    );
     let recovered = Saved {
         sha: "eeee5555ffff6666".into(),
         ..Saved::default()
@@ -304,9 +307,9 @@ fn write_transition_lines(member: AgentId, source: AgentId) {
     audit_recover(source, member, "eeee5555", &Ok(recovered));
 }
 
-/// R8: a blocked transition, an accepted loss, a restore, the user's
-/// second `/archive` and a recovery each leave a line in the member's app
-/// log naming its commits.
+/// R8: a blocked transition, an accepted loss, a restore, an archive that
+/// went ahead with work unsaved and a recovery each leave a line in the
+/// member's app log naming its commits.
 #[test]
 fn transition_restore_and_recovery_audit_lines_are_in_the_members_log() {
     let member = AgentId::new([0xcd; 32]);
@@ -317,12 +320,13 @@ fn transition_restore_and_recovery_audit_lines_are_in_the_members_log() {
     assert!(found.starts_with("6 lines about RUS2"), "{found}");
     for part in [
         "A transition was refused",
-        "transition=\"archive\"",
+        "transition=\"move\"",
         "head=\"aaaa1111bbbb2222\"",
         "accept_loss: a transition goes ahead",
         "transition=\"machine destroy\"",
         "Restore of a member's checkpoint",
         "sha=\"cccc3333dddd4444\"",
+        "transition=\"archive\"",
         "head=\"9999aaaa8888bbbb\"",
         "sha=eeee5555ffff6666",
         "why=\"recover\"",

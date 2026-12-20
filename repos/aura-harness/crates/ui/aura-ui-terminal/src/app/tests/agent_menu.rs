@@ -141,29 +141,47 @@ fn a_members_row_offers_what_fits_its_state() {
 }
 
 #[test]
-fn archive_and_stop_wait_for_y_and_name_the_member() {
+fn stop_waits_for_y_and_names_the_member() {
     let running = AgentSummary {
         running: true,
         ..member("re", "RE36", "Reviewer")
     };
     let (_dir, mut app, mut rx) = channel_app(vec![running], Vec::new());
-    for (action, sent) in [
-        (AgentAction::Archive, "ArchiveAgent(\"re\")"),
-        (AgentAction::Stop, "Cancel(\"re\")"),
-    ] {
-        right_click_member(&mut app, "RE36");
-        drain(&mut rx);
-        app.pick_menu_item(MenuItem::AgentAction(action));
-        assert!(drain(&mut rx).is_empty(), "{action:?} waits for y");
-        app.handle_key(key(KeyCode::Char('n')));
-        assert!(drain(&mut rx).is_empty(), "n cancels {action:?}");
+    let action = AgentAction::Stop;
+    right_click_member(&mut app, "RE36");
+    drain(&mut rx);
+    app.pick_menu_item(MenuItem::AgentAction(action));
+    assert!(drain(&mut rx).is_empty(), "{action:?} waits for y");
+    assert_eq!(
+        app.notification().map(|(text, _)| text.as_str()),
+        Some("Stop RE36? Press y to confirm")
+    );
+    app.handle_key(key(KeyCode::Char('n')));
+    assert!(drain(&mut rx).is_empty(), "n cancels {action:?}");
 
-        right_click_member(&mut app, "RE36");
-        app.pick_menu_item(MenuItem::AgentAction(action));
-        app.handle_key(key(KeyCode::Char('y')));
-        let events = format!("{:?}", drain(&mut rx));
-        assert!(events.contains(sent), "{action:?}: {events}");
-    }
+    right_click_member(&mut app, "RE36");
+    app.pick_menu_item(MenuItem::AgentAction(action));
+    app.handle_key(key(KeyCode::Char('y')));
+    let events = format!("{:?}", drain(&mut rx));
+    assert!(events.contains("Cancel(\"re\")"), "{action:?}: {events}");
+}
+
+#[test]
+fn archive_runs_at_once_with_no_y() {
+    let running = AgentSummary {
+        running: true,
+        ..member("re", "RE36", "Reviewer")
+    };
+    let (_dir, mut app, mut rx) = channel_app(vec![running], Vec::new());
+    right_click_member(&mut app, "RE36");
+    drain(&mut rx);
+    app.pick_menu_item(MenuItem::AgentAction(AgentAction::Archive));
+    let events = format!("{:?}", drain(&mut rx));
+    assert!(events.contains("ArchiveAgent(\"re\")"), "{events}");
+    // No question is left waiting for a key.
+    assert!(app
+        .notification()
+        .is_none_or(|(text, _)| !text.contains("Press y")));
 }
 
 #[test]

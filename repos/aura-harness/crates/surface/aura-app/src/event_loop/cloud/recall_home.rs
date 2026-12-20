@@ -1,8 +1,22 @@
 //! `/local` and archiving bring a cloud agent back to this machine: its
 //! work is checkpointed on the remote first, then copied home.
+//!
+//! # Invariant
+//!
+//! An archive never leaves its machine waiting for a person. When the
+//! copy home fails, the machine ends anyway, as `/cloud destroy` ends one
+//! ([`move_anyway::destroy_reported`]): kept, hibernated, for its
+//! project's recovery window when no confirmed checkpoint covers its
+//! work and the provider can keep it, destroyed otherwise. What that
+//! lost is said in the agent's chat, in its channel and to its
+//! coordinator, and written to its app log. `/local` keeps its warning
+//! and `/local force`: there the user is moving the agent, not letting
+//! it go.
 
 use super::*;
-use crate::event_loop::checkpoints::{self, Transition, Why};
+use crate::event_loop::checkpoints::{self, unsaved, Transition, Why};
+use aura_engine_cloud::hub::CheckpointResult;
+use aura_engine_cloud::CloudError;
 
 pub(super) enum Recall {
     Move,
@@ -18,6 +32,9 @@ impl Recall {
     }
 }
 
+/// Why an archived agent's machine ends without its copy.
+const NOT_COPIED: &str = "agent archived; its machine couldn't be copied home";
+
 /// Bring `agent` back to this machine, holding its `mark` until it is.
 pub(super) fn recall(
     state: &LoopState<'_>,
@@ -26,56 +43,186 @@ pub(super) fn recall(
     recall: Recall,
     mark: MoveMark,
 ) {
-    let reason = recall.reason();
-    let shared = Arc::clone(&state.cloud.shared);
-    let hub = Arc::clone(hub);
     let ui = AgentUi::new(state.commands.clone(), agent);
     let console = BootConsoleUi::new(ui.clone(), BootKind::Recall)
         .about(&state.hub)
-        .cause(reason);
-    let workspace = lock(&state.hub.registry).project_folder(agent);
-    let agents = Arc::clone(&state.hub);
+        .cause(recall.reason());
+    let recalling = Recalling {
+        hub: Arc::clone(hub),
+        agents: Arc::clone(&state.hub),
+        shared: Arc::clone(&state.cloud.shared),
+        ui,
+        agent,
+        workspace: lock(&state.hub.registry).project_folder(agent),
+        recall,
+    };
     tokio::spawn(async move {
         console.begin().await;
         // The recall copies its work home; a checkpoint first keeps it
         // on the remote too, whatever the copy comes to.
         let why = Why::Transition(Transition::Recall);
-        checkpoints::checkpoint_member(&agents, agent, why, true).await;
+        let saved = checkpoints::checkpoint_member(&recalling.agents, agent, why, true).await;
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
-        let result = console.within(hub.recall(agent, reason, &boot)).await;
+        let agents = Arc::clone(&recalling.agents);
+        let came = console.within(recalling.run(saved.as_ref(), &boot)).await;
         drop(boot);
         let _ = shown.await;
-        let (ok, note) = match result {
-            Ok(outcome) => {
-                shared.stale.lock().insert(agent);
-                shared.plans.lock().remove(&agent);
-                if let Some(workspace) = workspace {
-                    ui.send(UiCommand::SetSandboxRoot(workspace)).await;
-                }
-                let note = format!("Back on this machine: {}.", outcome.describe());
-                let note = match recall {
-                    Recall::Move => placement::moved(&agents, &hub, agent, Placement::Local, note),
-                    Recall::Archive => note,
-                };
-                (true, note)
-            }
-            Err(err) => match move_anyway::unreachable_note(&err) {
-                Some(note) => {
-                    shared
-                        .confirms
-                        .warned(agent, move_anyway::Confirm::MoveAnyway);
-                    (false, note)
-                }
-                None => (
-                    false,
-                    format!(
-                        "Could not bring the agent back (it keeps running in the cloud): {err}"
-                    ),
-                ),
-            },
-        };
-        console.end(ok, note).await;
+        // A console that never showed leaves a loss for the chat to say.
+        if !console.end(came.ok, came.note.clone()).await && came.lost {
+            unsaved::say(&agents, agent, &came.note).await;
+        }
         drop(mark);
     });
+}
+
+/// How a recall came out.
+struct Came {
+    /// Whether the agent runs here now
+    ok: bool,
+    /// What its console says
+    note: String,
+    /// Whether its machine ended with work nothing else holds
+    lost: bool,
+}
+
+/// One agent's recall, off the event loop.
+struct Recalling {
+    hub: Arc<CloudHub>,
+    agents: Arc<AgentHub>,
+    shared: Arc<Shared>,
+    ui: AgentUi,
+    agent: AgentId,
+    /// The agent's project folder here, its sandbox once local
+    workspace: Option<std::path::PathBuf>,
+    recall: Recall,
+}
+
+impl Recalling {
+    /// Copy the agent home; `saved` is how the checkpoint before it went.
+    async fn run(self, saved: Option<&CheckpointResult>, boot: &BootReporter) -> Came {
+        let reason = self.recall.reason();
+        let err = match self.hub.recall(self.agent, reason, boot).await {
+            Ok(outcome) => return self.home(&outcome.describe()).await,
+            Err(err) => err,
+        };
+        match self.recall {
+            Recall::Move => self.stays(&err),
+            Recall::Archive => self.end_without_copy(&err, saved, boot).await,
+        }
+    }
+
+    /// The agent is back, its work copied as `outcome` says.
+    async fn home(self, outcome: &str) -> Came {
+        self.shared.stale.lock().insert(self.agent);
+        self.shared.plans.lock().remove(&self.agent);
+        if let Some(workspace) = self.workspace {
+            self.ui.send(UiCommand::SetSandboxRoot(workspace)).await;
+        }
+        let note = format!("Back on this machine: {outcome}.");
+        let note = match self.recall {
+            Recall::Move => {
+                placement::moved(&self.agents, &self.hub, self.agent, Placement::Local, note)
+            }
+            Recall::Archive => note,
+        };
+        Came {
+            ok: true,
+            note,
+            lost: false,
+        }
+    }
+
+    /// `/local` failed with `err`: the agent stays in the cloud, and the
+    /// user is told how to move it anyway when no route reaches it.
+    fn stays(&self, err: &CloudError) -> Came {
+        let note = match move_anyway::unreachable_note(err) {
+            Some(note) => {
+                self.shared
+                    .confirms
+                    .warned(self.agent, move_anyway::Confirm::MoveAnyway);
+                note
+            }
+            None => {
+                format!("Could not bring the agent back (it keeps running in the cloud): {err}")
+            }
+        };
+        Came {
+            ok: false,
+            note,
+            lost: false,
+        }
+    }
+
+    /// The archived agent's copy home failed with `err`: end its machine
+    /// without it, and say what that lost unless `saved` put its work on
+    /// the remote.
+    async fn end_without_copy(
+        self,
+        err: &CloudError,
+        saved: Option<&CheckpointResult>,
+        boot: &BootReporter,
+    ) -> Came {
+        let (agents, hub, agent) = (Arc::clone(&self.agents), Arc::clone(&self.hub), self.agent);
+        let Some((machine, lost)) = hub.loss_without_copy(agent) else {
+            // Let go of meanwhile: there is no machine left to end.
+            return self.home("its machine was gone already").await;
+        };
+        // Saved, or read and holding nothing a remote branch lacks.
+        let covered = match saved {
+            Some(Ok(_)) => true,
+            Some(Err(failed)) => failed.branch.is_some() && !failed.has_work(),
+            None => false,
+        };
+        let destroying = move_anyway::Destroying {
+            hub: Arc::clone(&hub),
+            agent,
+            ui: self.ui,
+            shared: self.shared,
+            workspace: self.workspace,
+            end: checkpoints::machine_end(&agents, agent),
+        };
+        let ended = move_anyway::destroy_reported(destroying, NOT_COPIED, boot).await;
+        let fate = match &ended {
+            Ok(_) if covered => "Its work is on the remote already".to_string(),
+            Ok(_) => fate_of(&hub, agent, &machine, &lost).await,
+            Err(why) => format!("{why}. It is still there, holding {lost}"),
+        };
+        let salvaged = ended.as_deref().unwrap_or("nothing was copied");
+        let note = format!(
+            "Archived, but machine {machine} couldn't be copied home ({err}): {salvaged}. {fate}."
+        );
+        let lost = !covered;
+        if lost {
+            tracing::warn!(
+                member = %agent.to_hex(), transition = "archive", %machine, ended = ended.is_ok(),
+                "An archived member's machine was not copied home and no checkpoint covers its work"
+            );
+            unsaved::tell_coordinator(&agents, agent, &note).await;
+        }
+        Came {
+            ok: ended.is_ok(),
+            note,
+            lost,
+        }
+    }
+}
+
+/// What became of `machine`, ended without its copy while holding
+/// `lost`: kept for recovery, or gone.
+async fn fate_of(hub: &CloudHub, agent: AgentId, machine: &str, lost: &str) -> String {
+    match hub.kept_machines(agent).await {
+        Ok(kept) => match kept.into_iter().find(|kept| kept.was == machine) {
+            Some(kept) => format!(
+                "The machine is kept, hibernated, as {} for the recovery window: `recover_work` \
+                 can save its work",
+                kept.name
+            ),
+            None => format!("The machine is gone, and with it {lost}"),
+        },
+        Err(err) => format!(
+            "Whether the machine was kept for recovery couldn't be read ({err}); if it wasn't, \
+             this is lost: {lost}"
+        ),
+    }
 }

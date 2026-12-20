@@ -22,7 +22,8 @@ and ask or answer them with `send_to_agent`.
 unreachable node), read `cloud_status`, then `cloud_replace` it with a reason. If it reports \
 work that would be lost, tell the user what and ask; pass `accept_loss` only once they said yes.
 - `manage_members` stops (a turn, or a start at any step), retries or archives members; one held \
-on a plan limit goes on with zOS credits only once the user said yes.
+on a plan limit goes on with zOS credits only once the user said yes. Archiving is your call, \
+never the user's: it saves the member's work first and its answer names anything it couldn't save.
 - Don't split one job across members when the pieces change the same files, such as a shared \
 list or a registry. Give that job to one member, or have one member integrate the pieces.
 - Pick how a message or work (`send_to_agent`, `assign` with `to`) reaches a busy member with \

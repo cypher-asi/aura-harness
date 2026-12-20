@@ -1,13 +1,12 @@
-//! Archiving members only once their work is on the remote: the user's
-//! `/archive` ([`hold`]) and a member that says its task is done
-//! ([`verify_finished`], R4.3). Both check on a task of their own and
-//! hand the archive back to the loop through the members desk, as the
-//! app's own [`MemberAction::ArchiveChecked`] and
-//! [`MemberAction::ArchiveFinished`].
+//! Archiving members with their work saved first: the user's `/archive`
+//! ([`hold`]), which always goes ahead and says afterwards what couldn't
+//! be saved ([`super::unsaved`]), and a member that says its task is
+//! done ([`verify_finished`], R4.3), which stays while its work isn't on
+//! the remote. Both check on a task of their own and hand the archive
+//! back to the loop through the members desk, as the app's own
+//! [`MemberAction::ArchiveChecked`] and [`MemberAction::ArchiveFinished`].
 
-use super::{
-    checkpoint_member, guard, place_of, service::is_working, unsaved_text, Transition, Why,
-};
+use super::{checkpoint_member, place_of, service::is_working, unsaved, unsaved_text, Why};
 use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk};
 use crate::event_loop::handlers::system_message;
@@ -17,17 +16,13 @@ use aura_core_types::AgentId;
 use aura_engine_cloud::hub::CheckpointResult;
 use aura_ui::UiCommand;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot};
 
-/// How long after a refused `/archive` asking again archives anyway.
-const CONFIRM_WITHIN: Duration = Duration::from_secs(10 * 60);
-
 /// The user's `/archive` of `agent`, `subtree` being it and the agents
-/// under it: `None` to archive now (no member work at stake, all of it
-/// confirmed saved, or asked again after a refusal); else what to tell the
-/// user while its members' work is checkpointed on a task, which archives
-/// it once saved, or says why not.
+/// under it: `None` to archive now (no member work at stake, or all of
+/// it confirmed saved); else what to tell the user while its members'
+/// work is checkpointed on a task, which then archives it whatever came
+/// of that and says what couldn't be saved. Nothing is asked twice.
 pub(crate) fn hold(
     state: &LoopState<'_>,
     agent: AgentId,
@@ -35,21 +30,11 @@ pub(crate) fn hold(
     name: &str,
 ) -> Option<String> {
     let hub = &state.hub;
-    let members: Vec<AgentId> = subtree
-        .iter()
-        .copied()
-        .filter(|&id| place_of(hub, id).is_some())
-        .collect();
+    let members = checkable(hub, subtree);
     if members.is_empty() {
         return None;
     }
     let book = &hub.coordinated.checkpoints.book;
-    if take_confirm(hub, agent) {
-        for &member in &members {
-            log_accepted_archive(member, book.entry(member).as_ref());
-        }
-        return None;
-    }
     if members
         .iter()
         .all(|&id| book.covered(id) && !is_working(hub, id))
@@ -61,30 +46,10 @@ pub(crate) fn hold(
         commands: state.commands.clone(),
         agent,
     };
-    tokio::spawn(job.guard_then_archive(members));
+    tokio::spawn(job.save_then_archive(members));
     Some(format!(
         "Saving {name}'s work to the remote before archiving it…"
     ))
-}
-
-/// Write the user's second `/archive` of `member`, which accepts losing
-/// its unsaved work, to the app log with the last tip and counts the
-/// book read (R8).
-pub(crate) fn log_accepted_archive(member: AgentId, entry: Option<&super::book::WorkEntry>) {
-    let head = entry.and_then(|entry| entry.head.as_deref()).unwrap_or("-");
-    let ahead = entry.map_or(0, |entry| entry.ahead);
-    let dirty = entry.map_or(0, |entry| entry.dirty);
-    tracing::warn!(
-        member = %member.to_hex(), transition = "archive", head, ahead, dirty,
-        "accept_loss: the user archives a member whose work couldn't be saved"
-    );
-}
-
-/// Whether `agent`'s `/archive` was refused within [`CONFIRM_WITHIN`];
-/// forgets it.
-fn take_confirm(hub: &AgentHub, agent: AgentId) -> bool {
-    let warned = lock(&hub.coordinated.checkpoints.archive_confirms).remove(&agent);
-    warned.is_some_and(|at| at.elapsed() <= CONFIRM_WITHIN)
 }
 
 /// After a turn of `agent`, which says its task is done: check on a task
@@ -123,21 +88,21 @@ struct Job {
 }
 
 impl Job {
-    async fn guard_then_archive(self, members: Vec<AgentId>) {
+    /// Checkpoint `members`, archive whatever came of it, then say what
+    /// the archive went ahead without.
+    async fn save_then_archive(self, members: Vec<AgentId>) {
+        let mut left = Vec::new();
         for member in members {
-            if let Err(blocked) = guard(&self.hub, member, Transition::Archive, false).await {
-                lock(&self.hub.coordinated.checkpoints.archive_confirms)
-                    .insert(self.agent, Instant::now());
-                let text = format!(
-                    "Not archived: {}. Its work stays where it is. Run `/archive` again within 10 \
-                     minutes to archive it anyway.",
-                    unsaved_text(&blocked.failed)
-                );
-                self.say(text).await;
-                return;
+            if let Some(unsaved) = unsaved::save_before_archive(&self.hub, member).await {
+                left.push((member, unsaved));
             }
         }
-        self.archive(MemberAction::ArchiveChecked).await;
+        if !self.archive(MemberAction::ArchiveChecked).await {
+            return;
+        }
+        for (member, unsaved) in left {
+            unsaved::show(&self.hub, member, &unsaved.note()).await;
+        }
     }
 
     async fn verify_then_archive(self, ticket: u64, members: Vec<AgentId>) {
@@ -173,7 +138,8 @@ impl Job {
     }
 
     /// Hand the archive back to the loop; say why when it refuses.
-    async fn archive(&self, action: MemberAction) {
+    /// Returns whether it was archived.
+    async fn archive(&self, action: MemberAction) -> bool {
         let (reply, answer) = oneshot::channel();
         let ask = MemberAsk {
             action,
@@ -183,12 +149,15 @@ impl Job {
             reply,
         };
         if !self.hub.coordinated.members.ask(ask) {
-            return;
+            return false;
         }
-        if let Ok(outcomes) = answer.await {
-            if let Some(Err(why)) = outcomes.into_iter().next() {
+        match answer.await.map(|outcomes| outcomes.into_iter().next()) {
+            Ok(Some(Ok(_))) => true,
+            Ok(Some(Err(why))) => {
                 self.say(format!("Not archived: {why}")).await;
+                false
             }
+            Ok(None) | Err(_) => false,
         }
     }
 
