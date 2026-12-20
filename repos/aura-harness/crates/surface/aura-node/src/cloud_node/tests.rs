@@ -36,6 +36,9 @@ pub(super) fn claim(seal: Vec<String>) -> NodeClaim {
 #[test]
 fn an_unclaimed_node_refuses_everything() {
     let node = node();
+    assert!(node.accepts_model_revision(None));
+    assert!(node.accepts_model_revision(Some(0)));
+    assert!(!node.accepts_model_revision(Some(1)));
     assert_eq!(
         node.authorize(&bearer("anything"), "/v1/host"),
         Err(StatusCode::SERVICE_UNAVAILABLE)
@@ -112,6 +115,10 @@ async fn claims_travel_over_the_socket() {
     assert!(err.to_string().contains("bad claim"), "{err}");
     server.abort();
 }
+
+#[cfg(unix)]
+#[path = "model_tests.rs"]
+mod model_tests;
 
 fn claim_with(owner: &str, env: &str) -> NodeClaim {
     NodeClaim {

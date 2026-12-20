@@ -1,12 +1,14 @@
-//! Simulate one attachment per restore. Keep names, never values.
+//! Simulate a fresh attachment and subsequent claimed plan switches. Names only.
 
 use super::{BoxdError, FakeBoxd};
-use crate::cloud_hubs::boxd::validate_plan_field;
-use std::collections::BTreeSet;
+use crate::cloud_hubs::boxd::{validate_plan_field, validate_plan_switch};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(super) struct State {
     pub(super) fresh: BTreeSet<String>,
+    pub(super) pending: BTreeSet<String>,
+    pub(super) attached: BTreeMap<String, String>,
     names: BTreeSet<String>,
 }
 
@@ -37,6 +39,49 @@ impl FakeBoxd {
             .ok_or(BoxdError::NotFound { op: OP })?;
         if !vm.isolated || vm.shared || !Self::reaches(&state, vm) {
             return Err(BoxdError::PermissionDenied { op: OP });
+        }
+        state.plan.attached.insert(id.into(), name.into());
+        Ok(())
+    }
+
+    pub(super) fn replace_plan(
+        &self,
+        id: &str,
+        expected: &BTreeMap<String, String>,
+        labels: &BTreeMap<String, String>,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<(), BoxdError> {
+        const OP: &str = "SwitchPlan";
+        validate_plan_switch(id, expected, labels, old, new)?;
+        self.call(OP, id).map_err(BoxdError::redact_secret)?;
+        let mut state = self.state();
+        let name = state.resolve(id).to_owned();
+        if state.instance_ids.get(&name).map(String::as_str) != Some(id)
+            || new.is_some_and(|secret| !state.plan.names.contains(secret))
+        {
+            return Err(BoxdError::NotFound { op: OP });
+        }
+        if name == id
+            || state.foreign.contains(&name)
+            || state.runner_specs.contains_key(&name)
+            || state.plan.pending.contains(id)
+            || state.plan.attached.get(id).map(String::as_str) != old
+        {
+            return Err(BoxdError::PermissionDenied { op: OP });
+        }
+        let vm = state
+            .machines
+            .get_mut(&name)
+            .ok_or(BoxdError::NotFound { op: OP })?;
+        if vm.name != name || !vm.isolated || vm.shared || &vm.labels != expected {
+            return Err(BoxdError::PermissionDenied { op: OP });
+        }
+        vm.labels.clone_from(labels);
+        if let Some(secret) = new {
+            state.plan.attached.insert(id.into(), secret.into());
+        } else {
+            state.plan.attached.remove(id);
         }
         Ok(())
     }

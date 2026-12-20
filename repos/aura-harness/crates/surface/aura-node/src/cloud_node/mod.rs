@@ -54,7 +54,9 @@ use crate::config::NodeConfig;
 mod auth;
 pub(crate) mod build;
 mod git_files;
+mod model_claim;
 mod plans;
+pub use model_claim::send_model_claim;
 #[cfg(test)]
 mod tests;
 
@@ -217,8 +219,7 @@ impl CloudNode {
             .collect()
     }
 
-    /// Fill `plans` from every claim from now on (the node's model client
-    /// reads its credentials there).
+    /// Attach the model client's resolver for full and model-only claims.
     pub fn attach_plans(&self, plans: Arc<PlanResolver>) {
         *self.plans.write().unwrap_or_else(PoisonError::into_inner) = Some(plans);
     }
@@ -227,6 +228,14 @@ impl CloudNode {
     #[must_use]
     pub const fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Whether a run targets the active model routes. An omitted revision
+    /// matches only the initial, unversioned routes.
+    #[must_use]
+    pub fn accepts_model_revision(&self, revision: Option<u64>) -> bool {
+        let current = self.claim.read().unwrap_or_else(PoisonError::into_inner);
+        revision.unwrap_or_default() == current.as_ref().map_or(0, |claim| claim.model_revision)
     }
 
     /// The node id the hub gave it.
@@ -255,8 +264,7 @@ impl CloudNode {
         self.workspace.as_deref()
     }
 
-    /// Take `claim`, sealing the agents it lists.
-    pub fn apply_claim(&self, claim: NodeClaim, port: u16) -> NodeClaimed {
+    fn seal_claim(&self, claim: &NodeClaim) -> usize {
         let mut sealed = 0;
         {
             let mut set = self.sealed.write().unwrap_or_else(PoisonError::into_inner);
@@ -273,14 +281,27 @@ impl CloudNode {
                 }
             }
         }
+        sealed
+    }
+
+    /// Take `claim`, sealing the agents it lists.
+    pub fn apply_claim(&self, claim: NodeClaim, port: u16) -> NodeClaimed {
+        let sealed = self.seal_claim(&claim);
         let node_id = claim.node_id.clone();
-        self.take_routes(&claim);
+        let mut current = self.claim.write().unwrap_or_else(PoisonError::into_inner);
+        // Token renewals must not reopen an old model revision.
+        let model_revision = current
+            .as_ref()
+            .filter(|old| old.node_id == claim.node_id && old.owner == claim.owner)
+            .map_or(0, |old| old.model_revision);
+        self.take_routes(&claim, model_revision);
         *self.git.write().unwrap_or_else(PoisonError::into_inner) =
             claim.git.clone().map(|git| GitClaim {
                 placeholder: None,
                 ..git
             });
-        *self.claim.write().unwrap_or_else(PoisonError::into_inner) = Some(Claim {
+        *current = Some(Claim {
+            model_revision,
             node_id: claim.node_id,
             owner: claim.owner,
             node_token: Zeroizing::new(claim.node_token),
@@ -290,6 +311,7 @@ impl CloudNode {
                 .expires_in_secs
                 .and_then(|secs| Instant::now().checked_add(Duration::from_secs(secs))),
         });
+        drop(current);
         tracing::info!(node = %node_id, sealed, "cloud node claimed");
         NodeClaimed {
             node_id,
@@ -363,8 +385,7 @@ impl CloudNode {
     }
 }
 
-/// Serve claims on `path` until the process ends. One JSON
-/// [`NodeClaim`] per connection, answered with one [`NodeClaimed`].
+/// Serve one full claim or framed model-only update per connection.
 ///
 /// # Errors
 ///
@@ -382,7 +403,7 @@ pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> any
             let read = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 (&mut stream)
-                    .take(MAX_CLAIM_BYTES as u64)
+                    .take(MAX_CLAIM_BYTES as u64 + 1)
                     .read_to_end(&mut buf),
             )
             .await;
@@ -394,6 +415,8 @@ pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> any
                 {
                     node.recovery_proof().unwrap_or_default()
                 }
+                Ok(Ok(n)) if n > MAX_CLAIM_BYTES => b"{\"error\":\"claim too large\"}".to_vec(),
+                Ok(Ok(_)) if buf.starts_with(model_claim::PREFIX) => node.model_answer(&buf),
                 Ok(Ok(_)) => match serde_json::from_slice::<NodeClaim>(&buf) {
                     Ok(claim) => {
                         if let (Some(git), Some(home)) = (claim.git.clone(), node.home.clone()) {

@@ -32,9 +32,6 @@ pub(crate) struct ManagedProvider {
     auth: Arc<AuthManager>,
     client: Client,
     endpoint: String,
-    // Only one active managed agent per account. Avoid resending unchanged
-    // access on every turn. This fingerprint is never persisted or logged.
-    published_plan: parking_lot::Mutex<Option<blake3::Hash>>,
     /// The launch protocol the API answered, once asked (`launch`).
     launch_protocol: parking_lot::Mutex<Option<u32>>,
     /// Machines this provider launched through `/v1/cloud/launches`.
@@ -112,7 +109,6 @@ impl ManagedProvider {
             auth,
             client,
             endpoint,
-            published_plan: parking_lot::Mutex::new(None),
             launch_protocol: parking_lot::Mutex::new(None),
             launched: launch::LaunchedMachines::default(),
         })
