@@ -1,10 +1,12 @@
-//! The guard every destructive transition passes first (R2): a member's
-//! work is checkpointed, and the transition goes ahead only once the
-//! checkpoint is confirmed on the remote, when there is nothing to lose,
-//! or when the user accepted the loss (R2.2), the same rule
-//! `cloud_replace` follows.
+//! The guard destructive transitions pass first (R2): a member's work is
+//! checkpointed, and a move goes ahead only once the checkpoint is
+//! confirmed on the remote, when there is nothing to lose, or when the
+//! user accepted the loss (R2.2), the same rule `cloud_replace` follows.
+//! An archive passes it with the loss accepted from the start
+//! ([`super::unsaved`]): it is never refused, and says afterwards what
+//! it went ahead without.
 
-use super::{checkpoint_member, unsaved_text, Why};
+use super::{checkpoint_member, Why};
 use crate::event_loop::subagents::AgentHub;
 use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::checkpoint::{Failed, Saved};
@@ -46,7 +48,8 @@ pub(crate) enum Passed {
     Saved(Saved),
     /// Its checkpoint failed, but the workspace held nothing to lose
     NothingToLose,
-    /// Its checkpoint failed and the user accepted losing what it held
+    /// Its checkpoint failed and the transition goes ahead without what
+    /// it held: the user accepted that, or it is an archive
     LossAccepted(Failed),
 }
 
@@ -55,18 +58,6 @@ pub(crate) enum Passed {
 pub(crate) struct Blocked {
     pub(crate) transition: Transition,
     pub(crate) failed: Failed,
-}
-
-impl Blocked {
-    /// Why, naming the unsaved work and how to go ahead anyway.
-    pub(crate) fn describe(&self) -> String {
-        format!(
-            "the {} was refused: {}. Ask the user, then ask again with `accept_loss` to go ahead \
-             and lose it",
-            self.transition.as_str(),
-            unsaved_text(&self.failed)
-        )
-    }
 }
 
 /// Checkpoint `member` before `transition` and say whether it may go

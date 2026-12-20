@@ -119,11 +119,11 @@ fn settings_parse_with_defaults_for_what_they_leave_out() {
 }
 
 #[test]
-fn a_transition_is_blocked_unless_saved_clean_or_the_loss_is_accepted() {
-    let archive = Transition::Archive;
-    assert_eq!(decide(None, archive, false), Ok(Passed::NotChecked));
+fn a_move_is_blocked_unless_saved_clean_or_the_loss_is_accepted() {
+    let moved = Transition::Move;
+    assert_eq!(decide(None, moved, false), Ok(Passed::NotChecked));
     assert!(matches!(
-        decide(Some(Ok(saved("a", 1))), archive, false),
+        decide(Some(Ok(saved("a", 1))), moved, false),
         Ok(Passed::Saved(_))
     ));
     let clean = Failed {
@@ -131,25 +131,76 @@ fn a_transition_is_blocked_unless_saved_clean_or_the_loss_is_accepted() {
         ..Failed::new(FailKind::Auth, "denied")
     };
     assert_eq!(
-        decide(Some(Err(clean)), archive, false),
+        decide(Some(Err(clean)), moved, false),
         Ok(Passed::NothingToLose)
     );
 
-    let blocked = decide(Some(Err(failed(FailKind::Auth, true))), archive, false).unwrap_err();
-    let said = blocked.describe();
+    let blocked = decide(Some(Err(failed(FailKind::Auth, true))), moved, false).unwrap_err();
+    assert_eq!(blocked.transition, moved);
+    let said = super::unsaved_text(&blocked.failed);
     assert!(said.contains("1 unpushed commit(s): a1 work"), "{said}");
     assert!(said.contains("1 changed file(s): M a.rs"), "{said}");
-    assert!(said.contains("accept_loss"), "{said}");
-    let unread = decide(Some(Err(failed(FailKind::Network, false))), archive, false).unwrap_err();
-    assert!(
-        unread.describe().contains("couldn't be read"),
-        "{}",
-        unread.describe()
-    );
+    let unread = decide(Some(Err(failed(FailKind::Network, false))), moved, false).unwrap_err();
+    let said = super::unsaved_text(&unread.failed);
+    assert!(said.contains("couldn't be read"), "{said}");
     assert!(matches!(
-        decide(Some(Err(failed(FailKind::Auth, true))), archive, true),
+        decide(Some(Err(failed(FailKind::Auth, true))), moved, true),
         Ok(Passed::LossAccepted(_))
     ));
+}
+
+/// What an archive that went ahead says: the work, where it still is,
+/// and nothing that sends anyone to the user.
+#[test]
+fn what_an_archive_couldnt_save_names_the_work_and_where_it_still_is() {
+    use super::unsaved::{Held, Unsaved};
+    let what = super::unsaved_text(&failed(FailKind::Auth, true));
+    let local = Unsaved {
+        what: what.clone(),
+        held: Held::Worktree,
+    };
+    let note = local.note();
+    assert!(
+        note.starts_with("Archived with work not saved: its work couldn't be saved (auth:"),
+        "{note}"
+    );
+    for part in [
+        "1 unpushed commit(s): a1 work",
+        "1 changed file(s): M a.rs",
+        "its worktree and on its branch on this computer",
+        "`recover_work`",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    let cloud = Unsaved {
+        what,
+        held: Held::Machine("aura-rus1034-ab12".into()),
+    };
+    let said = cloud.sentence();
+    assert!(
+        said.contains("Its machine aura-rus1034-ab12 is copied home next"),
+        "{said}"
+    );
+    for asks in ["accept_loss", "Ask the user", "again", "y to confirm"] {
+        assert!(!note.contains(asks) && !said.contains(asks), "{asks}");
+    }
+}
+
+/// A checkpoint that was confirmed but left files out is not all saved.
+#[test]
+fn files_a_confirmed_checkpoint_left_out_count_as_not_saved() {
+    use super::unsaved::left_out;
+    assert_eq!(left_out(&saved("abcdef0123456789", 2)), None);
+    let partial = Saved {
+        skipped: vec!["big.bin".into(), "dump.sql".into()],
+        ..saved("abcdef0123456789", 0)
+    };
+    let said = left_out(&partial).unwrap();
+    assert!(said.contains("abcdef01"), "{said}");
+    assert!(
+        said.contains("left out 2 untracked file(s): big.bin; dump.sql"),
+        "{said}"
+    );
 }
 
 #[test]

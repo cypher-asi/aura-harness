@@ -12,7 +12,9 @@
 //! cloud also offers Renew cloud hub access (`HostAction::RenewHubAccess`),
 //! which renews the user's cloud hub's grant, not the agent's machine.
 //!
-//! Stop and Archive ask for `y` first, as archiving a channel does.
+//! Stop asks for `y` first, as archiving a channel does. Archive runs at
+//! once: the app saves the agent's work first and says what it couldn't
+//! save, and an archived agent can be brought back.
 //! Destroy machine and Replace machine ask twice in the agent's chat, the
 //! app's own confirmation: Destroy names the work it would lose; Replace
 //! (a coordinator's `cloud_replace`) says what it does, then refuses a
@@ -91,9 +93,10 @@ impl AgentAction {
         }
     }
 
-    /// Whether it waits for `y` before it runs.
+    /// Whether it waits for `y` before it runs. Archive doesn't: it
+    /// never needs the user twice.
     pub(crate) const fn asks_first(self) -> bool {
-        matches!(self, Self::Stop | Self::Archive)
+        matches!(self, Self::Stop)
     }
 }
 

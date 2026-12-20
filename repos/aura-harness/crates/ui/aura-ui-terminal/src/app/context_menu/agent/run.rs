@@ -1,5 +1,4 @@
-//! Running what the agent menu picked, and the `y` that Stop and Archive
-//! wait for.
+//! Running what the agent menu picked, and the `y` that Stop waits for.
 
 use super::AgentAction;
 use crate::app::{App, NotificationType, SidePanelTab};
@@ -8,8 +7,8 @@ use crate::host::{HostAction, PlacementView};
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
-    /// Run `action` of the menu opened on agent `id`. Stop and Archive
-    /// ask for `y` first. Nothing for an agent the app no longer knows.
+    /// Run `action` of the menu opened on agent `id`. Stop asks for `y`
+    /// first. Nothing for an agent the app no longer knows.
     pub(in crate::app) fn run_agent_action(&mut self, action: AgentAction, id: &str) {
         let Some(name) = self.agent_label(id) else {
             return;
@@ -32,7 +31,7 @@ impl App {
         Some(code.unwrap_or(&agent.name).to_string())
     }
 
-    /// Resolve a Stop or Archive waiting on `y` with `key`. Returns
+    /// Resolve a Stop waiting on `y` with `key`. Returns
     /// `false` when nothing was waiting.
     pub(in crate::app) fn handle_pending_agent_action(&mut self, key: KeyEvent) -> bool {
         let Some((action, id)) = self.pending.agent_action.take() else {

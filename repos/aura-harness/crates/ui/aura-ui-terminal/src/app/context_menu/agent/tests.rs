@@ -201,7 +201,7 @@ fn a_held_agent_offers_retry_and_an_archived_one_does_not() {
 }
 
 #[test]
-fn only_stop_and_archive_ask_first_and_no_label_trails_off() {
+fn only_stop_asks_first_and_no_label_trails_off() {
     let all = [
         A::OpenChat,
         A::Stop,
@@ -218,7 +218,7 @@ fn only_stop_and_archive_ask_first_and_no_label_trails_off() {
         A::RenewHubAccess,
     ];
     for action in all {
-        let asks = matches!(action, A::Stop | A::Archive);
+        let asks = matches!(action, A::Stop);
         assert_eq!(action.asks_first(), asks, "{action:?}");
         assert!(!action.label().contains('…'), "{action:?}");
     }

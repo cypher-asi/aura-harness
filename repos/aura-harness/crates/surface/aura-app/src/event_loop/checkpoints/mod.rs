@@ -10,9 +10,10 @@
 //!   (never the user's checkout) or on their cloud machine.
 //! - One checkpoint of a member at a time; triggers that come meanwhile
 //!   make one more after it, not one each.
-//! - Every checkpoint, failure, restore, blocked transition and accepted
-//!   loss is logged with `member = <hex>` and the commit ids, so
-//!   `member_log source=app` finds it (R8).
+//! - Every checkpoint, failure, restore, blocked transition and
+//!   transition that went ahead with work unsaved is logged with
+//!   `member = <hex>` and the commit ids, so `member_log source=app`
+//!   finds it (R8).
 //! - Nothing here runs git or the network on the event loop.
 
 pub(crate) mod archive;
@@ -23,6 +24,7 @@ pub(crate) mod guard;
 pub(crate) mod observe;
 pub(crate) mod restore;
 pub(crate) mod service;
+pub(crate) mod unsaved;
 
 #[cfg(test)]
 mod tests;
@@ -57,8 +59,6 @@ pub(crate) struct Checkpoints {
     running: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
     /// Members whose worktree was checked for a restore this run
     pub(crate) restored: Mutex<std::collections::HashSet<AgentId>>,
-    /// Agents whose `/archive` was refused for unsaved work, and when
-    archive_confirms: Mutex<HashMap<AgentId, std::time::Instant>>,
     /// Landings already observed for checkpoint cleanup this run.
     landings: cleanup::Landings,
     /// Last reason given for retaining each finished member, until rechecked clean.
