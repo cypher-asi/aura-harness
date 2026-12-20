@@ -1,5 +1,6 @@
 //! [`Boxd`] for [`GrpcBoxd`], mirroring the harness's boxd client.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -15,25 +16,6 @@ use crate::cloud_hubs::boxd::{
 const PROXY_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl GrpcBoxd {
-    /// Exec addresses the ID directly, so cache its region independently
-    /// of where a later machine with the same name may be placed.
-    fn remember_runner(
-        &self,
-        op: &'static str,
-        mut machine: proto::GetVmResponse,
-    ) -> Result<(Vm, String), BoxdError> {
-        let id = std::mem::take(&mut machine.vm_id);
-        if id.is_empty() || id.trim() != id || id == machine.name {
-            return Err(BoxdError::Failed {
-                op,
-                why: "boxd did not identify the runner instance".into(),
-            });
-        }
-        self.remember(&machine.name, &machine.region);
-        self.remember(&id, &machine.region);
-        Ok((wire::vm_from(machine), id))
-    }
-
     async fn create_raw(
         &self,
         request: proto::CreateVmRequest,
@@ -423,6 +405,19 @@ impl Boxd for GrpcBoxd {
 
     async fn attach_plan_secret(&self, id: &str, name: &str) -> Result<(), BoxdError> {
         self.attach_plan(id, name)
+            .await
+            .map_err(BoxdError::redact_secret)
+    }
+
+    async fn switch_plan(
+        &self,
+        id: &str,
+        expected: &BTreeMap<String, String>,
+        labels: &BTreeMap<String, String>,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<(), BoxdError> {
+        self.replace_plan(id, expected, labels, old, new)
             .await
             .map_err(BoxdError::redact_secret)
     }

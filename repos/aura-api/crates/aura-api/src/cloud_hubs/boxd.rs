@@ -184,6 +184,31 @@ impl BoxdError {
     }
 }
 
+pub(super) fn validate_plan_switch(
+    id: &str,
+    expected: &BTreeMap<String, String>,
+    labels: &BTreeMap<String, String>,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> Result<(), BoxdError> {
+    const OP: &str = "UpdateMachineSpec";
+    validate_plan_field(OP, id)?;
+    for name in old.into_iter().chain(new) {
+        validate_plan_field(OP, name)?;
+    }
+    for key in expected.keys().chain(labels.keys()) {
+        if expected.get(key) != labels.get(key)
+            && !matches!(
+                key.as_str(),
+                "aura.plan" | "aura.plan_binding" | "aura.model_revision" | "aura.model_nonce"
+            )
+        {
+            return Err(BoxdError::PermissionDenied { op: OP });
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_plan_field(op: &'static str, field: &str) -> Result<(), BoxdError> {
     if field.is_empty() || field.trim() != field {
         return Err(BoxdError::Failed {
@@ -321,6 +346,17 @@ pub trait Boxd: Send + Sync {
 
     /// After verifying the digest, attach to the fresh allocation's ID only.
     async fn attach_plan_secret(&self, id: &str, name: &str) -> Result<(), BoxdError>;
+
+    /// Conditionally replace only the managed plan attachment and model labels.
+    /// Reject changes to instance, expected labels or private access, and never reboot.
+    async fn switch_plan(
+        &self,
+        id: &str,
+        expected: &BTreeMap<String, String>,
+        labels: &BTreeMap<String, String>,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<(), BoxdError>;
 
     /// Revoke the private secret. Already absent is success.
     async fn remove_plan_secret(&self, name: &str) -> Result<(), BoxdError>;
