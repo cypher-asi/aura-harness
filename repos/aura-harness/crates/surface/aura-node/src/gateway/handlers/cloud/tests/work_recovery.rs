@@ -1,6 +1,7 @@
 //! HTTP admission and real Git round trips over a disposable broker socket.
 #![cfg(unix)]
 mod fixture;
+mod inspection;
 mod restart;
 use super::super::work_recovery::operate;
 use super::support::{call, cloud_state_in, node_claim, NODE_TOKEN};
@@ -264,15 +265,11 @@ async fn only_claimed_hosted_member_can_inspect_and_missing_broker_refuses_recov
     fs::write(f.ws.join("local"), "not saved").unwrap();
     let (_, dirty) = send(Some(NODE_TOKEN), inspect).await;
     assert_eq!(dirty["uncommitted"], json!(["?? local"]));
-    for req in [
-        json!({"member":hex,"operation":"checkpoint","max_mb":1}),
-        json!({"member":hex,"operation":"restore"}),
-    ] {
-        assert_eq!(
-            send(Some(NODE_TOKEN), req).await.0,
-            StatusCode::PRECONDITION_FAILED
-        );
-    }
+    let restore = json!({"member":hex,"operation":"restore"});
+    assert_eq!(
+        send(Some(NODE_TOKEN), restore).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
 }
 
 #[tokio::test]
