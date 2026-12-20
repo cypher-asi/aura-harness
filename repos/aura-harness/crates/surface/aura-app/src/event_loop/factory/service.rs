@@ -456,6 +456,8 @@ pub(super) fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
         channel,
         found_on_github: false,
         todos: linked_todos(hub, agent),
+        // Only the agent's own ship knows where it ran then (`admit`).
+        shipped_from: None,
     }
 }
 

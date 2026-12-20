@@ -52,6 +52,7 @@ fn owner(code: &str) -> Option<Origin> {
         channel: Some("c1".to_string()),
         found_on_github: false,
         todos: Vec::new(),
+        shipped_from: None,
     })
 }
 

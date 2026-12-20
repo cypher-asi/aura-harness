@@ -184,6 +184,9 @@ impl QueueState {
                 // the agent's own push tool says who it is.
                 if entry.origin.agent.is_none() && request.origin.agent.is_some() {
                     entry.origin = request.origin;
+                } else if entry.origin.shipped_from.is_none() {
+                    // The hub named the agent first; its ship says where.
+                    entry.origin.shipped_from = request.origin.shipped_from;
                 }
                 return Enqueued::Duplicate(entry.id.clone());
             }

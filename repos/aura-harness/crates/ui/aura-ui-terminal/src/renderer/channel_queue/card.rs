@@ -16,7 +16,7 @@
 //!
 //! PR       #844
 //! Branch   aura/retry-completed-member-cleanup-rus655
-//! Owner    RUS655
+//! Owner    RUS655 ☁
 //! Queued   20 minutes ago
 //! Tested   waited 4 min · ran 9 min
 //! Landed   2 minutes ago
@@ -28,7 +28,12 @@
 //! is data on the terminal face, its facts' labels muted and padded to
 //! one column. A failed merge says why (`Reason`, its first failing test
 //! else what happened); a waiting one what it waits for. Without linked
-//! todos or recorded commits the card says so in `muted`.
+//! todos or recorded commits the card says so in `muted`. The owner's
+//! code is followed by the MEMBERS list's cloud, in `muted`, when it
+//! shipped the merge from a cloud machine (`MergeEntryView::shipped_from`:
+//! where it ran then, not where it is now); a merge shipped from this
+//! computer, or with no record of where, has none. The todos' codes name
+//! who did each todo, not who shipped, and carry no cloud.
 
 use super::detail::recorded_pr;
 use super::rows::{row_dot, title};
@@ -36,6 +41,7 @@ use super::timing::state_text;
 use crate::app::DeliveredTodo;
 use crate::components::{chat_content, parse_time, relative_time, truncate_line};
 use crate::events::{MergeEntryView, MergeStateView, TodoState};
+use crate::host::PlacementView;
 use crate::member_card::FACT_LABEL_COLUMNS;
 use crate::renderer::plans::{marker, marker_color};
 use crate::renderer::text::display_width;
@@ -59,7 +65,12 @@ pub(in crate::renderer) struct MergeCard<'a> {
     /// How many merges run now: more than one is a batch
     pub running: usize,
     pub now: DateTime<Local>,
+    /// Whether the front end draws icons itself ([`crate::App::host_icons`])
+    pub host_icons: bool,
 }
+
+/// The label of the fact that names who shipped the merge.
+const OWNER: &str = "Owner";
 
 /// Every line of `card`, `width` columns at most: the heading, the
 /// todos, the commits and the facts, a blank line between each.
@@ -74,12 +85,19 @@ pub(in crate::renderer) fn card_lines(
     lines.push(Line::default());
     lines.extend(commit_lines(card.entry, width, theme));
     lines.push(Line::default());
-    lines.extend(
-        facts(card)
-            .into_iter()
-            .map(|(label, value)| fact_line(label, &value, width, theme)),
-    );
+    let cloud = shipper_cloud(card);
+    lines.extend(facts(card).into_iter().map(|(label, value)| {
+        let mark = cloud.as_deref().filter(|_| label == OWNER);
+        fact_line((label, &value, mark), width, theme)
+    }));
     lines
+}
+
+/// The cloud after the owner's code: the MEMBERS list's, when the merge
+/// was shipped from a cloud machine.
+fn shipper_cloud(card: &MergeCard<'_>) -> Option<String> {
+    (card.entry.shipped_from == Some(PlacementView::Cloud))
+        .then(|| PlacementView::Cloud.mark(card.host_icons))
 }
 
 fn muted(theme: &Theme) -> Style {
@@ -185,18 +203,29 @@ fn more(all: usize, shown: usize, theme: &Theme) -> Option<Line<'static>> {
 }
 
 /// `Branch   aura/x`: the label in `muted` padded to
-/// [`FACT_LABEL_COLUMNS`], the value in `text`.
-fn fact_line(label: &str, value: &str, width: usize, theme: &Theme) -> Line<'static> {
+/// [`FACT_LABEL_COLUMNS`], the value in `text`, then `mark` in `muted`
+/// a column after it, the value cut to leave the mark its room.
+fn fact_line(
+    (label, value, mark): (&str, &str, Option<&str>),
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
     let gap = FACT_LABEL_COLUMNS.saturating_sub(display_width(label));
-    let room = width.saturating_sub(FACT_LABEL_COLUMNS);
-    Line::from(vec![
+    let marked = mark.map_or(0, |mark| display_width(mark) + 1);
+    let room = width.saturating_sub(FACT_LABEL_COLUMNS + marked);
+    let mut spans = vec![
         Span::styled(label.to_string(), muted(theme)),
         Span::raw(" ".repeat(gap)),
         Span::styled(
             truncate_line(value, room),
             Style::default().fg(theme.colors.text),
         ),
-    ])
+    ];
+    if let Some(mark) = mark {
+        spans.push(Span::raw(" "));
+        spans.push(Span::styled(mark.to_string(), muted(theme)));
+    }
+    Line::from(spans)
 }
 
 /// The card's facts, each when known: its PR, branch and owner, when it
@@ -208,7 +237,7 @@ fn facts(card: &MergeCard<'_>) -> Vec<(&'static str, String)> {
     let mut facts = Vec::new();
     facts.extend(recorded_pr(entry).map(|pr| ("PR", pr)));
     facts.extend(known(&entry.branch).map(|branch| ("Branch", branch)));
-    facts.extend(card.owner.and_then(known).map(|owner| ("Owner", owner)));
+    facts.extend(card.owner.and_then(known).map(|owner| (OWNER, owner)));
     facts.extend(when(Some(&entry.queued_at), card.now).map(|at| ("Queued", at)));
     facts.extend(tested(entry).map(|tested| ("Tested", tested)));
     facts.extend(finished(entry, card.now));

@@ -349,6 +349,10 @@ fn as_mirrored(theirs: MergeEntry, ours: &MergeEntry, owner: &str) -> MergeEntry
     if mirrored.origin.todos.is_empty() {
         mirrored.origin.todos.clone_from(&ours.origin.todos);
     }
+    // A runner from before it was recorded drops where the push shipped from.
+    if mirrored.origin.shipped_from.is_none() && mirrored.head == ours.head {
+        mirrored.origin.shipped_from = ours.origin.shipped_from;
+    }
     mirrored.tested_by = ran_there(&mirrored).then(|| owner.to_string());
     mirrored
 }

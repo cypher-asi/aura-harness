@@ -90,6 +90,7 @@ fn queued(state: &mut QueueState, branch: &str, byte: u8, files: &[&str]) {
             channel: None,
             found_on_github: false,
             todos: Vec::new(),
+            shipped_from: None,
         },
     };
     let id = state.enqueue(request, Utc::now()).id().clone();

@@ -59,6 +59,7 @@ pub(super) fn request(branch: &str) -> MergeRequest {
             channel: Some("c1".to_string()),
             found_on_github: false,
             todos: Vec::new(),
+            shipped_from: None,
         },
     }
 }

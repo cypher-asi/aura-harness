@@ -128,6 +128,11 @@ pub struct MergeEntryView {
     /// them
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<super::merge_contents::EntryTodoView>,
+    /// Where the agent that pushed it ran when it shipped, as the ship
+    /// recorded it, not where the agent is now; `None` when it was not
+    /// recorded, and in views from before it was sent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shipped_from: Option<crate::host::PlacementView>,
 }
 
 /// Where a tree of checks has an entry: the leaf that holds it, and how
@@ -395,6 +400,23 @@ mod tests {
             serde_json::from_str(r#"{"target":"main","repo":"/r","entries":[]}"#).unwrap();
         assert_eq!(queue.leaves, 0, "a view from before");
         assert!(!serde_json::to_string(&queue).unwrap().contains("leaves"));
+    }
+
+    #[test]
+    fn where_it_shipped_from_is_sent_and_is_none_in_older_views() {
+        use crate::host::PlacementView;
+        let old = r#"{"id":"q1","branch":"aura/x","head":"abc","state":"merged",
+            "queued_at":"2026-12-03T23:00:00Z"}"#;
+        let mut entry: MergeEntryView = serde_json::from_str(old).unwrap();
+        assert_eq!(entry.shipped_from, None, "a view from before");
+        assert!(!serde_json::to_string(&entry)
+            .unwrap()
+            .contains("shipped_from"));
+        entry.shipped_from = Some(PlacementView::Cloud);
+        let sent = serde_json::to_string(&entry).unwrap();
+        assert!(sent.contains(r#""shipped_from":"cloud""#), "{sent}");
+        let back: MergeEntryView = serde_json::from_str(&sent).unwrap();
+        assert_eq!(back, entry);
     }
 
     fn entry(pr: Option<&str>, pr_node: Option<&str>, commit_node: Option<&str>) -> MergeEntryView {

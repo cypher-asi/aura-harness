@@ -1,7 +1,7 @@
 //! A repo's merge queue as the QUEUE tab shows it.
 
 use aura_exec_merge_queue::tree::{PlaceAt, TreePlace};
-use aura_exec_merge_queue::{short_sha, MergeEntry, MergeStatus};
+use aura_exec_merge_queue::{short_sha, MergeEntry, MergeStatus, ShippedFrom};
 use aura_ui::events::{
     EntryCommitView, EntryTodoView, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView,
     TreePlaceView,
@@ -107,6 +107,15 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         commits: commit_views(entry),
         commit_count: entry.commits.total,
         todos: todo_views(entry),
+        shipped_from: entry.origin.shipped_from.map(placement_view),
+    }
+}
+
+/// Where an entry's agent ran when it shipped, as the UI names places.
+const fn placement_view(from: ShippedFrom) -> aura_ui::host::PlacementView {
+    match from {
+        ShippedFrom::Local => aura_ui::host::PlacementView::Local,
+        ShippedFrom::Cloud => aura_ui::host::PlacementView::Cloud,
     }
 }
 

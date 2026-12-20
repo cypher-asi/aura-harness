@@ -188,6 +188,11 @@ pub struct Origin {
     /// requests its agent was working on when it pushed were for
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<LinkedTodo>,
+    /// Where the agent ran when it shipped the push, as its own ship
+    /// recorded it; `None` for a push found on the remote, and in entries
+    /// from before it was recorded
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shipped_from: Option<crate::ShippedFrom>,
 }
 
 /// A todo on an agent's list that a push delivers: the work an agent

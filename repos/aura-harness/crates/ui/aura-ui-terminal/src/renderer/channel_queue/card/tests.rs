@@ -43,6 +43,7 @@ fn lines_of(entry: &MergeEntryView, todos: &[DeliveredTodo], now: DateTime<Local
         owner: Some("RUS655"),
         running: 0,
         now,
+        host_icons: false,
     };
     card_lines(&card, 44, &Theme::cyber())
         .iter()
@@ -163,6 +164,7 @@ fn prose_is_on_the_content_face_and_data_is_not() {
         owner: None,
         running: 0,
         now,
+        host_icons: false,
     };
     let lines = card_lines(&card, 44, &Theme::cyber());
     let span = |needle: &str| {
@@ -177,4 +179,69 @@ fn prose_is_on_the_content_face_and_data_is_not() {
     assert!(crate::components::is_content(span("Commit 0")));
     assert!(!crate::components::is_content(span("00000000")));
     assert!(!crate::components::is_content(span("c9827ec7")));
+}
+
+/// The Owner line of `entry`'s card, `width` columns wide, where icons
+/// are text (`hosted` off) or the front end's own.
+fn owner_line(entry: &MergeEntryView, width: usize, hosted: bool) -> (String, Line<'static>) {
+    let card = MergeCard {
+        entry,
+        todos: &[],
+        owner: Some("RUS655"),
+        running: 0,
+        now: Local::now(),
+        host_icons: hosted,
+    };
+    let line = card_lines(&card, width, &Theme::cyber())
+        .into_iter()
+        .find(|line| text_of(line).starts_with("Owner"))
+        .expect("an Owner line");
+    (text_of(&line), line)
+}
+
+#[test]
+fn the_owner_has_a_cloud_only_when_it_shipped_from_a_cloud_machine() {
+    let now = Local::now();
+    let shipped = |from| MergeEntryView {
+        shipped_from: from,
+        ..landed(now)
+    };
+    for hosted in [false, true] {
+        let cloud = PlacementView::Cloud.mark(hosted);
+        let (said, line) = owner_line(&shipped(Some(PlacementView::Cloud)), 44, hosted);
+        assert_eq!(said, format!("Owner    RUS655 {cloud}"));
+        let mark = line.spans.last().expect("the cloud");
+        assert_eq!(mark.content.as_ref(), cloud, "the MEMBERS list's cloud");
+        assert_eq!(mark.style.fg, Some(Theme::cyber().colors.muted));
+
+        let (local, _) = owner_line(&shipped(Some(PlacementView::Local)), 44, hosted);
+        assert_eq!(local, "Owner    RUS655", "shipped from this computer");
+        let (old, _) = owner_line(&shipped(None), 44, hosted);
+        assert_eq!(old, "Owner    RUS655", "no record of where");
+    }
+}
+
+#[test]
+fn only_the_owner_line_has_the_cloud_and_a_narrow_card_keeps_it() {
+    let now = Local::now();
+    let cloud = PlacementView::Cloud.mark(false);
+    let entry = MergeEntryView {
+        shipped_from: Some(PlacementView::Cloud),
+        ..landed(now)
+    };
+    let todos = [DeliveredTodo {
+        text: "Retry archive of finished members".into(),
+        by: Some("RUS655".into()),
+        done: true,
+    }];
+    let lines = lines_of(&entry, &todos, now);
+    let marked: Vec<&String> = (lines.iter())
+        .filter(|line| line.contains(cloud.trim()))
+        .collect();
+    assert_eq!(marked, [&format!("Owner    RUS655 {cloud}")], "{lines:#?}");
+
+    let width = FACT_LABEL_COLUMNS + 4 + crate::renderer::display_width(&cloud);
+    let (said, _) = owner_line(&entry, width, false);
+    assert!(said.ends_with(&format!(" {cloud}")), "{said:?}");
+    assert!(crate::renderer::display_width(&said) <= width, "{said:?}");
 }

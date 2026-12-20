@@ -92,6 +92,7 @@ mod resolve;
 pub mod runner;
 pub mod runs;
 pub mod scan;
+mod shipped_from;
 mod stale_locks;
 pub mod start_commit;
 mod state;
@@ -127,6 +128,7 @@ pub use lock::FileLock;
 pub use processor::{ClaimNote, ClaimState, Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use runs::{RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE};
+pub use shipped_from::ShippedFrom;
 pub use state::{
     highest_landed_id, normalise_cause, waiting_detail, waits_on, Acted, Cause, Cleared, Delivery,
     Enqueued, HistoryMark, LeaseRelease, Naming, Paused, QueueAction, QueueState, Refused,

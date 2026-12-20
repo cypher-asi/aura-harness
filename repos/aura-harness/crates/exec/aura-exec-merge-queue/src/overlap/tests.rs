@@ -24,6 +24,7 @@ fn push(state: &mut QueueState, branch: &str, head: &str, agent: &str, files: &[
             channel: None,
             found_on_github: false,
             todos: Vec::new(),
+            shipped_from: None,
         },
     };
     let id = state.enqueue(request, at(0)).id().clone();

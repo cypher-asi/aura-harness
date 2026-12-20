@@ -41,6 +41,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
         owner: owner.as_deref(),
         running,
         now: Local::now(),
+        host_icons: app.host_icons(),
     };
     let screen = frame.area();
     let width = hover_card::width_left_of(screen, spot.rows);

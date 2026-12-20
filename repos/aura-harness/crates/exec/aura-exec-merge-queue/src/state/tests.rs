@@ -424,3 +424,32 @@ fn a_push_found_on_the_remote_takes_its_agent_when_the_agent_sends_it() {
     state.enqueue(later, at(2));
     assert_eq!(state.entries[0].origin, sent.origin, "never taken away");
 }
+
+#[test]
+fn where_a_push_shipped_from_is_its_agents_word_and_outlives_a_runner_without_it() {
+    use crate::ShippedFrom;
+    let mut hub = QueueState::default();
+    // The hub named the agent of a push found on the remote; then it ships.
+    let mut found = request("aura/a-rus1", "h1");
+    found.origin.agent = Some("ab".repeat(32));
+    hub.enqueue(found.clone(), at(0));
+    assert_eq!(hub.entries[0].origin.shipped_from, None, "nobody said");
+    let mut shipped = found.clone();
+    shipped.origin.shipped_from = Some(ShippedFrom::Cloud);
+    hub.enqueue(shipped, at(1));
+    assert_eq!(hub.entries[0].origin.shipped_from, Some(ShippedFrom::Cloud));
+    hub.enqueue(found.clone(), at(2));
+    assert_eq!(
+        hub.entries[0].origin.shipped_from,
+        Some(ShippedFrom::Cloud),
+        "never taken away"
+    );
+
+    // A runner from before it was recorded sends the entry back without it.
+    let mut runner = QueueState::default();
+    runner.enqueue(found, at(2));
+    runner.claim_next(at(3));
+    hub.mirror(runner.entries.clone(), "runner:r1", at(3));
+    assert_eq!(hub.entries[0].status, MergeStatus::Running);
+    assert_eq!(hub.entries[0].origin.shipped_from, Some(ShippedFrom::Cloud));
+}

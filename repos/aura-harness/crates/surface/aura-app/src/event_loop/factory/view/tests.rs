@@ -403,3 +403,34 @@ fn an_entry_shows_the_commits_and_todos_its_push_recorded() {
         }]
     );
 }
+
+#[test]
+fn an_entry_says_where_its_agent_shipped_from_only_when_recorded() {
+    use aura_exec_merge_queue::ShippedFrom;
+    use aura_ui::host::PlacementView;
+    let mut state = QueueState::default();
+    for (branch, from) in [
+        ("aura/cloud", Some(ShippedFrom::Cloud)),
+        ("aura/local", Some(ShippedFrom::Local)),
+        ("aura/old", None),
+    ] {
+        let origin = Origin {
+            agent_name: Some("RUS1".to_string()),
+            shipped_from: from,
+            ..Origin::default()
+        };
+        let push = QueuedPush {
+            branch: branch.to_string(),
+            head: format!("{branch}-head"),
+            remote: None,
+        };
+        state.enqueue(MergeRequest { push, origin }, chrono::Utc::now());
+    }
+    let shown: Vec<Option<PlacementView>> = (state.entries.iter())
+        .map(|entry| entry_view(entry).shipped_from)
+        .collect();
+    assert_eq!(
+        shown,
+        [Some(PlacementView::Cloud), Some(PlacementView::Local), None]
+    );
+}
