@@ -5,12 +5,18 @@
 //! without it. Such a node still serves its workspace's files
 //! (`/api/read-file-part`), and a commit git has not packed yet is one
 //! file per object under `.git/objects`. The hub reads the shipped
-//! commit's objects that the project lacks, checks each one
-//! ([`delta::loose`]) and takes the branch from the scratch repository
-//! they are kept in.
+//! commit's own object, then those it reaches that the project lacks,
+//! checks each one ([`delta::loose`]) and takes the branch from the
+//! scratch repository they are kept in.
 //!
 //! # Invariants
 //!
+//! - The shipped commit's own file is always read, also when the
+//!   project has the commit: git storing it under the id asked for is
+//!   what shows the machine holds that commit. A commit the project has
+//!   and the machine gives no file for is published only when `origin`
+//!   has it already, so a machine can't name a commit only this computer
+//!   has.
 //! - Only `.git/objects/<id>` files of ids reached from the shipped
 //!   commit are read, each id checked to be hex before it names a path.
 //! - What is read is bounded: [`MAX_OBJECTS`] objects,
@@ -23,7 +29,9 @@
 //!
 //! A machine that packed its objects (`git gc`, which git runs on its
 //! own only after several thousand loose objects) has no file to read:
-//! the read fails saying so, and the branch stays on the machine.
+//! the read fails saying so, and the branch stays on the machine. When
+//! the project has the commit anyway, the refusal is the one of a
+//! machine with nothing new, with why the file could not be read.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -82,9 +90,69 @@ async fn object_file(node: &NodeClient, id: &str) -> CloudResult<Vec<u8>> {
     }
 }
 
-/// Read from `node` every object `head` reaches that `project` lacks,
-/// into a scratch repository with `branch` at `head`. `None` when the
-/// project has `head` already.
+/// What reading a shipped branch off a machine came to.
+enum Loose {
+    /// The machine's commit, in a scratch repository with the branch at it
+    Read(Arc<Scratch>),
+    /// The machine gave no file for the commit, which the project has:
+    /// why the read failed
+    NoFile(String),
+}
+
+/// A read in progress: what was read so far and what is still to read.
+struct Reading<'a> {
+    node: &'a NodeClient,
+    scratch: Arc<Scratch>,
+    seen: HashSet<String>,
+    wanted: Vec<String>,
+    bytes: u64,
+}
+
+impl Reading<'_> {
+    /// Read the object file of `id` from the machine and keep it; its
+    /// kind. The objects it names that the project lacks are read next.
+    async fn take(&mut self, id: &str) -> CloudResult<ObjectKind> {
+        let raw = object_file(self.node, id).await?;
+        self.keep(id, raw).await
+    }
+
+    /// Keep the object file `raw` read as `id`, within the read's bounds.
+    async fn keep(&mut self, id: &str, raw: Vec<u8>) -> CloudResult<ObjectKind> {
+        self.bytes += raw.len() as u64;
+        if self.bytes > BRANCH_BUNDLE_LIMIT {
+            return Err(failed(self.node, "the branch's new objects are too large"));
+        }
+        let (kind, named) = keep(self.node, &self.scratch, id, raw, id.len()).await?;
+        let unseen: Vec<String> = named
+            .into_iter()
+            .filter(|id| !self.seen.contains(id))
+            .collect();
+        for id in missing(&self.scratch, unseen).await? {
+            if self.seen.insert(id.clone()) {
+                self.wanted.push(id);
+            }
+        }
+        if self.seen.len() > MAX_OBJECTS {
+            return Err(failed(
+                self.node,
+                format!("the branch has more than {MAX_OBJECTS} new objects"),
+            ));
+        }
+        Ok(kind)
+    }
+}
+
+/// Read `head` from `node`, and every object it reaches that `project`
+/// lacks, into a scratch repository with `branch` at `head`.
+///
+/// The commit's own object file is read whether or not the project has
+/// the commit: the file is the proof that the machine holds it. A
+/// project can have the commit already, under a ref that is neither a
+/// branch of the agent's nor on `origin` (one made by hand, or kept by
+/// an earlier fetch); the branch is then read with nothing more to
+/// fetch, not taken for a machine with nothing new.
+/// [`Loose::NoFile`] when the machine gives no file for a commit the
+/// project has.
 ///
 /// # Errors
 ///
@@ -95,53 +163,47 @@ async fn loose_branch(
     project: &Path,
     branch: &str,
     head: &str,
-) -> CloudResult<Option<Arc<Scratch>>> {
+) -> CloudResult<Loose> {
     if !is_object_id(head) {
         return Err(failed(node, format!("refusing commit {head:?}")));
     }
     let at = project.to_path_buf();
     let scratch = blocking("make a scratch repo", move || Scratch::beside(&at)).await??;
     let scratch = Arc::new(scratch);
-    let mut wanted = missing(&scratch, vec![head.to_string()]).await?;
-    if wanted.is_empty() {
-        return Ok(None);
+    let in_project = missing(&scratch, vec![head.to_string()]).await?.is_empty();
+    let raw = match object_file(node, head).await {
+        Ok(raw) => raw,
+        Err(err) if in_project => return Ok(Loose::NoFile(err.to_string())),
+        Err(err) => return Err(err),
+    };
+    let mut reading = Reading {
+        node,
+        scratch,
+        seen: HashSet::from([head.to_string()]),
+        wanted: Vec::new(),
+        bytes: 0,
+    };
+    if reading.keep(head, raw).await? != ObjectKind::Commit {
+        return Err(failed(node, format!("{head} is not a commit")));
     }
-    let mut seen: HashSet<String> = wanted.iter().cloned().collect();
-    let mut read = 0u64;
-    let mut first = true;
-    while let Some(id) = wanted.pop() {
-        if seen.len() > MAX_OBJECTS {
-            return Err(failed(
-                node,
-                format!("the branch has more than {MAX_OBJECTS} new objects"),
-            ));
-        }
-        let raw = object_file(node, &id).await?;
-        read += raw.len() as u64;
-        if read > BRANCH_BUNDLE_LIMIT {
-            return Err(failed(node, "the branch's new objects are too large"));
-        }
-        let (kind, named) = keep(node, &scratch, &id, raw, head.len()).await?;
-        if std::mem::take(&mut first) && kind != ObjectKind::Commit {
-            return Err(failed(node, format!("{head} is not a commit")));
-        }
-        let unseen: Vec<String> = named.into_iter().filter(|id| !seen.contains(id)).collect();
-        for id in missing(&scratch, unseen).await? {
-            if seen.insert(id.clone()) {
-                wanted.push(id);
-            }
-        }
+    while let Some(id) = reading.wanted.pop() {
+        reading.take(&id).await?;
     }
-    let (kept, name, tip) = (Arc::clone(&scratch), branch.to_string(), head.to_string());
+    let (kept, name, tip) = (
+        Arc::clone(&reading.scratch),
+        branch.to_string(),
+        head.to_string(),
+    );
     blocking("check the shipped branch", move || kept.point(&name, &tip)).await??;
-    tracing::info!(node = node.node(), %branch, %head, objects = seen.len(), bytes = read, "read a shipped branch from the machine's object files");
-    Ok(Some(scratch))
+    tracing::info!(node = node.node(), %branch, %head, in_project, objects = reading.seen.len(), bytes = reading.bytes, "read a shipped branch from the machine's object files");
+    Ok(Loose::Read(reading.scratch))
 }
 
 /// Take the branch of `push` from `node`'s object files into `project`
 /// ([`delta::fetch_shipped`]), checking that the pushed commit is on it;
-/// with nothing to read, that the project has the commit and `origin`
-/// does too. Returns whether the project has an `origin`.
+/// when the machine has no file for a commit the project has, that
+/// `origin` has the commit too. Returns whether the project has an
+/// `origin`.
 ///
 /// # Errors
 ///
@@ -157,15 +219,32 @@ pub(super) async fn take_loose(
         push.branch.clone(),
         push.head.clone(),
     );
-    let Some(scratch) = read else {
-        let checked = move || already_there(&project, &branch, &head);
-        return blocking("check the shipped commit", checked).await?;
+    let scratch = match read {
+        Loose::Read(scratch) => scratch,
+        Loose::NoFile(why) => {
+            let checked = move || already_there(&project, &branch, &head);
+            let there = blocking("check the shipped commit", checked).await?;
+            return there.map_err(|err| unread(err, &why));
+        }
     };
     blocking("fetch the shipped branch", move || {
         delta::fetch_shipped(&project, scratch.path(), &branch, &head)
             .map(|()| delta::origin_url(&project).is_some())
     })
     .await?
+}
+
+/// `refusal` of a commit the machine gave no file for, with `why` the
+/// file could not be read: a node that failed to answer is then not
+/// reported only as a machine with nothing new.
+fn unread(refusal: CloudError, why: &str) -> CloudError {
+    match refusal {
+        CloudError::Repo { project, message } => CloudError::Repo {
+            project,
+            message: format!("{message} (the commit could not be read from the machine: {why})"),
+        },
+        other => other,
+    }
 }
 
 /// Those of `ids` neither the project nor `scratch` has.
