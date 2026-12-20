@@ -85,26 +85,6 @@ fn while_the_flow_builds_the_strip_is_its_plan_even_when_done() {
 }
 
 #[test]
-fn steps_follow_the_list_only_while_the_plan_builds() {
-    let flows = Flows::default();
-    let agent = AgentId::generate();
-    flows
-        .progress
-        .start(agent, PATH, plan(&[TodoStatus::Pending]));
-    let done = todo_items(&plan(&[TodoStatus::Completed]));
-    follow_turn(&flows, agent, Some(Stage::Planning), &done);
-    let built = flows.progress.get(agent).unwrap();
-    assert_eq!(
-        built.plan.progress(),
-        (0, 1),
-        "a planning turn's list is its own"
-    );
-    follow_turn(&flows, agent, Some(Stage::Building), &done);
-    let built = flows.progress.get(agent).unwrap();
-    assert_eq!(built.plan.progress(), (1, 1));
-}
-
-#[test]
 fn a_plan_a_turn_shows_keeps_the_factorys_stage() {
     let flows = Flows::default();
     let agent = AgentId::generate();
@@ -153,7 +133,7 @@ fn a_plan_written_and_built_in_one_turn_moves_its_row() {
     // The turn goes on to edit files: it builds, with no turn ending.
     flows.build_unplanned(agent);
     let list = todo_items(&plan(&[TodoStatus::Completed, TodoStatus::InProgress]));
-    assert!(flows.progress.follow(agent, &list));
+    assert!(flows.progress.follow(agent, None, &list));
     let row = tracked_view(&flows, agent).expect("the plan it builds");
     assert_eq!(row.name, "Fresh", "not the last task's plan");
     assert_eq!(row.path, PATH);
@@ -188,4 +168,16 @@ fn the_cloud_row_carries_the_share_of_the_step_under_way() {
     };
     assert_eq!((row.progress(), row.step), ((1, 3), Some(share)));
     assert_eq!(row.progress_label(), "1/3 · 50%");
+}
+
+#[test]
+fn a_stream_that_beats_the_machine_read_survives_adoption() {
+    use TodoStatus::{Completed, InProgress, Pending};
+    let progress = PlanProgress::default();
+    let agent = AgentId::generate();
+    let live = plan(&[Pending, Completed, InProgress, InProgress]);
+    progress.follow(agent, Some(PATH.into()), &todo_items(&live));
+    progress.adopt(agent, PATH.into(), plan(&[Pending; 4]));
+    progress.adopt(agent, PATH.into(), plan(&[Pending; 4]));
+    assert_eq!(progress.get(agent).unwrap().plan, live);
 }

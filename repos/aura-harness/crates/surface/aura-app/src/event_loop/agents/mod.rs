@@ -184,7 +184,7 @@ impl AgentSession {
 }
 
 /// A tool result's text.
-fn result_text(content: &ToolResultContent) -> std::borrow::Cow<'_, str> {
+pub(crate) fn result_text(content: &ToolResultContent) -> std::borrow::Cow<'_, str> {
     match content {
         ToolResultContent::Text(text) => std::borrow::Cow::Borrowed(text),
         ToolResultContent::Json(value) => std::borrow::Cow::Owned(value.to_string()),
@@ -230,6 +230,22 @@ pub(crate) fn todos_from_history(messages: &[Message]) -> Vec<TodoItem> {
         }
     }
     todos
+}
+
+/// Replay an approved tool execution against the node's list. A helper
+/// can move a step even when the parent never writes that step again.
+pub(crate) fn replay_todo_call(
+    todos: &[TodoItem],
+    name: &str,
+    input: &serde_json::Value,
+    text: &str,
+    failed: bool,
+) -> Option<Vec<TodoItem>> {
+    if name == TODO_WRITE_TOOL_NAME && !failed {
+        return apply_todo_write(todos, input).ok();
+    }
+    let assigned = assign_task(todos, name, input)?;
+    task_result(&assigned, (name, input), text, failed).or(Some(assigned))
 }
 
 /// `todos` after the result `text` of the `task` or `assign` call `(name,
