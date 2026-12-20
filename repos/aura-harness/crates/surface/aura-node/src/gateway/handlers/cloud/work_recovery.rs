@@ -131,7 +131,11 @@ pub(super) async fn operate(
     }
     #[cfg(unix)]
     {
-        broker::recover(root, request, node, socket).await
+        let saving = matches!(request, WorkRequest::Checkpoint { .. });
+        match broker::recover(root, request, node, socket).await {
+            Err(refused) if saving && refused == NO_ACCESS => unsaved(root).await,
+            reply => reply,
+        }
     }
     #[cfg(not(unix))]
     {
@@ -171,6 +175,33 @@ async fn verify_root(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The refs whose history is known to exist off this machine: every
+/// remote-tracking ref, and the commit the checkout was seeded with. A
+/// seeded checkout has no remote, so without the seed ref nothing would be
+/// excluded and its whole history would read as unpushed.
+///
+/// A workspace with neither has no baseline to compare against: that is a
+/// failed inspection, never a clean one and never a list of everything.
+async fn saved_elsewhere(root: &Path) -> Result<Vec<&'static str>> {
+    let seed = aura_engine_cloud::workspace::HUB_HEAD_REF;
+    let known = git(
+        root,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes", seed],
+    )
+    .await?;
+    let mut exclude = Vec::new();
+    if known.lines().any(|name| name.starts_with("refs/remotes/")) {
+        exclude.push("--remotes");
+    }
+    if known.lines().any(|name| name == seed) {
+        exclude.push(seed);
+    }
+    if exclude.is_empty() {
+        return Err(UNREADABLE);
+    }
+    Ok(exclude)
+}
+
 async fn inspect(root: &Path) -> Result<WorkReply> {
     let lines = |text: String| {
         text.lines()
@@ -178,6 +209,8 @@ async fn inspect(root: &Path) -> Result<WorkReply> {
             .map(str::to_owned)
             .collect()
     };
+    let mut log = vec!["log", "--oneline", "-50", "HEAD", "--branches", "--not"];
+    log.extend(saved_elsewhere(root).await?);
     Ok(WorkReply::Inspection {
         uncommitted: lines(
             git(
@@ -191,21 +224,44 @@ async fn inspect(root: &Path) -> Result<WorkReply> {
             )
             .await?,
         ),
-        unpushed: lines(
-            git(
-                root,
-                &[
-                    "log",
-                    "--oneline",
-                    "-50",
-                    "HEAD",
-                    "--branches",
-                    "--not",
-                    "--remotes",
-                ],
-            )
-            .await?,
-        ),
+        unpushed: lines(git(root, &log).await?),
+    })
+}
+
+/// A checkpoint the broker would not take, with what the workspace holds.
+///
+/// Nothing left the machine, so this is a failed checkpoint. It still
+/// names the branch and lists the work, read here without the broker, so
+/// the guards can tell a workspace with nothing to lose from one that
+/// could not be read. When that reading fails too, the refusal stands
+/// alone and nothing is known.
+async fn unsaved(root: &Path) -> Result<WorkReply> {
+    let read = async {
+        let WorkReply::Inspection {
+            uncommitted,
+            unpushed,
+        } = inspect(root).await?
+        else {
+            return Err(UNREADABLE);
+        };
+        let head = git(root, &["rev-parse", "--verify", "HEAD"]).await?;
+        // Exits non-zero on a detached HEAD, which has no branch to name.
+        let branch = git(root, &["symbolic-ref", "--short", "-q", "HEAD"])
+            .await
+            .map_or_else(
+                |_| checkpoint::DETACHED.to_owned(),
+                |name| name.trim().into(),
+            );
+        Ok((branch, head.trim().to_owned(), unpushed, uncommitted))
+    };
+    let (branch, head, ahead, dirty) = read.await.map_err(|_: (StatusCode, &str)| NO_ACCESS)?;
+    let mut failed = checkpoint::Failed::new(checkpoint::FailKind::Other, NO_ACCESS.1);
+    failed.branch = Some(branch);
+    failed.head = Some(head);
+    failed.ahead = ahead.into();
+    failed.dirty = dirty.into();
+    Ok(WorkReply::Recovery {
+        report: checkpoint::Report::Failed(failed),
     })
 }
 

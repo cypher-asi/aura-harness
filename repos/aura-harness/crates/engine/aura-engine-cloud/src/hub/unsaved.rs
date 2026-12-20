@@ -14,6 +14,7 @@ use super::CloudHub;
 use crate::fleet::VmState;
 use crate::machine_env::WORKSPACE_DIR;
 use crate::work_recovery::{WorkReply, WorkRequest};
+use crate::workspace::HUB_HEAD_REF;
 
 /// Lines kept of each list.
 const MAX_LINES: usize = 50;
@@ -132,10 +133,7 @@ impl CloudHub {
 
     /// The probe's output from `machine`'s shell, or why it has none.
     async fn probe(&self, machine: &str, timeout: Duration) -> Result<String, String> {
-        let command = format!(
-            "cd \"{WORKSPACE_DIR}\" && git status --porcelain && echo {SPLIT} && \
-             git log --oneline --branches --not --remotes -n {MAX_LINES}"
-        );
+        let command = probe_command();
         let provider = self.fleet.provider();
         let ran = provider.exec(machine, &command, None, timeout);
         match tokio::time::timeout(timeout, ran).await {
@@ -149,6 +147,19 @@ impl CloudHub {
             Ok(Ok(output)) => Ok(output.stdout_text()),
         }
     }
+}
+
+/// The shell that prints the uncommitted files, [`SPLIT`], then the commits
+/// that are neither on a remote nor in what the hub placed there
+/// ([`HUB_HEAD_REF`]). A checkout with no remote-tracking refs would
+/// otherwise list its whole history. The ref is named only when it exists,
+/// so a machine without it is still read.
+fn probe_command() -> String {
+    format!(
+        "cd \"{WORKSPACE_DIR}\" && git status --porcelain && echo {SPLIT} && \
+         git log --oneline -n {MAX_LINES} --branches --not --remotes \
+         $(git for-each-ref --format='%(refname)' {HUB_HEAD_REF})"
+    )
 }
 
 /// Why a machine in `state` is not read: asleep (reading would wake it)
@@ -190,6 +201,47 @@ mod tests {
         assert_eq!(files, [" M src/lib.rs", "?? notes.md"]);
         assert_eq!(commits, ["abc1234 wip"]);
         assert_eq!(parse("@@aura-unpushed@@\n"), (Vec::new(), Vec::new()));
+    }
+
+    fn sh(dir: &std::path::Path, script: &str) -> String {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("sh");
+        assert!(out.status.success(), "{script}: {out:?}");
+        String::from_utf8(out.stdout).expect("utf-8")
+    }
+
+    /// The probe as it runs on a machine, in `dir` instead of the
+    /// machine's workspace.
+    fn probe_in(dir: &std::path::Path) -> (Vec<String>, Vec<String>) {
+        let command = probe_command().replace(&format!("\"{WORKSPACE_DIR}\""), ".");
+        parse(&sh(dir, &command))
+    }
+
+    #[test]
+    fn the_probe_lists_only_commits_past_what_the_hub_placed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let commit = "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m";
+        sh(
+            dir.path(),
+            &format!("git init -q && {commit} first && {commit} second"),
+        );
+        // No remote and no record of what was placed: all of it is listed.
+        assert_eq!(probe_in(dir.path()).1.len(), 2);
+
+        sh(dir.path(), &format!("git update-ref {HUB_HEAD_REF} HEAD"));
+        assert_eq!(probe_in(dir.path()), (Vec::new(), Vec::new()));
+
+        sh(dir.path(), &format!("{commit} mine && touch draft"));
+        let (files, commits) = probe_in(dir.path());
+        assert_eq!(files, ["?? draft"]);
+        assert_eq!(commits.len(), 1, "{commits:?}");
+        assert!(commits[0].ends_with(" mine"), "{commits:?}");
     }
 
     #[test]
