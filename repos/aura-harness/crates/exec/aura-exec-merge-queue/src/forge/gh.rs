@@ -3,7 +3,8 @@
 //!
 //! Every call names the repo (`--repo owner/name`), so the CLI never
 //! reads or changes a local checkout, and has a time limit. The token
-//! goes to `gh` alone; it is in no log or error.
+//! goes to `gh` alone; it is in no log or error. `gh auth token` runs
+//! at most every few minutes, not per git call ([`token`]).
 //!
 //! ## What `gh` writes on GitHub (declared in `docs/invariants.md`)
 //!
@@ -62,8 +63,8 @@ pub struct GhForge {
     /// sees where it runs
     gh: PathBuf,
     timeout: Duration,
-    /// The last token the queue's git got ([`token`]), shared by clones
-    git_token: std::sync::Arc<std::sync::Mutex<Option<crate::credentials::GitToken>>>,
+    /// What `gh auth token` last said ([`token`]), shared by clones
+    git_token: std::sync::Arc<std::sync::Mutex<token::Kept>>,
     /// Reads an environment variable (tests replace it)
     env: fn(&str) -> Option<String>,
 }
