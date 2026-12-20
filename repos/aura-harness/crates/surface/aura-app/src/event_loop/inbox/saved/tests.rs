@@ -23,6 +23,7 @@ fn owed(agent: &str, from: &str, id: &str, withdrawn: bool) -> SavedOwed {
         taken: false,
         fresh: false,
         follow_up: false,
+        follows_on: false,
         pushes: Some(Vec::new()),
         brief: String::new(),
     }
@@ -306,6 +307,24 @@ fn a_follow_up_stays_one_after_a_restart_and_an_older_file_reads_none() {
     assert!(older.get("follow_up").is_none(), "not written when not one");
     let read: SavedOwed = serde_json::from_value(older).unwrap();
     assert!(!read.follow_up);
+}
+
+#[test]
+fn work_that_follows_on_still_builds_after_a_restart_and_an_older_files_plans_first() {
+    let follows_on = SavedOwed {
+        follows_on: true,
+        ..owed("a", "b", "f1", false)
+    };
+    let json = serde_json::to_value(&follows_on).unwrap();
+    let back: SavedOwed = serde_json::from_value(json).unwrap();
+    assert!(
+        back.follows_on,
+        "a restart doesn't send it back to planning"
+    );
+    let older = serde_json::to_value(owed("a", "b", "f2", false)).unwrap();
+    assert!(older.get("follows_on").is_none(), "not written when not");
+    let read: SavedOwed = serde_json::from_value(older).unwrap();
+    assert!(!read.follows_on, "it plans first, as it did");
 }
 
 #[tokio::test]

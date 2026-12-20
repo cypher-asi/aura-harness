@@ -110,6 +110,7 @@ mod questions;
 mod refusals;
 mod saved;
 mod starts;
+mod task_start;
 #[cfg(test)]
 mod tests;
 mod withdraw;
@@ -146,6 +147,7 @@ pub(super) use saved::{
     start_cut_short, start_flush, start_owing, turn_ended,
 };
 pub(super) use starts::give_up_unstarted;
+pub(crate) use task_start::{carried, Carried};
 pub(super) use withdraw::{
     give_up_cancelled, is_withdrawn_work, owes_live, take_back, take_withdrawn, withdraw,
     NOT_STARTING,
@@ -236,6 +238,9 @@ struct Owed {
     /// running turn or stopping it ([`follow_up`]): its answer folds into
     /// the report on that work when one turn answers both
     follow_up: bool,
+    /// Whether it is an assignment that follows on from what its member
+    /// did, so its work builds instead of planning first ([`task_start`])
+    follows_on: bool,
     /// The branches the agent pushed since it got it ([`note_push`]), kept
     /// with it across restarts; `None` once that is no longer known (read
     /// from a file that did not keep it, or too many to keep), when its

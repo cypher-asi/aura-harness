@@ -273,3 +273,39 @@ fn a_delivered_report_is_pending_until_new_work_calls_it_off() {
     assert!(!flows.work_came(member));
     assert_eq!(flows.pending_finished(), vec![member]);
 }
+
+#[test]
+fn work_that_follows_on_builds_at_once_and_is_shipped_as_a_planned_build_is() {
+    let flows = Flows::default();
+    let agent = AgentId::generate();
+    assert!(flows.build_on(agent), "in no flow, it builds");
+    assert_eq!(flows.stage(agent), Some(Stage::Building));
+    assert_eq!(flows.begin(agent), None, "its turn doesn't plan");
+    assert_eq!(flows.turn_ended(agent, end(None)), Next::AskToShip);
+    assert_eq!(flows.turn_ended(agent, shipped()), Next::Normal);
+    assert!(flows.take_finished(agent), "handed out, so done once shipped");
+
+    // A build under way takes it in; planning and a review are not cut.
+    let (flows, agent) = handed_out();
+    assert!(!flows.build_on(agent), "its task is still to be planned");
+    assert_eq!(flows.stage(agent), Some(Stage::Planning));
+    flows.turn_ended(agent, end(Some("p")));
+    assert!(flows.build_on(agent));
+    assert_eq!(flows.stage(agent), Some(Stage::Building));
+}
+
+#[test]
+fn a_member_that_plans_on_its_own_has_its_plan_built_after_the_turn() {
+    let flows = Flows::default();
+    let agent = AgentId::generate();
+    flows.replan(agent);
+    assert!(flows.plans(agent));
+    assert_eq!(
+        flows.turn_ended(agent, end(Some("p"))),
+        Next::Build("p".to_string())
+    );
+    // Mid-build, it may plan again.
+    flows.replan(agent);
+    assert_eq!(flows.stage(agent), Some(Stage::Planning));
+    assert_eq!(flows.begin(agent), Some(Planning::GoesOn));
+}

@@ -151,6 +151,29 @@ fn the_mode_gate_lets_integration_reads_into_plan_mode_only() {
 }
 
 #[test]
+fn leaving_plan_mode_asks_where_calls_ask_and_entering_it_never_does() {
+    use crate::event_loop::mode_tools::{ENTER_PLAN_MODE_TOOL_NAME, EXIT_PLAN_MODE_TOOL_NAME};
+    let tools = [ENTER_PLAN_MODE_TOOL_NAME, EXIT_PLAN_MODE_TOOL_NAME];
+    for approval in [ApprovalLevel::Ask, ApprovalLevel::Strict] {
+        let state = states(Permissions::new(PermissionMode::Plan, approval), &tools);
+        assert_eq!(state(ENTER_PLAN_MODE_TOOL_NAME), ToolState::Allow);
+        assert_eq!(
+            state(EXIT_PLAN_MODE_TOOL_NAME),
+            ToolState::Ask,
+            "{approval:?}: the user's answer is their go for the plan"
+        );
+    }
+    // A channel member works at yolo: nobody has to let it out.
+    for approval in [ApprovalLevel::Yolo, ApprovalLevel::Xyolo] {
+        let plan = Permissions::new(PermissionMode::Plan, approval);
+        for tool in tools {
+            let state = tool_state(plan, tool, &BTreeMap::new());
+            assert_eq!(state, ToolState::Allow, "{tool} at {approval:?}");
+        }
+    }
+}
+
+#[test]
 fn xyolo_asks_nothing_even_where_commands_cant_be_confined() {
     let permissions = Permissions::new(PermissionMode::Agent, ApprovalLevel::Xyolo);
     let state = states(permissions, TOOLS);
