@@ -94,6 +94,15 @@ struct GatewayGrant {
     expires_in: u64,
 }
 
+pub(crate) fn check_plan_binding(machine: &MachineInfo, kind: ProviderKind) -> CloudResult<()> {
+    if machine.labels.get("aura.plan").map(String::as_str) != Some(kind.id()) {
+        return Err(CloudError::Auth(
+            "This VM has a different plan binding. Start a new VM for the selected plan.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn binding(machine: &MachineInfo) -> CloudResult<Value> {
     let label = |key: &str| {
         machine
@@ -181,12 +190,7 @@ impl ManagedProvider {
     }
 
     pub(crate) async fn renew(&self, machine: &MachineInfo, kind: ProviderKind) -> CloudResult<()> {
-        if machine.labels.get("aura.plan").map(String::as_str) != Some(kind.id()) {
-            return Err(CloudError::Auth(
-                "This VM has a different plan binding. Start a new VM for the selected plan."
-                    .into(),
-            ));
-        }
+        check_plan_binding(machine, kind)?;
         let mut body = binding(machine)?;
         let plan = self.plan(&machine.name, kind).await?;
         let fingerprint = fingerprint(&machine.labels["aura.generation"], &plan);
