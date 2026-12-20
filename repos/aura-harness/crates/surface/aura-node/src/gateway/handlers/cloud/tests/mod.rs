@@ -13,6 +13,7 @@ mod queue_managed;
 mod queue_watchdog;
 mod seed_deadline;
 mod session;
+mod setup;
 mod support;
 mod sync;
 mod uploads;

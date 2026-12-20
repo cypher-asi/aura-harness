@@ -373,10 +373,7 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
             aura_engine_cloud::delta::BRANCH_BUNDLE_PATH,
             get(cloud::branch_bundle_handler),
         )
-        .route(
-            aura_engine_cloud::delta::SEED_PATH,
-            post(cloud::workspace_seed_handler).get(cloud::seed_status),
-        )
+        .merge(seed_routes())
         .merge(hub_file_routes())
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
@@ -384,6 +381,19 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
         .route(
             "/v1/builds/{build}/packed",
             get(cloud::builds_packed_handler),
+        )
+}
+
+/// A managed workspace's seed, and the project's setup that follows it.
+fn seed_routes() -> Router<RouterState> {
+    Router::new()
+        .route(
+            aura_engine_cloud::delta::SEED_PATH,
+            post(cloud::workspace_seed_handler).get(cloud::seed_status),
+        )
+        .route(
+            aura_engine_cloud::workspace_setup::SETUP_PATH,
+            get(cloud::workspace_setup_handler),
         )
 }
 

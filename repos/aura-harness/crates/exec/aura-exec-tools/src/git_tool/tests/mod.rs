@@ -155,6 +155,7 @@ mod fragments;
 mod identity;
 mod moved_folders;
 mod preship;
+mod preship_seeded;
 mod push;
 mod push_policy;
 mod relay;

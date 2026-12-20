@@ -10,6 +10,7 @@ fn exited(reason: &str) -> CheckFailure {
         reason: reason.to_string(),
         timed_out: false,
         exited: true,
+        code: Some(1),
     }
 }
 

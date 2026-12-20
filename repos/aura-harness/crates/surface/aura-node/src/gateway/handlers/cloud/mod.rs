@@ -14,6 +14,7 @@
 //! | `GET /v1/workspace/patch` | hub | the agent's work as a patch |
 //! | `GET /v1/workspace/branch-bundle?branch=` | hub | one of the agent's branches as a git bundle, to publish |
 //! | `GET, POST /v1/workspace/seed` | hub | initialize an empty managed workspace once |
+//! | `GET /v1/workspace/setup` | hub | how the project's setup script, run once after the seed, went ([`setup`]) |
 //! | `PUT /v1/cloud/skills/:agent_id` | hub | the agent's skill folders, for `load_skill` |
 //! | `POST /v1/mesh/mail` | hub, peers | one message for an agent here |
 //! | `WS /v1/mesh` | hub | mail both ways, directory, host stats, keep-alive |
@@ -77,6 +78,7 @@ mod queue_live;
 mod queue_managed;
 mod queue_watchdog;
 mod seed;
+mod setup;
 mod skills;
 mod sync;
 #[cfg(test)]
@@ -106,6 +108,7 @@ pub(in crate::gateway) use queue_live::queue_live_handler;
 pub(in crate::gateway) use queue_managed::{queue_managed_handler, ManagedMode};
 pub(in crate::gateway) use queue_watchdog::watch_queue;
 pub(in crate::gateway) use seed::{seed_status, workspace_seed_handler, SeedSlot};
+pub(in crate::gateway) use setup::{workspace_setup_handler, SetupSlot};
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;
 pub(in crate::gateway) use sync::{

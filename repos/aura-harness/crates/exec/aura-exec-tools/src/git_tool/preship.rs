@@ -27,6 +27,9 @@
 //!   checks every entry; a slow or broken machine doesn't stop an agent
 //!   from shipping (`docs/merge-queue-reliability.md`, Decisions).
 //! - [`OFF_ENV`]`=0` turns it off, for a machine that can't build.
+//! - A workspace without `origin` that its hub seeded (a managed cloud
+//!   machine's) is checked against the commit it was seeded at
+//!   ([`seeded`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -39,6 +42,9 @@ use tracing::{info, warn};
 use super::executor::spawn_git;
 use super::push::REMOTE;
 use super::GitToolError;
+
+mod seeded;
+pub(super) use seeded::check_preship_seeded;
 
 /// Has a pre-ship check run on the merge runner of a workspace's repo.
 #[async_trait]
@@ -132,7 +138,7 @@ pub(super) async fn check_preship_within(
 /// The fetched target's pre-ship command; `None` when it names none or
 /// [`OFF_ENV`] turns the check off.
 async fn command_of(workspace: &Path, timeout: Duration) -> Result<Option<String>, GitToolError> {
-    if std::env::var(OFF_ENV).is_ok_and(|set| set.trim() == "0") {
+    if turned_off() {
         return Ok(None);
     }
     let spec = format!("FETCH_HEAD:{CONFIG_PATH}");
@@ -141,6 +147,11 @@ async fn command_of(workspace: &Path, timeout: Duration) -> Result<Option<String
         return Ok(None);
     }
     Ok(preship_in(&String::from_utf8_lossy(&shown.stdout)))
+}
+
+/// Whether [`OFF_ENV`] turns the check off.
+fn turned_off() -> bool {
+    std::env::var(OFF_ENV).is_ok_and(|set| set.trim() == "0")
 }
 
 /// What the ship says of a check it had no time left for.

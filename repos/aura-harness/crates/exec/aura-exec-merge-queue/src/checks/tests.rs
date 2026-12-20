@@ -25,6 +25,15 @@ async fn a_failing_check_says_how_it_ended_with_its_output() {
     assert!(failure.reason.contains("exit 3"), "{}", failure.reason);
     assert!(failure.reason.contains("boom"), "{}", failure.reason);
     assert!(failure.reason.contains("bang"), "{}", failure.reason);
+    assert_eq!(failure.code, Some(3));
+}
+
+#[tokio::test]
+async fn a_command_the_shell_cannot_find_exits_127_and_a_cut_off_one_has_no_code() {
+    let missing = check("no-such-program-here --version", Duration::from_secs(10)).await;
+    assert_eq!(missing.0.unwrap_err().code, Some(127));
+    let slow = check("sleep 5", Duration::from_millis(100)).await;
+    assert_eq!(slow.0.unwrap_err().code, None);
 }
 
 #[tokio::test]
