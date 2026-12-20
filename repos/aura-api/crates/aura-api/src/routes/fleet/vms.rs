@@ -231,7 +231,16 @@ async fn dispatch(
         } => {
             diagnostic.stage = "model_access";
             let account = account.target(hubs, tenant, &name).await?;
-            model::authorize(state, &caller, &account, &name, &agent, &generation, route).await?
+            model::authorize(
+                state,
+                &caller,
+                &account,
+                &agent,
+                &generation,
+                route,
+                diagnostic,
+            )
+            .await?
         }
         Request::List { name } if name.is_empty() => {
             diagnostic.stage = "reservation_occupied";

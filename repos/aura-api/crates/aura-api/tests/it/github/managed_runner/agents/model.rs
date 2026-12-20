@@ -108,3 +108,37 @@ async fn malformed_grants_never_echo_input_or_reach_boxd() {
     assert!(!answer.text.contains("sensitive"));
     assert_eq!(boxd.calls(), before);
 }
+
+#[tokio::test]
+async fn reserved_legacy_member_can_switch_to_gateway_only_for_its_allocation() {
+    let (_blob, world, _boxd, native) = setup().await;
+    let req = request(&"a".repeat(64));
+    let answer = world.post_json(FLEET, &req).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let grant = json!({
+        "action":"model","name":req["name"],"agent":req["agent"],"route":{"kind":"gateway"},
+        "generation":answer.json()["machines"][0]["labels"]["aura.generation"]
+    });
+    let response = world.post_json(VMS, &grant).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.json()["expires_in"], 900);
+    for (field, value) in [
+        ("generation", json!("1".repeat(64))),
+        ("agent", native["agent"].clone()),
+        ("name", request(&"b".repeat(64))["name"].clone()),
+        ("route", json!({"kind":"plan","plan":native["plan"]})),
+    ] {
+        let mut wrong = grant.clone();
+        wrong[field] = value;
+        let denied = world.post_json(VMS, &wrong).await;
+        assert_eq!(denied.code(), "VM_MODEL_DENIED");
+        let reason = if field == "route" {
+            "selected plan"
+        } else {
+            "VM allocation"
+        };
+        assert!(denied.text.contains(reason));
+        assert!(!denied.text.contains("synthetic-access"));
+        assert!(!denied.text.contains("test-subject"));
+    }
+}

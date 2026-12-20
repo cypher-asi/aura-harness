@@ -52,7 +52,9 @@ impl Diagnostic {
             ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
             ("plan_claim", "destroy_confirmed") => "VM_PLAN_CLAIM",
             ("plan_setup" | "plan_attachment" | "plan_claim", _) => "VM_PLAN_UNCONFIRMED",
-            ("model_access", _) => "VM_MODEL_DENIED",
+            ("model_access" | "model_plan" | "model_gateway" | "model_readiness", _) => {
+                "VM_MODEL_DENIED"
+            }
             ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
             (_, "destroy_confirmed") => "VM_START_FAILED",
             (_, "none") => "FLEET_REFUSED",

@@ -190,31 +190,47 @@ pub(super) async fn remove(
         .map_err(|_| Error::Fleet)
 }
 
-pub(super) async fn authorize(
-    state: &AppState,
-    caller: &Caller,
-    account: &Account,
-    name: &str,
-    agent: &str,
-    generation: &str,
-    route: Route,
-) -> Result<Value, Error> {
-    if name != account.name
-        || !name.starts_with("aura-vm-")
-        || !crate::config::is_sha256(agent)
+fn verify_reservation(account: &Account, agent: &str, generation: &str) -> Result<(), Error> {
+    // Account::target matched the exact name in this tenant's slots. Legacy
+    // names require the same persisted member binding and generation, plus
+    // Account::verify's name-derived installation check on both VM reads.
+    let (member, install) = account.binding.as_ref().ok_or(Error::Fleet)?;
+    Account::validate_member(member, install)?;
+    if member != agent
         || !crate::config::is_sha256(generation)
         || account.generation.as_deref() != Some(generation)
     {
         return Err(Error::Fleet);
     }
+    Ok(())
+}
+
+pub(super) async fn authorize(
+    state: &AppState,
+    caller: &Caller,
+    account: &Account,
+    agent: &str,
+    generation: &str,
+    route: Route,
+    diagnostic: &mut Diagnostic,
+) -> Result<Value, Error> {
+    verify_reservation(account, agent, generation)?;
     let hubs = configured(state)?;
     let (vm, instance) = current(hubs, account).await?.ok_or(Error::Fleet)?;
-    if vm.status != VmStatus::Running || !vm.has_label("aura.agent", agent) {
+    if !vm.has_label("aura.agent", agent) || instance.trim().is_empty() {
+        return Err(Error::Fleet);
+    }
+    diagnostic.stage = "model_readiness";
+    if vm.status != VmStatus::Running {
         return Err(Error::Fleet);
     }
     match route {
-        Route::Gateway {} => gateway(state, caller, agent),
+        Route::Gateway {} => {
+            diagnostic.stage = "model_gateway";
+            gateway(state, caller, agent)
+        }
         Route::Plan { plan } => {
+            diagnostic.stage = "model_plan";
             if !vm.has_label(PLAN, plan.kind().id())
                 || !vm.has_label(ACCOUNT, &plan.binding(generation)?)
             {
@@ -225,6 +241,7 @@ pub(super) async fn authorize(
                 .set_plan_secret(plan.kind(), &env, plan.access()?)
                 .await
                 .map_err(|_| Error::Fleet)?;
+            diagnostic.stage = "model_access";
             // Destruction can race a renewal. Never leave behind a newly
             // recreated secret for an allocation which is already gone.
             if !matches!(current(hubs, account).await, Ok(Some((_, id))) if id == instance) {
