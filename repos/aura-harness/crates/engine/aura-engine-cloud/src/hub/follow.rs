@@ -282,7 +282,7 @@ impl RunWatch<'_> {
     async fn ended_unseen(&self, tx: &mpsc::Sender<RemoteEvent>) -> StreamEnd {
         let note = BootEvent::Fact {
             key: "turn".into(),
-            value: "it ended while no app watched it; collecting its reply".into(),
+            value: "its stream missed the end; collecting its reply".into(),
         };
         let _ = tx.send(RemoteEvent::Boot(note)).await;
         if !self.copy(Shown::Quiet, tx).await {
@@ -295,7 +295,7 @@ impl RunWatch<'_> {
         StreamEnd::Seen(Err(CloudError::Node {
             node: self.node.node().to_string(),
             op: "turn",
-            message: "it ended while no app watched it, without a reply".into(),
+            message: "its stream missed the end, without a reply".into(),
         }))
     }
 
@@ -329,7 +329,16 @@ impl RunWatch<'_> {
                 }
                 () = self.hub.stop.cancelled() => return Relayed::Ended(StreamEnd::Left),
                 _ = mirror.tick() => {
-                    if !self.copy(showing.shown(), tx).await || !activity.show_if_quiet(tx).await {
+                    activity.check_if_quiet(self.node, self.run_id);
+                    if !self.copy(showing.shown(), tx).await {
+                        return Relayed::Ended(StreamEnd::Left);
+                    }
+                }
+                status = activity.result() => {
+                    let Some(status) = status else {
+                        return Relayed::Ended(self.ended_unseen(tx).await);
+                    };
+                    if tx.send(RemoteEvent::Status(status)).await.is_err() {
                         return Relayed::Ended(StreamEnd::Left);
                     }
                 }

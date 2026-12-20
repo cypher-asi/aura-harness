@@ -401,22 +401,24 @@ impl NodeClient {
             .await
             .map_err(|err| self.fail("run status", ErrorChain(&err)))?;
         let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
-            return Ok(false);
-        }
-        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|err| self.fail("run status", ErrorChain(&err)))?;
         if status.is_success() {
-            return Ok(
-                body.get("status").and_then(serde_json::Value::as_str) == Some("chat_active")
-            );
+            return match body.get("status").and_then(serde_json::Value::as_str) {
+                Some("chat_active") => Ok(true),
+                _ => Err(self.fail("run status", "unknown chat status")),
+            };
         }
-        // A node without automatons answers a run it doesn't have so;
-        // an unclaimed one answers 503 without a body.
-        let no_automatons = body
-            .get("error")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|error| error.contains("automaton"));
-        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE && no_automatons {
+        // Only the node's own missing-run responses establish absence.
+        // A proxy error or an unclaimed machine tells us nothing.
+        let error = body.get("error").and_then(serde_json::Value::as_str);
+        if (status == reqwest::StatusCode::NOT_FOUND
+            && error == Some(format!("run {run_id} not found").as_str()))
+            || (status == reqwest::StatusCode::SERVICE_UNAVAILABLE
+                && error == Some("automaton controller unavailable"))
+        {
             return Ok(false);
         }
         Err(self.fail("run status", status))

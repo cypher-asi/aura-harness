@@ -22,9 +22,16 @@ struct Node {
     requests: Arc<AtomicUsize>,
 }
 
+use axum::http::StatusCode;
+
 async fn serve() -> Node {
+    serve_status(StatusCode::OK, r#"{"status":"chat_active"}"#).await
+}
+
+async fn serve_status(code: StatusCode, body: &'static str) -> Node {
     let requests = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&requests);
+
     let (output, rx) = mpsc::channel(32);
     let rx = Arc::new(Mutex::new(Some(rx)));
     let (input, received) = mpsc::channel(32);
@@ -43,7 +50,7 @@ async fn serve() -> Node {
         )
         .route(
             "/v1/run/survived/status",
-            get(|| async { Json(serde_json::json!({"status":"chat_active"})) }),
+            get(move || async move { (code, body) }),
         )
         .route(
             "/agents/{agent}/record",
@@ -61,6 +68,7 @@ async fn serve() -> Node {
                 }
             }),
         );
+    let router = count_stops(router, Arc::clone(&requests));
     let base = bind(router).await;
     Node {
         client: NodeClient::new("test-node", base, BoxdToken::new("test-token-0123456")),
@@ -68,6 +76,16 @@ async fn serve() -> Node {
         input: received,
         requests,
     }
+}
+
+fn count_stops(router: Router, stops: Arc<AtomicUsize>) -> Router {
+    router.route(
+        "/v1/run/survived/stop",
+        post(move || async move {
+            stops.fetch_add(1, Ordering::SeqCst);
+            StatusCode::OK
+        }),
+    )
 }
 
 async fn bind(router: Router) -> String {
@@ -243,5 +261,93 @@ impl Node {
             )))
             .await
             .unwrap();
+    }
+}
+
+async fn quiet_run(mut node: Node, head: u64, expected: Option<&str>) -> StreamEnd {
+    use crate::hub::follow::{RunWatch, Shown};
+    use aura_core_types::{RecordEntry, Transaction, TransactionType};
+    let (hub, _fake, _dir) = hub();
+    let agent = AgentId::generate();
+    let reply = Transaction::new_chained(agent, TransactionType::AgentMsg, b"reply".to_vec(), None);
+    test_support::store(&hub)
+        .append_entry_direct(agent, 1, &RecordEntry::builder(1, reply).build())
+        .unwrap();
+    let socket = turn::connect_run(&node.client, "survived").await.unwrap();
+    let watch = RunWatch {
+        hub: &hub,
+        agent,
+        node: &node.client,
+        run_id: "survived",
+        head,
+    };
+    let (_send, mut input) = mpsc::unbounded_channel();
+    let (tx, mut events) = mpsc::channel(32);
+    let cancel = CancellationToken::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    let follow = watch.follow(
+        Some(socket),
+        &mut input,
+        Shown::Live,
+        &tx,
+        &cancel,
+        deadline,
+    );
+    tokio::pin!(follow);
+    tokio::time::pause();
+    assert!(futures_util::poll!(&mut follow).is_pending());
+    tokio::time::advance(Duration::from_secs(35)).await;
+    tokio::time::resume();
+    let end = tokio::time::timeout(Duration::from_secs(5), async {
+        if let Some(expected) = expected {
+            tokio::select! {
+                _ = &mut follow => panic!("ended without confirmation"),
+                event = events.recv() => assert!(matches!(event, Some(RemoteEvent::Status(s)) if s.contains(expected))),
+            }
+            node.finish().await;
+        }
+        follow.await
+    }).await.unwrap();
+    assert_eq!(node.requests.load(Ordering::SeqCst), 0);
+    assert!(node.input.try_recv().is_err());
+    end
+}
+
+#[tokio::test]
+async fn missing_run_with_open_stream_requires_a_new_reply() {
+    let node = serve_status(
+        StatusCode::NOT_FOUND,
+        r#"{"error":"run survived not found"}"#,
+    )
+    .await;
+    assert!(matches!(
+        quiet_run(node, 0, None).await,
+        StreamEnd::Seen(Ok(()))
+    ));
+    let node = serve_status(
+        StatusCode::SERVICE_UNAVAILABLE,
+        r#"{"error":"automaton controller unavailable"}"#,
+    )
+    .await;
+    assert!(
+        matches!(quiet_run(node, 1, None).await, StreamEnd::Seen(Err(CloudError::Node {message,..})) if message.contains("without a reply"))
+    );
+}
+
+#[tokio::test]
+async fn active_or_uncertain_status_waits_for_the_real_end_despite_a_reply() {
+    let end = quiet_run(serve().await, 0, Some("still active")).await;
+    assert!(matches!(end, StreamEnd::Seen(Ok(()))));
+    for (code, body) in [
+        (StatusCode::OK, "broken"),
+        (StatusCode::OK, "{}"),
+        (StatusCode::NOT_FOUND, "{}"),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"error":"automaton proxy error"}"#,
+        ),
+    ] {
+        let end = quiet_run(serve_status(code, body).await, 0, Some("Could not verify")).await;
+        assert!(matches!(end, StreamEnd::Seen(Ok(()))));
     }
 }
