@@ -1,7 +1,8 @@
 //! [`MemoryStore`]: one tenant's launch record in memory, with the rules
-//! migration 0012 and aura-db enforce: one launch per idempotency key, one
-//! open launch per member, one reservation per ordinal and per member, an
-//! ordinal above 0 only with a grant, and the phase-and-lease swap.
+//! migrations 0012 and 0013 and aura-db enforce: one launch per
+//! idempotency key, one open launch per member, one reservation per
+//! ordinal and per member, any free ordinal with no grant, and the
+//! phase-and-lease swap.
 
 use crate::record::{Launch, Lease};
 use crate::store::{LaunchStore, Reserved, Slot, StoreError};
@@ -25,7 +26,6 @@ pub struct Row {
 pub struct Contents {
     pub launches: BTreeMap<Uuid, Launch>,
     pub rows: Vec<Row>,
-    pub grants: Vec<u16>,
     /// Calls to fail next, by store method name, with how many times.
     pub failing: Vec<(&'static str, u32)>,
     /// A reservation another request commits just before the next
@@ -44,11 +44,6 @@ impl MemoryStore {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Grant the extra ordinal `ordinal`.
-    pub fn grant(&self, ordinal: u16) {
-        self.contents().grants.push(ordinal);
     }
 
     /// A reservation with no launch: a machine made before launch records.
@@ -93,14 +88,12 @@ fn find(contents: &Contents, key: &str, member: &str) -> Option<Launch> {
 }
 
 fn row_free(contents: &Contents, launch: &Launch) -> bool {
-    let granted = launch.ordinal == 0 || contents.grants.contains(&launch.ordinal);
-    let taken = contents.rows.iter().any(|row| {
+    !contents.rows.iter().any(|row| {
         row.ordinal == launch.ordinal
             || row.machine == launch.machine
             || row.generation == launch.generation
             || row.member.as_deref() == Some(launch.member.as_str())
-    });
-    granted && !taken
+    })
 }
 
 #[async_trait]
@@ -225,12 +218,6 @@ impl LaunchStore for MemoryStore {
             .collect();
         slots.sort_by_key(|slot| slot.ordinal);
         Ok(slots)
-    }
-
-    async fn grants(&self) -> Result<Vec<u16>, StoreError> {
-        let mut grants = self.check("grants")?.grants.clone();
-        grants.sort_unstable();
-        Ok(grants)
     }
 
     async fn release_reservation(&self, generation: &str) -> Result<(), StoreError> {

@@ -31,8 +31,9 @@ pub(super) async fn authorize<'a>(
     Ok((hubs, tenant))
 }
 
-/// Whether an operator granted the tenant cloud VM slots
-/// (`vm_slot_grants`), which authorizes account VMs without GitHub.
+/// Whether an operator wrote a `vm_slot_grants` row for the tenant, which
+/// authorizes account VMs without GitHub. Any row will do: grants are
+/// spend authority, not a number of machines.
 async fn has_slot_grant(
     hubs: &CloudHubs,
     tenant: aura_db::Tenant,

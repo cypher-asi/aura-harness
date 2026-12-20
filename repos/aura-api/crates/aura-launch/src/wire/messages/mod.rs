@@ -128,11 +128,14 @@ pub fn member_already_placed(
     )
 }
 
-/// No free slot. `extra_grants` is whether the account has slot grants
-/// beyond its first slot.
+/// No machine name could be reserved for the launch. A user has no fixed
+/// number of slots, so this lists what blocks placement: a machine whose
+/// member cannot be read (a second machine for that member must not be
+/// made), machines at boxd with no reservation past the most one start
+/// passes, or, past the last ordinal, every name in use.
 #[must_use]
-pub fn capacity_exhausted(occupied: &[Occupant], extra_grants: bool) -> LaunchFailure {
-    let mut message = String::from("No free cloud VM slot.");
+pub fn capacity_exhausted(occupied: &[Occupant]) -> LaunchFailure {
+    let mut message = String::from("No cloud VM can be placed for this agent.");
     for occupant in occupied {
         let Occupant { ordinal, vm, by } = occupant;
         let _ = match by {
@@ -153,20 +156,25 @@ pub fn capacity_exhausted(occupied: &[Occupant], extra_grants: bool) -> LaunchFa
             ),
         };
     }
-    message.push_str(if extra_grants {
-        " Every slot this account is granted is in use."
-    } else {
-        " This account has no other slot grants."
-    });
-    let orphan = occupied
+    let unassigned = occupied
+        .iter()
+        .any(|occupant| matches!(occupant.by, Occupier::Unassigned { .. }));
+    let orphaned = occupied
         .iter()
         .any(|occupant| occupant.by == Occupier::ProviderOnly);
-    let next = if orphan {
-        Next::ContactSupport
+    message.push_str(if unassigned {
+        " Its member cannot be read, and it might be this agent's: destroy it if it is not needed."
+    } else if orphaned {
+        " Machines at boxd with no reservation are never taken over; ask support to remove the ones not needed."
     } else {
-        Next::AskAdmin
-    };
-    LaunchFailure::new(Phase::Reserve, Code::CapacityExhausted, next, message)
+        " Every cloud VM name of this account is in use."
+    });
+    LaunchFailure::new(
+        Phase::Reserve,
+        Code::CapacityExhausted,
+        Next::ContactSupport,
+        message,
+    )
 }
 
 #[must_use]

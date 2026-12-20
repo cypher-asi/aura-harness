@@ -20,6 +20,7 @@ pub(super) fn new_row(launch: &Launch) -> Result<NewLaunch, StoreError> {
         phase: launch.phase.as_str().to_owned(),
         state: word(&launch.state)?,
         body: body(&launch.body)?,
+        lease_until_ms: launch.lease.as_ref().map(|lease| lease.until_ms),
     })
 }
 

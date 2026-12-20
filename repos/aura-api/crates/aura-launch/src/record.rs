@@ -170,6 +170,11 @@ impl Launch {
     }
 }
 
+/// The last ordinal a machine name may carry: the `smallint` the database
+/// stores it in. A storage bound, not an allowance; a user has no fixed
+/// number of machines.
+pub const LAST_ORDINAL: u16 = 32_767;
+
 /// The account's machine name for `ordinal`: the base, then `-<n>`.
 #[must_use]
 pub fn numbered(base: &str, ordinal: u16) -> String {

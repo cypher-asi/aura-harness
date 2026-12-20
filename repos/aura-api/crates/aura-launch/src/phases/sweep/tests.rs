@@ -18,7 +18,6 @@ async fn abandoned(f: &Fixture, key: &str, agent: char) -> uuid::Uuid {
 #[tokio::test]
 async fn an_abandoned_launch_is_cleaned_by_another_members_start() {
     let f = Fixture::new();
-    f.store.grant(1);
     let left = abandoned(&f, "key-a", 'a').await;
     f.clock.advance_ms(ABANDONED_MS - 1000);
     let other = f.start_with(&f.request("key-b", 'b')).await.unwrap();
@@ -32,6 +31,26 @@ async fn an_abandoned_launch_is_cleaned_by_another_members_start() {
     f.start_with(&f.request("key-c", 'c')).await.ok();
     assert_eq!(f.launch(left).state, LaunchState::Failed, "swept");
     assert!(!f.provider.state().vms.contains_key(BASE));
+}
+
+/// With no fixed number of slots, members launch side by side: a launch
+/// just started, not yet advanced, is not swept by another member's start
+/// until it has been idle for `ABANDONED_MS`.
+#[tokio::test]
+async fn a_launch_just_started_is_not_swept_by_another_members_start() {
+    let f = Fixture::new();
+    let first = f.start_with(&f.request("key-a", 'a')).await.unwrap().id;
+    let second = f.start_with(&f.request("key-b", 'b')).await.unwrap().id;
+    assert_eq!(f.launch(first).state, LaunchState::Running, "not swept");
+    assert_eq!(f.launch(second).ordinal, 1);
+    assert_eq!(f.run(first).await.state, LaunchState::ReadyServer);
+    f.clock.advance_ms(ABANDONED_MS + 1000);
+    f.start_with(&f.request("key-c", 'c')).await.unwrap();
+    assert_eq!(
+        f.launch(second).state,
+        LaunchState::Failed,
+        "idle, so swept"
+    );
 }
 
 #[tokio::test]
@@ -52,7 +71,6 @@ async fn the_members_own_launch_is_resumed_not_swept() {
 #[tokio::test]
 async fn ready_sleeping_and_waking_launches_are_never_swept() {
     let f = Fixture::new();
-    f.store.grant(1);
     let (ready, _) = f.launched().await;
     f.clock.advance_ms(2 * ABANDONED_MS);
     for n in 0..3 {
@@ -73,8 +91,6 @@ async fn ten_sweeps_leave_a_sleeping_legacy_machine_as_it_was() {
     let f = Fixture::new();
     let generation = "e".repeat(64);
     let legacy = format!("{BASE}-2");
-    f.store.grant(1);
-    f.store.grant(2);
     f.store
         .add_legacy(2, &legacy, &generation, Some(&"d".repeat(64)));
     f.provider.add_foreign(&legacy, &generation);

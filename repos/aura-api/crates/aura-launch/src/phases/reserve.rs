@@ -1,25 +1,34 @@
-//! Phase 3, reserve: pick a free slot and record the launch with its
-//! `account_vms` row, in one transaction.
+//! Phase 3, reserve: pick a free machine name and record the launch with
+//! its `account_vms` row, in one transaction.
 //!
-//! Slot rule: candidates are ordinal 0, then each granted ordinal. An
-//! ordinal is free only when it has no reservation and the provider has no
-//! machine of its name. A provider machine without a reservation occupies
-//! its ordinal, is reported and is never adopted (RUS1001's rule, for every
-//! ordinal). A member with a reservation gets no second one.
+//! Slot rule: a user has no fixed number of slots. Candidates are every
+//! ordinal from 0 up, in order; the first free one is taken, so a name a
+//! destroyed machine left is used again before a new one. An ordinal is
+//! free only when it has no reservation and the provider has no machine
+//! of its name. A provider machine without a reservation occupies its
+//! ordinal, is reported and is never adopted (RUS1001's rule); the scan
+//! moves past it. A member with a reservation gets no second one.
 
 use super::authorize::Caller;
 use super::run::Failed;
 use super::{timed, Env};
 use crate::provider::VmStatus;
-use crate::record::{numbered, Body, Launch, Release, Secured};
+use crate::record::{numbered, Body, Launch, Lease, Release, Secured, LAST_ORDINAL};
 use crate::store::{Reserved, Slot};
 use crate::wire::messages::{self, MachineState, Occupant, Occupier, ProviderOp};
 use crate::wire::{Ident, LaunchState, Phase, StartRequest};
+use std::collections::BTreeSet;
 
 /// Seconds each read of a candidate's name may take.
 const CALL_SECS: u32 = 5;
 
-/// The launch recorded for `start`, or why there is no slot for it.
+/// The most names one start passes because boxd holds them with no
+/// reservation. Each costs a provider read; more than a few means leftovers
+/// support should clear, not a reason to read boxd for the whole request.
+/// Not a number of machines: reserved names are passed with no read.
+pub(crate) const MAX_UNRESERVED: usize = 4;
+
+/// The launch recorded for `start`, or why no machine can be placed.
 pub(crate) async fn reserve(
     env: Env<'_>,
     caller: &Caller,
@@ -38,15 +47,11 @@ pub(crate) async fn reserve(
     for slot in slots.iter().filter(|s| s.member.is_none()) {
         legacy_member(env, slot, &start.agent).await?;
     }
-    let grants = env.store.grants().await?;
+    let reserved: BTreeSet<u16> = slots.iter().map(|s| s.ordinal).collect();
     let mut occupied = Vec::new();
-    for ordinal in candidates(&grants) {
+    for ordinal in (0..=LAST_ORDINAL).filter(|o| !reserved.contains(o)) {
         let name = numbered(&caller.machine_base, ordinal);
         let vm = Ident::parse_or(&name, "this-machine");
-        if let Some(slot) = slots.iter().find(|s| s.ordinal == ordinal) {
-            occupied.push(occupant(env, slot, vm).await);
-            continue;
-        }
         match timed(ProviderOp::GetVm, CALL_SECS, env.provider.get(&name)).await {
             Ok(None) => return record(env, caller, start, release, ordinal, name).await,
             Ok(Some(_)) => occupied.push(Occupant {
@@ -56,14 +61,17 @@ pub(crate) async fn reserve(
             }),
             Err(error) => return Err(super::provider_failure(Phase::Reserve, error, &vm).into()),
         }
+        if occupied.len() >= MAX_UNRESERVED {
+            break;
+        }
     }
-    Err(messages::capacity_exhausted(&occupied, !grants.is_empty()).into())
+    Err(messages::capacity_exhausted(&occupied).into())
 }
 
 /// A legacy row records no member: its machine's `aura.agent` label says
 /// whose it is, read only and never adopted. The requesting member's own
 /// legacy machine is "already placed"; one whose owner cannot be read
-/// blocks every slot, as a second machine for its member must not be made
+/// blocks placement, as a second machine for its member must not be made
 /// (RUS1001's rule).
 async fn legacy_member(env: Env<'_>, slot: &Slot, agent: &str) -> Result<(), Failed> {
     let vm = Ident::parse_or(&slot.machine, "this-machine");
@@ -93,9 +101,7 @@ async fn legacy_member(env: Env<'_>, slot: &Slot, agent: &str) -> Result<(), Fai
                     state: MachineState::Unknown,
                 },
             };
-            let mut failure = messages::capacity_exhausted(&[occupant], true);
-            failure.next = crate::wire::Next::ContactSupport;
-            Err(failure.into())
+            Err(messages::capacity_exhausted(&[occupant]).into())
         }
     }
 }
@@ -105,42 +111,6 @@ fn is_member(text: &str) -> bool {
         && text
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// Ordinal 0, then each grant, in order, once each.
-fn candidates(grants: &[u16]) -> Vec<u16> {
-    let mut all = vec![0];
-    all.extend(grants.iter().copied().filter(|g| *g > 0));
-    all.sort_unstable();
-    all.dedup();
-    all
-}
-
-async fn occupant(env: Env<'_>, slot: &Slot, vm: Ident) -> Occupant {
-    let ordinal = u32::from(slot.ordinal);
-    let member = slot.member.as_deref().map(short);
-    let launching = slot.launch.is_some_and(|(_, state)| {
-        matches!(
-            state,
-            LaunchState::Running | LaunchState::Pending | LaunchState::ReadyServer
-        )
-    });
-    let by = match member {
-        Some(member) if launching => Occupier::Launching { member },
-        Some(member) => Occupier::Member {
-            member,
-            state: machine_state(env, &slot.machine).await,
-        },
-        None => Occupier::Unassigned {
-            state: machine_state(env, &slot.machine).await,
-        },
-    };
-    Occupant { ordinal, vm, by }
-}
-
-/// A member's 64-hex id, shortened for a message.
-fn short(member: &str) -> Ident {
-    Ident::parse_or(member.get(..12).unwrap_or(member), "member")
 }
 
 /// How the provider reports `name`, read only; unknown when it cannot say.
@@ -176,7 +146,13 @@ async fn record(
         instance: None,
         phase: Phase::Create,
         state: LaunchState::Running,
-        lease: None,
+        // Held by no one, dated now: a sweep leaves a launch just started
+        // alone until it has been idle for `sweep::ABANDONED_MS`. With no
+        // fixed number of slots, other members' starts run beside it.
+        lease: Some(Lease {
+            owner: String::new(),
+            until_ms: env.clock.now_ms(),
+        }),
         body: Body {
             release,
             user: caller.user.clone(),

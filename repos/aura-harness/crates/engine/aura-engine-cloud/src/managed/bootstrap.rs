@@ -302,13 +302,15 @@ impl ManagedProvider {
 
 // The server selects capacity. It cannot redirect a plan, node token or
 // cancellation outside the authenticated owner's canonical slot namespace.
+// A user has no fixed number of slots: any ordinal the API's `smallint`
+// column holds (1 to 32767) is canonical.
 pub(crate) fn account_slot(base: &str, selected: &str) -> bool {
     selected == base
         || selected
             .strip_prefix(base)
             .and_then(|suffix| suffix.strip_prefix('-'))
             .is_some_and(|n| {
-                n.parse::<u8>()
-                    .is_ok_and(|ordinal| (1..=63).contains(&ordinal) && ordinal.to_string() == n)
+                n.parse::<i16>()
+                    .is_ok_and(|ordinal| ordinal >= 1 && ordinal.to_string() == n)
             })
 }

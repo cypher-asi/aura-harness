@@ -413,8 +413,21 @@ async fn extra_slot_pins_the_exact_name_across_bootstrap() {
         .unwrap();
     assert_eq!(slot.machine.name, "one-2");
     server.abort();
-    for invalid in ["one-0", "one-02", "one-64", "two-1", "one-1-2"] {
-        assert!(!super::bootstrap::account_slot("one", invalid));
+    for invalid in [
+        "one-0",
+        "one-02",
+        "one-064",
+        "one-32768",
+        "one--1",
+        "one-+1",
+        "two-1",
+        "one-1-2",
+    ] {
+        assert!(!super::bootstrap::account_slot("one", invalid), "{invalid}");
+    }
+    // No fixed number of slots: past the old 63 ceiling too.
+    for valid in ["one", "one-1", "one-63", "one-64", "one-32767"] {
+        assert!(super::bootstrap::account_slot("one", valid), "{valid}");
     }
 }
 

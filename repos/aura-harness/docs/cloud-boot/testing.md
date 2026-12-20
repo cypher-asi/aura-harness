@@ -56,8 +56,8 @@ the message contains the identifying values and no provider text.
 | Phase | Cases that must be covered |
 |-------|----------------------------|
 | authorize | stale sign-in; allowlisted; writer; not writer; no GitHub link; GitHub unreachable. |
-| preflight | each prerequisite missing alone (schema 11, no release, snapshot building, GetVm denied); all present. |
-| reserve | first launch takes ordinal 0; idempotency key returns the same launch; second open launch for the member returns it; member already placed; a provider-only VM on ordinal 0 with a grant on 1 takes 1 (RUS1001's cases, ported); no grants and ordinal 0 occupied gives `CAPACITY_EXHAUSTED` listing it; concurrent reserves of one ordinal: one wins, one gets `SLOT_CONTENDED`. |
+| preflight | each prerequisite missing alone (schema 12, no release, snapshot building, GetVm denied); all present. |
+| reserve | first launch takes ordinal 0; idempotency key returns the same launch; second open launch for the member returns it; member already placed; a provider-only VM on ordinal 0 makes the launch take 1, with no grant (RUS1001's cases, ported); a second member of the same user gets a new machine; ordinals continue past 63; a freed name is taken first; a legacy machine whose member cannot be read gives `CAPACITY_EXHAUSTED`; concurrent reserves of one ordinal: one wins, one gets `SLOT_CONTENDED`. |
 | create | no VM: one create; our generation present: adopt, no create; `Foreign`: `SLOT_CONFLICT`, nothing destroyed; `LostReply` then advance: adopts, still one VM; quota error. |
 | boot | running at once; `Slow(3)`: three `pending` with `retry_after`, then done; deadline passes: `BOOT_TIMEOUT`; instance replaced under the name: `SLOT_CONFLICT`. |
 | node | health answers: start skipped; start succeeds; start exits 1: message carries exit code and masked log tail; digest mismatch. |
@@ -92,7 +92,7 @@ In `aura-launch/src/phases/tests/`:
 | Store contract | `repos/aura-api/crates/aura-api/tests/it/launch.rs` (B5) | The same contract cases against `MemoryStore` and against aura-api's Postgres store. |
 | Router | `repos/aura-api/crates/aura-launch/tests/it/routes.rs` (B5a) | Start, advance, ready, enroll, get, delete and capabilities over HTTP with the fakes: status per `next`, body shape, request id, `Retry-After`. |
 | API routes | `repos/aura-api/crates/aura-api/tests/it/github/managed_runner/agents/launches.rs` (B5b) | The same router served by aura-api over its fake boxd, GitHub and Blob: a launch runs to `ready_server` with the client's node token in the claim; old `/vms` and new routes see each other's `account_vms` rows. It sits beside the old path's tests to share their fixtures. |
-| Legacy rows | same file | A sleeping VM with an `account_vms` row and no launch record (EXP294's case): a launch for another member (refused, then beside it on a granted slot), its own member's start, a list and the new machine's cleanup leave its row and VM unchanged, and nothing but reads touch it. Ten sweeper runs beside an abandoned launch leave it as it was too (`aura-launch/src/phases/sweep/tests.rs`, B7). |
+| Legacy rows | same file | A sleeping VM with an `account_vms` row and no launch record (EXP294's case): a launch for another member (placed beside it on the next name, with no grant), its own member's start, a list and the new machine's cleanup leave its row and VM unchanged, and nothing but reads touch it. Ten sweeper runs beside an abandoned launch leave it as it was too (`aura-launch/src/phases/sweep/tests.rs`, B7). |
 | Wire | `aura-launch/tests/it/wire.rs` and `aura-engine-cloud` | Golden JSON fixtures for every request, response and every `Code`, read by both server and client tests, so either side changing the wire fails the other's tests. Includes a response with an unknown code and extra fields: the client shows `message`. |
 | Skew | `aura-engine-cloud/src/managed/launch/tests.rs` (B6) | An API without `/v1/cloud/launches`: the client keeps the old path. A code, next action and cleanup state from a newer server (the shared `unknown_code_extra_fields.json` fixture): the server's message is shown, not a generic denial. |
 | Client flow | `aura-engine-cloud/src/managed/launch/tests.rs` and `managed/provision_tests/launch.rs` (B6) | The real client driver against aura-launch's router over `FakeProvider` and `MemoryStore`, served on a local port: a launch to `ready_server` claimed with this client's token, `ready`, cancel to nothing left; a failure shown as written and retried only when clean; a lost advance reply advanced again with one machine made. Through the fleet: a launched machine probed, published and recorded `ready`; a failed probe cancels the launch clean. In the crate, not `tests/it`, because they share its private provider fixtures. |
@@ -140,16 +140,17 @@ It reads the app's own sign-in from `~/.aura` (the keyring first), as the
 printed. The app can stay open: both share the session through the vault's
 cross-process refresh lock.
 
-What the account needs: one free slot (slot 0 when it has no machine,
-otherwise a free granted ordinal), a release CI has published, and either
-a cloud VM slot grant or write access to the linked GitHub project. No
+What the account needs: a release CI has published, and either a cloud
+VM grant (any `vm_slot_grants` row) or write access to the linked GitHub
+project. Its other machines don't matter: a user has no fixed number of
+slots, so the throwaway member gets the next free name. No
 server environment setting is involved.
 
 | It answers | Do |
 |------------|----|
 | `SIGN_IN_REQUIRED` | Sign out and in again in the app, then rerun within 10 minutes. |
 | `ACCESS_DENIED` | The account has no slot grant and no project write access; an operator adds a `vm_slot_grants` row. |
-| `CAPACITY_EXHAUSTED` | Every slot is taken; destroy a machine you don't need, or ask for a grant. |
+| `CAPACITY_EXHAUSTED` | A machine whose member cannot be read blocks placement; destroy it if you don't need it. |
 | `SERVICE_NOT_READY` | The message names the missing prerequisite (schema, published release, snapshot). |
 
 Options: `AURA_SMOKE_ACCOUNT=<ZID identity>` refuses to run as anyone

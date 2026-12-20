@@ -26,8 +26,8 @@ pub(crate) const OPEN_LAUNCH_OF: &str = concat!(
 
 pub(crate) const INSERT_LAUNCH: &str = "INSERT INTO vm_launches \
     (id,org_id,user_id,idempotency_key,member,install,ordinal,machine,generation,\
-     node_token_hash,phase,state,body) \
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING";
+     node_token_hash,phase,state,body,lease_until_ms) \
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING";
 
 pub(crate) const LAUNCH: &str = concat!(
     "SELECT ",

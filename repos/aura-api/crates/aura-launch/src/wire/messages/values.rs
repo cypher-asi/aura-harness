@@ -182,7 +182,7 @@ impl fmt::Display for MachineState {
     }
 }
 
-/// One occupied slot, for `CAPACITY_EXHAUSTED`.
+/// One occupied machine name, for `CAPACITY_EXHAUSTED`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Occupant {
     pub ordinal: u32,

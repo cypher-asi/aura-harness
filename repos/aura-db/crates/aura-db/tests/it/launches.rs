@@ -29,6 +29,7 @@ fn new_launch(key: &str, member: char, ordinal: i16) -> NewLaunch {
         phase: "reserve".into(),
         state: "running".into(),
         body: r#"{"release":{"build":"b"}}"#.into(),
+        lease_until_ms: None,
     }
 }
 
@@ -44,16 +45,6 @@ fn created(reservation: Reservation) -> LaunchRow {
         Reservation::Created(row) => row,
         other => panic!("expected a new launch, got {other:?}"),
     }
-}
-
-async fn grant(db: &TestDb, tenant: Tenant, ordinal: i16) {
-    sqlx::query("INSERT INTO vm_slot_grants (org_id,user_id,ordinal) VALUES ($1,$2,$3)")
-        .bind(tenant.org_id)
-        .bind(tenant.user_id)
-        .bind(ordinal)
-        .execute(&db.admin)
-        .await
-        .unwrap();
 }
 
 /// `row` is found by its key alone and by its member alone.
@@ -105,19 +96,15 @@ async fn a_launch_is_written_with_its_reservation_and_found_again() {
         Reservation::Existing(row.clone())
     );
     found_by_key_and_member(&db.app, one, &row).await;
-    // Another member: slot 0 is taken, slot 1 needs a grant.
+    // Another member: slot 0 is taken; slot 1 needs no grant, and nor
+    // does an ordinal past 63 (migration 0013).
     let other = new_launch("key-3", 'c', 0);
     assert_eq!(reserve(&db.app, one, &other).await, Reservation::SlotTaken);
-    let ungranted = new_launch("key-3", 'c', 1);
-    assert_eq!(
-        reserve(&db.app, one, &ungranted).await,
-        Reservation::SlotTaken
-    );
-    grant(&db, one, 1).await;
-    created(reserve(&db.app, one, &ungranted).await);
+    created(reserve(&db.app, one, &new_launch("key-3", 'c', 1)).await);
+    created(reserve(&db.app, one, &new_launch("key-4", 'd', 64)).await);
     let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
-    assert_eq!(vm_slots(&mut tx).await.unwrap().len(), 2);
-    assert_eq!(open_launches(&mut tx).await.unwrap().len(), 2);
+    assert_eq!(vm_slots(&mut tx).await.unwrap().len(), 3);
+    assert_eq!(open_launches(&mut tx).await.unwrap().len(), 3);
     drop(tx);
     db.close().await;
 }
@@ -260,6 +247,29 @@ async fn a_failed_launch_frees_its_member_and_only_mid_way_launches_are_stale() 
     db.close().await;
 }
 
+/// A launch is written dated by its reserve time and held by no one: it
+/// is not stale before then, and any request may lease it.
+#[tokio::test]
+async fn a_new_launch_is_dated_so_it_is_not_stale_at_once() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let one = ensure_personal_org(&db.app, "one").await.unwrap();
+    let mut dated = new_launch("key", 'a', 0);
+    dated.lease_until_ms = Some(5_000);
+    let row = created(reserve(&db.app, one, &dated).await);
+    assert_eq!((row.lease_owner, row.lease_until_ms), (None, Some(5_000)));
+    let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    assert!(stale_launches(&mut tx, 5_000).await.unwrap().is_empty());
+    assert_eq!(stale_launches(&mut tx, 5_001).await.unwrap().len(), 1);
+    let held = lease_launch(&mut tx, row.id, "x", 1_000, 31_000)
+        .await
+        .unwrap();
+    assert!(held.is_some(), "no one holds it");
+    tx.commit().await.unwrap();
+    db.close().await;
+}
+
 #[tokio::test]
 async fn concurrent_reserves_of_one_slot_make_one_launch() {
     let Some(db) = TestDb::open().await else {
@@ -312,7 +322,6 @@ async fn migration_0012_keeps_existing_reservations_as_legacy_rows() {
         Reservation::SlotTaken,
         "the legacy row keeps slot 0"
     );
-    grant(&db, one, 1).await;
     let row = created(reserve(&db.app, one, &new_launch("key", 'a', 1)).await);
     let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
     assert_eq!(

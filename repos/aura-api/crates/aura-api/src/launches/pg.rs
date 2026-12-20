@@ -171,17 +171,6 @@ impl LaunchStore for PgLaunchStore {
         Ok(slots)
     }
 
-    async fn grants(&self) -> Result<Vec<u16>, StoreError> {
-        let mut tx = self.tx("read slot grants").await?;
-        let grants = aura_db::vm_grants(&mut tx)
-            .await
-            .map_err(failed("read slot grants"))?;
-        Ok(grants
-            .into_iter()
-            .filter_map(|g| u16::try_from(g).ok())
-            .collect())
-    }
-
     async fn release_reservation(&self, generation: &str) -> Result<(), StoreError> {
         let mut tx = self.tx("release a reservation").await?;
         aura_db::release_vm(&mut tx, generation)

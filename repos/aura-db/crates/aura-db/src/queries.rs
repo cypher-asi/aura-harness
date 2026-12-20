@@ -281,11 +281,10 @@ pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
 pub(crate) const VM_GRANTS: &str =
     "SELECT ordinal FROM vm_slot_grants WHERE org_id = $1 AND user_id = $2 ORDER BY ordinal";
 pub(crate) const VM_SLOTS: &str = "SELECT ordinal,machine,generation,member,install FROM account_vms WHERE org_id = $1 AND user_id = $2 ORDER BY ordinal";
+/// Any free ordinal: a user has no fixed number of slots (migration 0013).
 pub(crate) const RESERVE_MEMBER: &str =
     "INSERT INTO account_vms (org_id,user_id,ordinal,machine,generation,member,install)
-    SELECT $1,$2,$3,$4,$5,$6,$7 WHERE $3::smallint=0 OR EXISTS (
-        SELECT 1 FROM vm_slot_grants WHERE org_id = $1 AND user_id = $2 AND ordinal=$3
-    ) ON CONFLICT DO NOTHING";
+    VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING";
 
 pub(crate) const RESERVE_VM: &str = "INSERT INTO account_vms (org_id,user_id,machine,generation) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING";
 pub(crate) const RELEASE_VM: &str =

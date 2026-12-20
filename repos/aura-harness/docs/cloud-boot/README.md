@@ -39,8 +39,9 @@ Today that path is:
   `vms/slots.rs`, `vms/lifecycle.rs`, `vms/diagnostics.rs`,
   `vms/recovery.rs`, `vms/model.rs` and `fleet/bootstrap.rs`; the old
   `POST /v1/cloud/fleet` bootstrap still forwards to it (`legacy_start`).
-- Database: `account_vms` (aura-db migrations 0009, 0010, 0011) and
-  `vm_slot_grants` (0011).
+- Database: `account_vms` (aura-db migrations 0009, 0010, 0011, and 0013,
+  which lifts the 63-ordinal ceiling) and `vm_slot_grants` (0011), now only
+  spend authority: a user has no fixed number of slots.
 
 Out of scope, each a follow-up that can reuse the phase machine later:
 making the cloud hub (`cloud_hubs/making.rs`), direct org-key boxd
