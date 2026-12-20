@@ -54,19 +54,19 @@ pub(crate) const fn ship_prompt(offers_ship: bool) -> &'static str {
 /// starts.
 pub(crate) const BUILDING_PLAN: &str = "Plan written: building it now.";
 
-/// A task reached `agent` through its inbox: a channel member plans it
-/// first, once its work starts, and is archived once it is done.
-pub(crate) fn on_assignment(state: &LoopState<'_>, agent: AgentId) {
-    if !takes_tasks(&state.hub, agent) {
-        return;
+/// The assignment `prompt` reached `agent` through its inbox: a channel
+/// member plans a new task first, once its work starts, and is archived
+/// once it is done; work that follows on builds
+/// ([`super::follow_on::delivered`]).
+pub(crate) fn on_assignment(state: &LoopState<'_>, agent: AgentId, prompt: &str) {
+    if takes_tasks(&state.hub, agent) {
+        super::follow_on::delivered(&state.hub, agent, prompt);
     }
-    info!(%agent, "Software factory: the task starts with a plan");
-    state.hub.factory_flows.hand_out(agent);
 }
 
 /// Whether `agent` is a channel member that works on tasks: any member
 /// but the coordinator, which hands them out.
-fn takes_tasks(hub: &AgentHub, agent: AgentId) -> bool {
+pub(crate) fn takes_tasks(hub: &AgentHub, agent: AgentId) -> bool {
     if !lock(&hub.channel_members).contains(&agent) {
         return false;
     }
@@ -121,7 +121,8 @@ fn begin(hub: &AgentHub, agent: AgentId, prompt: &Prompt) -> Option<Planning> {
     Some(planning)
 }
 
-/// Before a local `prompt` of `session`: a task typed into its chat
+/// Before a local `prompt` of `session`: the assignments it takes up are
+/// settled ([`super::follow_on`]), and a task typed into its chat
 /// ([`typed_task`]) enters the flow, unless it carries on with the plan
 /// still open ([`plan_mode::continue_open_plan`]). When its task plans,
 /// the turn works in plan mode, which its chat shows; the plan it writes
@@ -133,6 +134,7 @@ pub(in crate::event_loop) async fn plan_first(
     prompt: &Prompt,
 ) -> bool {
     let agent = session.agent_id();
+    super::follow_on::starting_local(state, session, prompt).await;
     if typed_task(&state.hub, agent, prompt) && !has_open_plan(session) {
         info!(%agent, "Software factory: the typed task starts with a plan");
         state.hub.factory_flows.assign(agent);

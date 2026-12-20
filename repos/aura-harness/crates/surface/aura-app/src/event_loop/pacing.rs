@@ -34,6 +34,8 @@ pub(crate) struct LoopWork {
     /// Where agents' picker tools reach the running loop; `None` until
     /// it runs, and replaced when it runs again.
     pub(crate) picker: std::sync::Mutex<Option<super::model_tools::PickerSender>>,
+    /// Where agents' mode tools reach the running loop, as `picker`.
+    pub(crate) mode_asks: std::sync::Mutex<Option<super::mode_tools::ModeSender>>,
     pub(crate) timings: super::timing::LoopTimings,
     pub(crate) lists: Pacing,
     pub(crate) saves: Pacing,
@@ -48,6 +50,7 @@ impl LoopWork {
         let paced = |every| if cfg!(test) { Duration::ZERO } else { every };
         Self {
             picker: std::sync::Mutex::new(None),
+            mode_asks: std::sync::Mutex::new(None),
             timings: super::timing::LoopTimings::default(),
             lists: Pacing::every(paced(LIST_EVERY)),
             saves: Pacing::every(paced(SAVE_EVERY)),

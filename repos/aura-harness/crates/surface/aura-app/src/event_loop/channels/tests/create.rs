@@ -364,6 +364,8 @@ async fn members_always_keep_task_and_their_inbox_but_subagents_get_what_they_li
         "get_agent_state",
         "list_models",
         "select_model",
+        "enter_plan_mode",
+        "exit_plan_mode",
         "read_file",
     ] {
         assert!(top.iter().any(|name| name == tool), "{tool}: {top:?}");
@@ -400,7 +402,7 @@ async fn a_members_cloud_turns_bring_its_prompt_and_turn_off_what_its_agent_leav
         prompt.ends_with("shows for each, not its code."),
         "how its machine reaches its peers: {prompt}"
     );
-    assert!(!prompt.contains("plan mode"), "{prompt}");
+    assert!(!prompt.contains("<plan_mode>"), "{prompt}");
     assert!(turn.tools_off.iter().any(|tool| tool == "write_file"));
     for kept in ["task", "send_to_agent", "list_agents", "read_file"] {
         assert!(
@@ -417,12 +419,18 @@ async fn a_members_cloud_turns_bring_its_prompt_and_turn_off_what_its_agent_leav
     );
     use aura_context_prompts::system::sections::plan_mode::{render, Build};
     let planning = fixture.hub.cloud_turn(member).system_prompt.unwrap();
-    assert!(planning.contains(&render(Build::WhenAsked)), "{planning}");
+    assert!(
+        planning.contains(&render(Build::WhenAsked, true)),
+        "{planning}"
+    );
     // While its task plans, the plan is built right after the turn instead.
     fixture.hub.factory_flows.assign(member);
     fixture.hub.factory_flows.begin(member);
     let planning = fixture.hub.cloud_turn(member).system_prompt.unwrap();
-    assert!(planning.contains(&render(Build::RightAway)), "{planning}");
+    assert!(
+        planning.contains(&render(Build::RightAway, true)),
+        "{planning}"
+    );
     assert!(!planning.contains("say \"implement\""), "{planning}");
 
     // An agent of the user's own with none of it leaves the node be.

@@ -82,6 +82,11 @@ pub(super) struct SavedOwed {
     /// Absent in files written before it existed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_up: bool,
+    /// It follows on from what its member did, so it builds instead of
+    /// planning first (`Owed::follows_on`). Absent in files written
+    /// before it existed, whose assignments plan first as they did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_on: bool,
     /// The branches its agent pushed since it got it; absent when that is
     /// not known, as in files written before it was kept
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -103,6 +103,8 @@ fn inbox_and_host_tools_split_the_agent_tools() {
     assert_eq!(
         inbox,
         [
+            "enter_plan_mode",
+            "exit_plan_mode",
             "get_agent_state",
             "list_agents",
             "list_models",

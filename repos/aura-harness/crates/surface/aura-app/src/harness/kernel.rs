@@ -84,7 +84,7 @@ impl KernelParts {
     }
 
     /// Register the tools that act through the hub: channel work, the
-    /// queue, members, the model picker and `load_skill`.
+    /// queue, members, the model picker, the mode tools and `load_skill`.
     fn register_hub_tools(&self, executor: &mut ToolExecutor) {
         executor.register(Box::new(event_loop::AssignTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::QueueStatusTool::new(self.hub.clone())));
@@ -114,12 +114,7 @@ impl KernelParts {
         for tool in event_loop::GenerateMediaTool::all(&self.hub) {
             executor.register(Box::new(tool));
         }
-        for kind in event_loop::ModelToolKind::ALL {
-            executor.register(Box::new(event_loop::ModelPickerTool::new(
-                self.hub.clone(),
-                kind,
-            )));
-        }
+        self.register_own_chat_tools(executor);
         executor.register(Box::new(event_loop::ManageMembersTool::new(
             self.hub.clone(),
         )));
@@ -135,6 +130,20 @@ impl KernelParts {
         executor.register(Box::new(aura_exec_tools::skills::LoadSkillTool::new(
             Arc::new(event_loop::DefinitionSkills::new(self.hub.clone())),
         )));
+    }
+
+    /// Register the tools that act on the caller's own chat: the model
+    /// picker, and entering and leaving plan mode.
+    fn register_own_chat_tools(&self, executor: &mut ToolExecutor) {
+        for kind in event_loop::ModelToolKind::ALL {
+            executor.register(Box::new(event_loop::ModelPickerTool::new(
+                self.hub.clone(),
+                kind,
+            )));
+        }
+        for kind in event_loop::ModeToolKind::ALL {
+            executor.register(Box::new(event_loop::ModeTool::new(self.hub.clone(), kind)));
+        }
     }
 
     /// The tool config of `agent_id`: this hub's, with its commit credit

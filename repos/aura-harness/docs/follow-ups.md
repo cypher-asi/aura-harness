@@ -97,7 +97,12 @@ These are the choices made for this change. Each can be revisited.
    never injects fresh work.
 6. **Injected and interrupting assignments don't restart the factory
    flow.** They join the task under way, so `on_assignment` isn't called
-   for them. A queued assignment still starts with a plan, as before.
+   for them. A queued assignment that is a new task (the member's first,
+   a `fresh` one, a plan-only one) still starts with a plan. Any other
+   queued assignment follows on from the member's task: it never moves a
+   build under way, and its turn starts in build mode
+   (`factory/follow_on.rs`; see "Work that follows on" in
+   `docs/software-factory.md`).
 7. **The mode doesn't travel between processes.** Hooks that leave the
    terminal (aura-node's cross-agent hook, a remote node's mail) ignore
    it. Mail a cloud member sends from its machine gets the default.

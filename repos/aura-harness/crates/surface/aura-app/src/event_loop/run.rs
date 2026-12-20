@@ -27,6 +27,8 @@ enum Arrived {
     Mail(mail::MailItem),
     Link(auth::LinkOutcome),
     Picker(super::model_tools::PickerAsk),
+    /// An agent's ask to enter or leave plan mode
+    Mode(super::mode_tools::ModeAsk),
     Ui(UiEvent),
     /// A coordinator's ask of a member's cloud machine
     Machine(coordinator_view::machines::MachineAsk),
@@ -67,6 +69,7 @@ impl Arrived {
             Self::Mail(_) => "mail view",
             Self::Link(_) => "sign-in link",
             Self::Picker(_) => "model picker",
+            Self::Mode(_) => "mode switch",
             Self::Ui(_) => "ui event",
             Self::Machine(_) => "machine ask",
             Self::Member(_) => "member ask",
@@ -88,6 +91,7 @@ struct Waits {
     hub: Arc<AgentHub>,
     cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
     picker: mpsc::UnboundedReceiver<super::model_tools::PickerAsk>,
+    mode_asks: mpsc::UnboundedReceiver<super::mode_tools::ModeAsk>,
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
@@ -104,8 +108,11 @@ impl Waits {
         }
         let (sender, picker) = mpsc::unbounded_channel();
         *subagents::lock(&hub.loop_work.picker) = Some(sender);
+        let (sender, mode_asks) = mpsc::unbounded_channel();
+        *subagents::lock(&hub.loop_work.mode_asks) = Some(sender);
         Self {
             picker,
+            mode_asks,
             cloud_ended: state.cloud.take_ended(),
             machine_asks: hub.coordinated.machines.take_asks().unwrap_or_else(none),
             member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
@@ -140,6 +147,7 @@ async fn next_arrival(
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
         hub = state.cloud.connected() => Arrived::CloudConnected(hub),
         Some(ask) = waits.picker.recv() => Arrived::Picker(ask),
+        Some(ask) = waits.mode_asks.recv() => Arrived::Mode(ask),
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
@@ -239,6 +247,7 @@ async fn handle(
             cloud::finish_connection(state, hub, startup.resume_pending()).await;
         }
         Arrived::Picker(ask) => ask.handle(state).await,
+        Arrived::Mode(ask) => ask.handle(state).await,
         Arrived::Machine(ask) => cloud::handle_machine_ask(state, ask).await,
         Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
         Arrived::SignIn(msg) => recover::resync::handle(state, msg).await,

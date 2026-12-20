@@ -341,7 +341,7 @@ impl AgentHub {
             config.system_prompt.push_str("\n\n");
             config
                 .system_prompt
-                .push_str(&plan_mode::render(self.plan_build(agent_id)));
+                .push_str(&self.plan_mode_prompt(agent_id));
         }
         (config, tools)
     }

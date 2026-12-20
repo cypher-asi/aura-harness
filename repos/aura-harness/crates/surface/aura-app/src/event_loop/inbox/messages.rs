@@ -44,6 +44,10 @@ pub(super) struct Letter<'a> {
     pub delivery: Option<DeliveryMode>,
     /// Whether it is an assignment that starts a fresh conversation
     pub fresh: bool,
+    /// Whether it is an assignment that follows on from its member's
+    /// earlier one, when it has one: neither fresh nor plan-only
+    /// ([`super::task_start`])
+    pub follows_on: bool,
 }
 
 impl<'a> Letter<'a> {
@@ -56,6 +60,7 @@ impl<'a> Letter<'a> {
             refs: &[],
             delivery: None,
             fresh: false,
+            follows_on: false,
         }
     }
 }
@@ -150,7 +155,11 @@ impl Envelope<'_> {
         state.subjects.insert(pair, subject.clone());
         let mode = self.mode(state, letter, &thread);
         if self.to.answers() {
-            let owed = self.owed(letter, (&thread, &subject), mode);
+            let follows_on = letter.follows_on
+                && self.kind == InboxKind::Assignment
+                && super::task_start::has_task(state, self.to.agent_id);
+            let mut owed = self.owed(letter, (&thread, &subject), mode);
+            owed.follows_on = follows_on;
             state.owed.entry(self.to.agent_id).or_default().push(owed);
         }
         Some((
@@ -210,6 +219,7 @@ impl Envelope<'_> {
             fresh: false,
             taken: false,
             follow_up: mode != DeliveryMode::Queue,
+            follows_on: false,
             pushes: Some(Vec::new()),
             brief,
         }
@@ -377,7 +387,7 @@ pub(in crate::event_loop) async fn deliver(
     }
     let attachments = super::saved::delivered(&state.hub, to, &prompt);
     if kind == InboxKind::Assignment {
-        crate::event_loop::factory::hooks::on_assignment(state, to);
+        crate::event_loop::factory::hooks::on_assignment(state, to, &prompt);
         // A member may have joined: every placed member reaches it now.
         crate::event_loop::cloud::refresh_reach(state).await;
     }
