@@ -35,12 +35,7 @@ impl StartRequest {
     /// The first invalid field.
     pub fn validate(&self) -> Result<(), RequestField> {
         check_protocol(self.protocol)?;
-        let agent_ok = self.agent.len() == 64
-            && self
-                .agent
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-        if !agent_ok {
+        if !is_agent_id(&self.agent) {
             return Err(RequestField::Agent);
         }
         let install_ok = (1..=32).contains(&self.install.len())
@@ -134,6 +129,41 @@ impl EnrollRequest {
     }
 }
 
+/// `POST /v1/cloud/launches/claim`: give the node of `agent`'s launched
+/// machine a new token, when the client no longer holds one the node
+/// takes (the app restarted, or the claim ran out). The launch is found
+/// by its member; the token the launch started with is not needed, since
+/// a restarted client has lost it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimRequest {
+    pub protocol: u32,
+    /// The agent's id: 64 lowercase hex characters.
+    pub agent: String,
+    /// The new token, drawn by the client; never recorded.
+    pub node_token: NodeToken,
+}
+
+impl ClaimRequest {
+    /// # Errors
+    /// [`RequestField::Protocol`] or [`RequestField::Agent`].
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)?;
+        if is_agent_id(&self.agent) {
+            Ok(())
+        } else {
+            Err(RequestField::Agent)
+        }
+    }
+}
+
+/// Whether `agent` is an agent id: 64 lowercase hex characters.
+fn is_agent_id(agent: &str) -> bool {
+    agent.len() == 64
+        && agent
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn check_protocol(protocol: u32) -> Result<(), RequestField> {
     if protocol_supported(protocol) {
         Ok(())
@@ -147,6 +177,10 @@ fn check_protocol(protocol: u32) -> Result<(), RequestField> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     pub launch_protocol: u32,
+    /// Whether `POST /v1/cloud/launches/claim` is served ([`ClaimRequest`]).
+    /// Absent from an API before it, which reads as `false`.
+    #[serde(default)]
+    pub claim: bool,
 }
 
 impl Capabilities {
@@ -155,6 +189,7 @@ impl Capabilities {
     pub const fn current() -> Self {
         Self {
             launch_protocol: super::LAUNCH_PROTOCOL,
+            claim: true,
         }
     }
 }

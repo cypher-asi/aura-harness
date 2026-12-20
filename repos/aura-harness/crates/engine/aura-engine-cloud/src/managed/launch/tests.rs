@@ -199,3 +199,65 @@ async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
     assert!(backend.provider.state().vms.is_empty());
     assert!(backend.store.contents().rows.is_empty());
 }
+
+/// A provider that never launched the machine (the app restarted) has
+/// its node claimed again by the member, and uses the token only for the
+/// machine it asked about.
+#[tokio::test]
+async fn a_machine_another_run_launched_is_claimed_again_only_as_itself() {
+    let backend = Arc::new(FakeBackend::default());
+    let dir = tempfile::tempdir().unwrap();
+    let slot = launch(&serve(&dir, backend.router()).await).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let restarted = serve(&dir, backend.router()).await;
+
+    let (token, claimed) = restarted.reclaim(&slot.machine, AGENT).await.unwrap();
+    assert_ne!(token.expose(), slot.node_token.expose());
+    assert_eq!(claimed.node_id, BASE);
+    assert_eq!(claimed.build.as_deref(), Some(BUILD));
+    let hash = aura_launch::wire::NodeToken::try_from(token.expose().to_owned())
+        .unwrap()
+        .hash()
+        .to_hex();
+    let claims = backend.node.script().claims.clone();
+    assert_eq!(claims.last(), Some(&(BASE.to_owned(), hash)));
+
+    // The API's answer names another domain than the hub knows the
+    // machine by: no token is returned to send there.
+    let mut elsewhere = slot.machine.clone();
+    elsewhere.domain = format!("{BASE}.example.invalid");
+    let error = restarted.reclaim(&elsewhere, AGENT).await.err().unwrap();
+    assert!(
+        matches!(error, CloudError::UnconfirmedBootstrap(_)),
+        "{error:?}"
+    );
+    // A member with no launch is the server's refusal, as written.
+    let other = "c".repeat(64);
+    let error = restarted
+        .reclaim(&slot.machine, &other)
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(error, CloudError::Launch(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn an_api_from_before_the_claim_route_is_named_as_the_reason() {
+    let backend = Arc::new(FakeBackend::default());
+    let dir = tempfile::tempdir().unwrap();
+    let slot = launch(&serve(&dir, backend.router()).await).await.unwrap();
+    let older = axum::Router::new().route(
+        "/v1/cloud/launches/capabilities",
+        axum::routing::get(|| async { axum::Json(serde_json::json!({"launch_protocol": 1})) }),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let fleet = serve(&dir, older).await;
+    let error = fleet.reclaim(&slot.machine, AGENT).await.err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("does not renew a cloud node's claim yet"),
+        "{error}"
+    );
+    assert_eq!(backend.node.script().claims.len(), 1, "nothing was claimed");
+}

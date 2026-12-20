@@ -106,5 +106,29 @@ fn token_text_must_be_64_lowercase_hex() {
 #[test]
 fn capabilities_answer_this_protocol() {
     let json = serde_json::to_value(Capabilities::current()).unwrap();
-    assert_eq!(json, serde_json::json!({"launch_protocol": 1}));
+    assert_eq!(
+        json,
+        serde_json::json!({"launch_protocol": 1, "claim": true})
+    );
+    // An API from before the claim route says nothing of it.
+    let older: Capabilities = serde_json::from_str(r#"{"launch_protocol":1}"#).unwrap();
+    assert!(!older.claim);
+}
+
+#[test]
+fn a_claim_names_an_agent_and_a_supported_protocol() {
+    let claim = |protocol, agent: &str| super::ClaimRequest {
+        protocol,
+        agent: agent.into(),
+        node_token: NodeToken::from_bytes([9; 32]),
+    };
+    assert_eq!(claim(1, &"a".repeat(64)).validate(), Ok(()));
+    assert_eq!(
+        claim(99, &"a".repeat(64)).validate(),
+        Err(RequestField::Protocol)
+    );
+    for agent in ["", "abc", &"A".repeat(64), &"g".repeat(64)] {
+        assert_eq!(claim(1, agent).validate(), Err(RequestField::Agent));
+    }
+    assert!(!format!("{:?}", claim(1, "a")).contains("0909"));
 }

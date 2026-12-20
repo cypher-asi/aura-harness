@@ -56,7 +56,10 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
     let capabilities = world
         .send("GET", &format!("{LAUNCHES}/capabilities"), false, None)
         .await;
-    assert_eq!(capabilities.json(), json!({"launch_protocol": 1}));
+    assert_eq!(
+        capabilities.json(),
+        json!({"launch_protocol": 1, "claim": true})
+    );
     let token = NodeToken::from_bytes([9; 32]);
     let started = world
         .post_json(LAUNCHES, &start_body('a', "key-1", &token))
@@ -96,6 +99,57 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
         .post_json(VMS, &json!({"action":"list","name":""}))
         .await;
     assert!(old_list(&listed.json()).is_empty());
+}
+
+/// Every `node claim` the fake boxd ran, as the node read it.
+fn node_claims(boxd: &FakeBoxd) -> Vec<Value> {
+    let stdins = boxd.state().stdins.clone();
+    stdins
+        .iter()
+        .filter(|(command, _)| command.ends_with("node claim --stdin"))
+        .map(|(_, stdin)| serde_json::from_slice(stdin).unwrap())
+        .collect()
+}
+
+/// An app that restarted holds neither the launch's id nor its token: it
+/// has the node claimed again by the member, with a token of its own.
+/// Both claims last the day the app counts on, not the hour that cut
+/// every launched machine off.
+#[tokio::test]
+async fn a_launched_node_is_claimed_again_for_its_member_and_for_a_day() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd, _req) = linked_with(Arc::clone(&memory)).await;
+    authorize(&world);
+    let token = NodeToken::from_bytes([9; 32]);
+    let started = world
+        .post_json(LAUNCHES, &start_body('a', "key-1", &token))
+        .await;
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    run(&world, &id, &token).await;
+
+    let fresh = NodeToken::from_bytes([5; 32]);
+    let claim = |agent: char| {
+        let agent = agent.to_string().repeat(64);
+        json!({"protocol": 1, "agent": agent, "node_token": fresh.reveal()})
+    };
+    let path = format!("{LAUNCHES}/claim");
+    let claimed = world.post_json(&path, &claim('a')).await;
+    assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.text);
+    assert_eq!(claimed.json()["id"].as_str(), Some(id.as_str()));
+    assert!(!claimed.text.contains(&fresh.reveal()), "never echoed");
+    let claims = node_claims(&boxd);
+    assert_eq!(claims.len(), 2);
+    let (first, last) = (&claims[0], &claims[1]);
+    assert_eq!(last["node_token"], fresh.reveal());
+    assert_eq!(
+        (&last["node_id"], &last["owner"]),
+        (&first["node_id"], &first["owner"])
+    );
+    assert_eq!(first["expires_in_secs"], 86_400);
+    assert_eq!(last["expires_in_secs"], 86_400);
+    let refused = world.post_json(&path, &claim('c')).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.text);
+    assert_eq!(node_claims(&boxd).len(), 2);
 }
 
 /// A machine the old path made for member `a` and put to sleep: its

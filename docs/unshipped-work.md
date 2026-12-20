@@ -50,9 +50,14 @@ never a whole phase. No transition destroys unsaved work silently.
   to another machine; placement change (local to cloud, cloud to cloud);
   cloud VM replaced, reaped or idle-stopped; worktree cleaned up; member
   archived; member stopped; project re-cloned.
-- R2.2 If the checkpoint can't be confirmed on the remote, the transition
-  is blocked. It goes ahead only with explicit `accept_loss` from the
-  user, the same rule `cloud_replace` follows.
+- R2.2 If the checkpoint can't be confirmed on the remote, a move, a
+  replace or a destroy is blocked. It goes ahead only with explicit
+  `accept_loss` from the user, the same rule `cloud_replace` follows.
+  An archive is the exception: it is the decision of whoever archives,
+  user or coordinator, so it is never blocked and never asks. The
+  checkpoint is still tried first, and what it could not save is said
+  afterwards, to whoever archived, in the member's chat and in its
+  channel (see "Archiving never needs the user").
 - R2.3 Crashes and lost machines can't be guarded; R1's timer limits the
   loss to one checkpoint interval.
 
@@ -105,9 +110,10 @@ never a whole phase. No transition destroys unsaved work silently.
 
 **R8. Audit (could)**
 
-- Every checkpoint, failed checkpoint, blocked transition, restore and
-  `accept_loss` is written to the member's app log (`member_log
-  source=app`), with the commit SHAs involved.
+- Every checkpoint, failed checkpoint, blocked transition, restore,
+  `accept_loss` and archive that went ahead with work unsaved is written
+  to the member's app log (`member_log source=app`), with the commit
+  SHAs involved.
 
 **Non-goals:** changing how shipping or the merge queue works; saving
 agent conversation or memory state; recovering work already lost.
@@ -115,8 +121,9 @@ agent conversation or memory state; recovering work already lost.
 **Acceptance tests:** (1) session move: 3 local commits and 2 modified
 files move to a new cloud machine and arrive with the same branch tip,
 files and a note in context; (2) failed push blocks teardown: with bad
-credentials a VM replace or archive is refused and the unsaved work
-listed, and goes ahead only with `accept_loss`; (3) crash: a VM killed
+credentials a VM replace is refused and the unsaved work listed, and
+goes ahead only with `accept_loss`; an archive goes ahead and lists the
+unsaved work in its answer, the member's chat and the channel; (3) crash: a VM killed
 with no warning restores from a checkpoint at most 10 minutes old; (4)
 ignored files are never checkpointed and a planted fake key is flagged;
 (5) a member with changes and no checkpoint for more than 30 minutes shows
@@ -124,11 +131,51 @@ ignored files are never checkpointed and a planted fake key is flagged;
 `refs/aura/wip/...` refs are removed; (7) an archived member's worktree
 can be restored with `recover_work` within the 7-day window.
 
+## Archiving never needs the user
+
+Archiving a member is the decision of whoever archives it. Nothing asks
+a second time: not the agent menu (no `y`), not `/archive` (no second
+ask), not `manage_members` (`archive` has no `accept_loss`, and a
+coordinator archives alone). Every archive runs the same four steps
+(`checkpoints/unsaved.rs`, `checkpoints/archive.rs`,
+`cloud/recall_home.rs`).
+
+1. **Save.** Each member in the archived subtree is checkpointed, a
+   sleeping machine woken for it.
+2. **Archive.** It goes ahead whatever the checkpoint came to.
+3. **End the machine.** A cloud member's work is copied home and its
+   machine destroyed. When the copy home fails (no route reaches the
+   machine, its node refuses), the machine ends anyway, by the path
+   `/cloud destroy` takes: the records and commits that can still be
+   fetched are kept, and the machine is set aside, hibernated, for the
+   recovery window when no confirmed checkpoint covers its work and the
+   provider can keep it (`keep_machines`). A managed slot can't be set
+   aside, so it is released.
+4. **Report.** What no checkpoint holds is said, never asked about:
+
+| What happened | Who hears it |
+|---|---|
+| The checkpoint failed, or couldn't read the workspace | `manage_members` answers `archived; not saved: …`; the member's chat and a post under its name in the channel say "Archived with work not saved: …", naming the commits and files, and where they still are |
+| A confirmed checkpoint left untracked files out (too large, or refused by the remote) | The same, naming the files |
+| The machine couldn't be copied home and its work wasn't on the remote | The member's chat, a post in the channel and a notice to the coordinator say which machine, what it held, and whether it is kept for recovery or gone |
+| The machine couldn't be ended either | The same, saying it is still there and why |
+
+Unsaved work of a local member is not lost by the archive: its worktree
+and branch stay (R5.1), and unarchiving it or `recover_work` brings it
+back. Unsaved work on a cloud machine survives when the copy home
+works, or when the machine is kept. It is lost only when neither the
+checkpoint, the copy home nor the keep works, and then the report says
+so. Each of these also leaves a line in the member's app log (R8).
+
+A member that says its own task is done is different: the app, which
+archives it then, keeps it while its work isn't on the remote (R4.3).
+Its coordinator can archive it at once.
+
 ## Archiving members on old cloud machines
 
-After restarting the hub on a build that supports old-node checkpoints, retry `manage_members` with `action: archive`. A previous `checkpoint_failed` is a record of the last attempt, not a veto: archive checks the workspace again. If the machine's installed Aura does not recognize `node checkpoint`, the hub runs a compatible cloud build beside it. There is no per-machine update or node restart. A successful checkpoint clears the failure and lets the archive proceed without `accept_loss`, including when the remote checkpoint holds work not yet shipped.
+A previous `checkpoint_failed` is a record of the last attempt, not a verdict: archive checks the workspace again. If the machine's installed Aura does not recognize `node checkpoint`, the hub runs a compatible cloud build beside it. There is no per-machine update or node restart. A successful checkpoint clears the failure, and the archive then answers plain `archived`, including when the remote checkpoint holds work not yet shipped.
 
-If the hub cannot supply that build, or the provider reports `VM not found`, the reply explains why Aura could not read the workspace. A merged branch does not prove that the machine held no later edits, so the archive is still refused by default.
+If the hub cannot supply that build, or the provider reports `VM not found`, the archive still goes ahead and its answer explains why Aura could not read the workspace. A merged branch does not prove that the machine held no later edits, so that is reported as work not saved rather than assumed clean.
 
 ## How it was before
 
@@ -212,11 +259,12 @@ restored, and the head it replaced. The member's next turn opens with it.
 |---|---|
 | `cloud_replace` (coordinator), Replace machine (user) | Checkpoint first; if it can't be confirmed, today's `unsaved_work` + `loss_gate` (`accept_loss`) |
 | `/cloud destroy`, `/local force` | Already a second ask; a checkpoint is tried first and the console says whether it was saved |
-| `/local` (recall), recall on archive | Checkpoint before the recall |
+| `/local` (recall) | Checkpoint before the recall |
 | `/cloud` (local to cloud) | Checkpoint the worktree; a failed save is refused once, a second `/cloud` within 10 minutes accepts the loss |
 | Idle sleep | Best-effort checkpoint (sleep keeps the disk) |
-| `manage_members archive` | Guard in the tool, `accept_loss` argument |
-| `/archive` (user) | Guard; refused once with the unsaved work listed, a second `/archive` accepts |
+| `manage_members archive` | Checkpoint in the tool; never refused, the answer names what wasn't saved |
+| `/archive`, the Archive button and menu item (user) | Checkpoint, then archived on the one ask; the chat and the channel name what wasn't saved |
+| Recall on archive | Checkpoint before the recall; a copy home that fails ends the machine as `/cloud destroy` does (kept for recovery when its work is unsaved) and is reported |
 | A member archived when its task is done (R4.3) | Aura checks the branch is on origin and the tree clean, or a confirmed checkpoint covers it; otherwise it stays, a checkpoint runs, the coordinator is told |
 | Worktree clean-up | A worktree whose state no confirmed checkpoint covers is kept |
 | `manage_members stop` | Destroys nothing; the turn end checkpoints |
@@ -267,12 +315,13 @@ keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
   start) and runs the checkpoint or restore with it. Nothing restarts and
   the installed aura is left alone. Only when the hub has no cloud build,
   or the machine can't take it, is the checkpoint unconfirmed; its
-  transitions then need `accept_loss` until the node updates.
+  moves and replaces then need `accept_loss` until the node updates, and
+  its archive reports the work as not saved.
 - **Refs on a remote that refuses them** are not cleaned up locally:
   there is nothing to clean.
 - **Which machines are kept** (`keep_machines`). By default only a
   machine destroyed without a copy (`/cloud destroy`, `/local force`, a
-  `cloud_replace`) whose member's work no confirmed checkpoint covers:
+  `cloud_replace`, an archive whose copy home failed) whose member's work no confirmed checkpoint covers:
   then the loss was accepted or the checkpoint failed, and the disk may
   be all there is. A confirmed checkpoint already holds the work, and a
   recall (`/local`, archive) copies it home into a worktree R5.1 keeps,
@@ -288,7 +337,7 @@ keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
 | Test | Where | How |
 |---|---|---|
 | 1 Session move | `git_tool/checkpoint/tests` with a bare remote | Automated |
-| 2 Failed push blocks | Core test with a bad remote; guard tests | Automated |
+| 2 Failed push blocks | Core test with a bad remote; guard tests (a move is blocked). An archive goes ahead and reports: `event_loop/checkpoints/tests/archive.rs` (a coordinator's archive of a member whose machine can't be read), `event_loop/tests/archive_unsaved.rs` (the user's one ask; a machine that can't be copied home is kept and reported) | Automated |
 | 3 Crash | Book on a fixed clock; restore takes the newest checkpoint | Automated in parts; a real VM kill by hand |
 | 4 Ignored and secret | Snapshot and scan tests | Automated |
 | 5 Visibility | `members_now` on a fixed clock | Automated |
@@ -296,7 +345,7 @@ keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
 | 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); `coordinator_view/work/tests.rs` (`recover_work` lists a member's checkpoints, refuses an unknown pick, and a picked one becomes another member's newest); `event_loop/checkpoints/tests` (the 7-day window, its boundary, no window and a huge one) | Automated |
 | R6 Tools | `coordinator_view/work/tests.rs` (only a coordinator; `unsaved_work` lists a member until `checkpoint_now` confirms its work on origin); `checkpoint/tests/tool.rs` (`git_checkpoint` saves to the caller's `refs/aura/wip/...` ref, no branch, then answers `unchanged`; no caller, no save) | Automated |
 | R5.1 Kept machines | `aura-engine-cloud` `hub/tests/kept.rs` (renamed, labeled, set to be deleted, hibernated; untouched by the orphan sweep and a new machine; a refused keep destroys; its work saved into another member, woken and hibernated again); `coordinator_view/work/tests.rs` (`recover_work` lists one and picks it); `event_loop/checkpoints/tests` (`keep_machines` decides) | Automated; a real boxd keep by hand |
-| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines, a refused transition, an accepted loss, a restore, the user's second `/archive` and a recovery each carry the member and commit ids where `member_log source=app` finds them | Automated |
+| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines, a refused transition, an accepted loss, a restore, an archive that went ahead with work unsaved and a recovery each carry the member and commit ids where `member_log source=app` finds them | Automated |
 
 ## Phase 2 (R5 to R8)
 
@@ -338,9 +387,11 @@ What the two phases left, checked against the requirements:
   the commits: a checkpoint (`sha`, `head`) or its failure (`head`,
   `ahead`); a transition refused (`transition`, `head`, `ahead`), from
   the guard and from a `cloud_replace` that `loss_gate` refuses; an
-  accepted loss, from the guard, a replace and the user's second
-  `/archive` (which logs the last tip the book read, kept as
-  `WorkEntry::head`); a restore (`sha`, `head`, `replaced`); and a
+  accepted loss, from the guard and a replace; an archive that went
+  ahead with work unsaved, from the guard (`transition = archive`, the
+  tip and commits the failed checkpoint read) and, when its machine
+  couldn't be copied home either, from the recall (`machine`); a
+  restore (`sha`, `head`, `replaced`); and a
   `recover_work` pick (`why=recover` on the target with the checkpoint
   it got, and a line naming both members, `from = <hex>`).
 - **One recovery window.** `checkpoints::config::past_window` decides

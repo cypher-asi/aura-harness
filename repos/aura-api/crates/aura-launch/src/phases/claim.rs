@@ -1,6 +1,8 @@
 //! Phase 8, claim: hand the node its owner, token and plans, and check
 //! its answer. The node overwrites a claim with identical values, so a
-//! re-run before `secure` is harmless; a recorded claim is never re-run.
+//! re-run before `secure` is harmless; a recorded claim is never re-run
+//! by an advance. A ready machine's node is claimed again only by
+//! [`super::lifecycle::reclaim`], asked for by its owner.
 
 use super::{done, provider_failure, retry_or_fail, timed, vm_ident, Env, Inputs, Step};
 use crate::provider::{NodeAnswer, NodeClaim};
@@ -8,7 +10,7 @@ use crate::record::Launch;
 use crate::wire::messages::{self, ClaimField, ProviderOp};
 use crate::wire::{NodeView, Phase};
 
-const CLAIM_SECS: u32 = 5;
+pub(super) const CLAIM_SECS: u32 = 5;
 /// What a claimed node must answer: its port and protocol.
 const NODE_PORT: u16 = 8080;
 const NODE_PROTOCOL: u32 = 2;
@@ -63,7 +65,7 @@ pub(crate) async fn claim(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch) 
 
 /// The answer as the client sees it, or the first field that differs from
 /// what the launch expects. Only these fields are kept: never node output.
-fn checked(answer: &NodeAnswer, launch: &Launch) -> Result<NodeView, ClaimField> {
+pub(super) fn checked(answer: &NodeAnswer, launch: &Launch) -> Result<NodeView, ClaimField> {
     let checks = [
         (answer.node_id == launch.machine, ClaimField::NodeId),
         (answer.build == launch.body.release.build, ClaimField::Build),

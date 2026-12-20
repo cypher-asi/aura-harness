@@ -87,7 +87,7 @@ fn menu_areas(stage: &Stage) -> String {
 }
 
 #[test]
-fn a_members_row_opens_its_menu_and_archive_asks_before_it_sends() {
+fn a_members_row_opens_its_menu_and_archive_sends_at_once() {
     let mut stage = channel();
     let row = in_members(&stage, "RE37");
     let at = cell_point(&stage, row.x, row.y);
@@ -100,16 +100,16 @@ fn a_members_row_opens_its_menu_and_archive_asks_before_it_sends() {
     let _ = stage.asked();
     let archive = cell_of(&stage, "Archive").expect("the item is drawn");
     click_over_lists(&mut stage, archive);
-    assert!(
-        !stage.asked().iter().any(|e| e.contains("ArchiveAgent")),
-        "not before y"
-    );
-    stage.type_text("y");
     stage.draw();
     let asked = stage.asked();
     assert!(
         asked.iter().any(|e| e.contains("ArchiveAgent(\"re37\")")),
-        "{asked:?}"
+        "no y is asked for: {asked:?}"
+    );
+    assert!(
+        !stage.shell.text().contains("Press y"),
+        "{}",
+        stage.shell.text()
     );
 }
 
