@@ -230,12 +230,15 @@ async fn reply<T: DeserializeOwned>(
             fail("node request failed; check connectivity")
         }
     };
-    let response = request
+    let response = match request
         .bearer_auth(token.expose())
         .timeout(CALL_LIMIT)
         .send()
         .await
-        .map_err(transport)?;
+    {
+        Ok(response) => response,
+        Err(error) => return Err(fail(&super::node_reach::describe(&error).await)),
+    };
     let status = response.status();
     if operation == "create" && status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
         // Keep the HTTP failure even if the optional evidence is unreadable.

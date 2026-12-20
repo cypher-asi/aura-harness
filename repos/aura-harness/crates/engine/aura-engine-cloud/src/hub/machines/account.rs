@@ -105,9 +105,8 @@ impl Refusal {
         match self {
             Self::SignedOut => CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()),
             Self::NotYours => busy("not one of the signed-in account's machines".into()),
-            Self::NotListed => CloudError::NotFound {
-                what: "account machine",
-                name: name.to_string(),
+            Self::NotListed => CloudError::NotInAccount {
+                machine: name.to_string(),
             },
             Self::HasAgent(agent) => {
                 let short: String = agent.chars().take(8).collect();

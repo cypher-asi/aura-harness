@@ -216,6 +216,17 @@ async fn only_the_agentless_machine_gets_a_destroy_request() {
     assert!(matches!(foreign, CloudError::BadState { .. }), "{foreign}");
     assert_eq!(actions(&mut calls), [list(), list(), list()]);
 
+    let unlisted = format!("{base}-3");
+    let gone = hub.destroy_agentless_machine(&unlisted).await.unwrap_err();
+    assert_eq!(
+        gone.to_string(),
+        format!(
+            "{unlisted} isn't in your account's machine list, so it is already gone, or it \
+             still exists without a reservation, which only Aura support can clear"
+        )
+    );
+    assert_eq!(actions(&mut calls), [list()], "no destroy request");
+
     let moving = hub.lock_transfer(AgentId::new([1; 32])).unwrap();
     let err = hub.destroy_agentless_machine(&base).await.unwrap_err();
     assert!(err.to_string().contains("moving"), "{err}");
