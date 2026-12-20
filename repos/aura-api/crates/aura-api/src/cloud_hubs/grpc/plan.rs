@@ -1,9 +1,14 @@
-//! Private plan access on a fresh restore, before the first node exec.
+//! Private plan access on fresh restores and claimed machines.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use super::{locked, proto, wire, GrpcBoxd};
-use crate::cloud_hubs::boxd::{validate_plan_field, BoxdError, ManagedPlan, CALL_TIMEOUT};
+use crate::cloud_hubs::boxd::{
+    validate_plan_field, validate_plan_switch, BoxdError, ManagedPlan, CALL_TIMEOUT,
+};
+
+type Labels = BTreeMap<String, String>;
 
 const SCOPE: &str = "private-unattached";
 const UPDATE: &str = "UpdateMachineSpec";
@@ -50,7 +55,7 @@ fn checked_spec<'a>(
     if vm.vm_id != id
         || vm.name.is_empty()
         || vm.name == id
-        || vm.delete_at_ms <= 0
+        || id.is_empty()
         || !wire::private_access(vm, spec, secrets)
         || !spec.isolated
         || !spec.assign_to.is_empty()
@@ -69,11 +74,56 @@ fn patch_request(
     name: &str,
 ) -> Result<proto::UpdateMachineSpecRequest, BoxdError> {
     let spec = checked_spec(vm, id, &[])?;
-    if vm.created_spec.as_ref().is_some_and(|s| s != spec) {
+    if vm.delete_at_ms <= 0 || vm.created_spec.as_ref().is_some_and(|s| s != spec) {
         return Err(refused());
     }
-    // Compare-and-set the clean spec so a concurrent edit cannot be
-    // overwritten by our list replacement. All access fields are empty.
+    update_request(id, spec, &serde_json::json!({ "secrets": [name] }))
+}
+
+fn switch_request(
+    vm: &proto::GetVmResponse,
+    id: &str,
+    expected: &Labels,
+    labels: &Labels,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> Result<proto::UpdateMachineSpecRequest, BoxdError> {
+    validate_plan_switch(id, expected, labels, old, new)?;
+    let spec = checked_spec(vm, id, old.as_slice())?;
+    if vm.delete_at_ms != 0
+        || vm.labels != spec.labels
+        || spec.labels.len() != expected.len()
+        || expected
+            .iter()
+            .any(|(key, value)| spec.labels.get(key) != Some(value))
+    {
+        return Err(refused());
+    }
+    // JSON Merge Patch leaves omitted keys intact; null removes a label.
+    let mut changes = serde_json::Map::new();
+    for key in expected.keys() {
+        if !labels.contains_key(key) {
+            changes.insert(key.clone(), serde_json::Value::Null);
+        }
+    }
+    for (key, value) in labels {
+        if expected.get(key) != Some(value) {
+            changes.insert(key.clone(), serde_json::Value::String(value.clone()));
+        }
+    }
+    update_request(
+        id,
+        spec,
+        &serde_json::json!({ "labels": changes, "secrets": new.as_slice() }),
+    )
+}
+
+fn update_request(
+    id: &str,
+    spec: &proto::MachineSpec,
+    patch: &serde_json::Value,
+) -> Result<proto::UpdateMachineSpecRequest, BoxdError> {
+    // CAS the complete verified spec, including any previous plan name.
     let mut expected = serde_json::json!({
         "version": spec.version, "isolated": spec.isolated,
         "size": spec.size, "labels": spec.labels, "egress": spec.egress,
@@ -84,9 +134,12 @@ fn patch_request(
         };
         expected["base"] = serde_json::json!({ "snapshot": snapshot });
     }
+    if !spec.secrets.is_empty() {
+        expected["secrets"] = serde_json::json!(spec.secrets);
+    }
     Ok(proto::UpdateMachineSpecRequest {
         vm: id.into(),
-        patch: serde_json::json!({ "secrets": [name] }).to_string(),
+        patch: patch.to_string(),
         expected_spec: expected.to_string(),
         ..Default::default()
     })
@@ -96,11 +149,20 @@ fn verify_update(
     before: &proto::GetVmResponse,
     after: &proto::GetVmResponse,
     reply: &proto::UpdateMachineSpecResponse,
-    name: &str,
+    new: Option<&str>,
+    labels: Option<&Labels>,
 ) -> Result<(), BoxdError> {
-    let spec = checked_spec(after, &before.vm_id, &[name])?;
+    let spec = checked_spec(after, &before.vm_id, new.as_slice())?;
     let mut expected = before.spec.clone().ok_or_else(refused)?;
-    expected.secrets = vec![name.into()];
+    expected.secrets = new.into_iter().map(String::from).collect();
+    if let Some(labels) = labels {
+        expected.labels = labels.clone().into_iter().collect();
+        if after.delete_at_ms != 0 || after.labels != expected.labels {
+            return Err(refused());
+        }
+    } else if after.delete_at_ms <= 0 || before.labels != after.labels {
+        return Err(refused());
+    }
     if !reply.applied
         || reply.rebooted
         || reply.reboot_required
@@ -108,7 +170,6 @@ fn verify_update(
         || reply.spec.as_ref().is_some_and(|s| s != &expected)
         || spec != &expected
         || before.name != after.name
-        || before.labels != after.labels
     {
         return Err(refused());
     }
@@ -164,17 +225,42 @@ impl GrpcBoxd {
             return Err(refused());
         }
         let before = self.get_raw(id, CALL_TIMEOUT).await?.ok_or_else(refused)?;
+        let request = patch_request(&before, id, name)?;
+        self.apply_plan(&before, request, Some(name), None).await
+    }
+
+    pub(super) async fn replace_plan(
+        &self,
+        id: &str,
+        expected: &Labels,
+        labels: &Labels,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<(), BoxdError> {
+        let before = self.get_raw(id, CALL_TIMEOUT).await?.ok_or_else(refused)?;
+        let request = switch_request(&before, id, expected, labels, old, new)?;
+        self.apply_plan(&before, request, new, Some(labels)).await
+    }
+
+    async fn apply_plan(
+        &self,
+        before: &proto::GetVmResponse,
+        request: proto::UpdateMachineSpecRequest,
+        new: Option<&str>,
+        labels: Option<&Labels>,
+    ) -> Result<(), BoxdError> {
+        let id = &before.vm_id;
         let reply = self
             .unary(
                 UPDATE,
                 &self.endpoint_of(id),
-                patch_request(&before, id, name)?,
+                request,
                 CALL_TIMEOUT,
                 |mut c, r| async move { c.update_machine_spec(r).await },
             )
             .await?;
         let after = self.get_raw(id, CALL_TIMEOUT).await?.ok_or_else(refused)?;
-        verify_update(&before, &after, &reply, name)
+        verify_update(before, &after, &reply, new, labels)
     }
 
     pub(super) async fn remove_plan(&self, name: &str) -> Result<(), BoxdError> {

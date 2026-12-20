@@ -25,6 +25,8 @@ pub struct TurnAsk {
     pub title_model: Option<String>,
     /// For a managed VM, only a short-lived Gateway grant, never a ZID session.
     pub auth_jwt: Option<String>,
+    /// The model authorization revision, not the machine generation.
+    pub managed_revision: Option<u64>,
     /// Where the agent's `claude/*` calls go once the plan's limit is
     /// reached (`zos` or `off`); `None` leaves it to the node.
     pub plan_limit_fallback: Option<String>,
@@ -115,6 +117,7 @@ pub(super) fn chat_request(agent: AgentId, ask: &TurnAsk) -> RuntimeRequest {
         },
         model: ModelSelection {
             id: ask.model.clone(),
+            managed_revision: ask.managed_revision,
             // No step limit: a member's long task runs until it is done,
             // with its context compacted as it fills, as on the hub's
             // own computer. The node's default of `MAX_TURNS` model calls

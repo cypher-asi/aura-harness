@@ -1,6 +1,7 @@
 //! Model grants for one authenticated account allocation. The caller never
 //! supplies a Boxd name, host, header list or template. Only a private
 //! placeholder goes to the guest; the OAuth refresh grant stays on the hub.
+mod selection;
 use super::*;
 use crate::cloud_hubs::boxd::ManagedPlan;
 use crate::routes::hub_gateway::{GATEWAY_AUDIENCE, GATEWAY_TOKEN_SECS};
@@ -26,6 +27,7 @@ pub(in crate::routes) enum Plan {
 pub(in crate::routes) enum Route {
     Gateway {},
     Plan { plan: Plan },
+    Select { revision: u64, plan: Option<Plan> },
 }
 
 impl Plan {
@@ -177,17 +179,13 @@ pub(super) async fn remove(
     owner: &str,
     labels: &BTreeMap<String, String>,
 ) -> Result<(), Error> {
-    let kind = match labels.get(PLAN).map(String::as_str) {
-        None => return Ok(()),
-        Some("claude") => ManagedPlan::Claude,
-        Some("chatgpt") => ManagedPlan::Chatgpt,
-        _ => return Err(Error::Fleet),
-    };
-    let generation = labels.get(GENERATION).ok_or(Error::Fleet)?;
-    hubs.boxd
-        .remove_plan_secret(&secret_name(owner, generation, kind))
-        .await
-        .map_err(|_| Error::Fleet)
+    if let Some(name) = selection::attachment(owner, labels)? {
+        hubs.boxd
+            .remove_plan_secret(&name)
+            .await
+            .map_err(|_| Error::Fleet)?;
+    }
+    Ok(())
 }
 
 fn verify_reservation(account: &Account, agent: &str, generation: &str) -> Result<(), Error> {
@@ -224,32 +222,32 @@ pub(super) async fn authorize(
     if vm.status != VmStatus::Running {
         return Err(Error::Fleet);
     }
+    diagnostic.stage = "model_plan";
+    let target = selection::Target {
+        hubs,
+        account,
+        vm: &vm,
+        instance: &instance,
+    };
     match route {
-        Route::Gateway {} => {
+        Route::Select { revision, plan } => {
+            let mut answer = if plan.is_some() {
+                json!({"ok":true})
+            } else {
+                gateway(state, caller, agent)?
+            };
+            let next = target.select(revision, plan.as_ref()).await?;
+            answer["revision"] = json!(next);
+            Ok(answer)
+        }
+        // A pre-switch client cannot undo or bypass a newer selection.
+        _ if vm.labels.contains_key(selection::REVISION) => Err(Error::Fleet),
+        Route::Gateway {} if !vm.labels.contains_key(PLAN) => {
             diagnostic.stage = "model_gateway";
             gateway(state, caller, agent)
         }
-        Route::Plan { plan } => {
-            diagnostic.stage = "model_plan";
-            if !vm.has_label(PLAN, plan.kind().id())
-                || !vm.has_label(ACCOUNT, &plan.binding(generation)?)
-            {
-                return Err(Error::Fleet);
-            }
-            let env = secret_name(&account.owner, generation, plan.kind());
-            hubs.boxd
-                .set_plan_secret(plan.kind(), &env, plan.access()?)
-                .await
-                .map_err(|_| Error::Fleet)?;
-            diagnostic.stage = "model_access";
-            // Destruction can race a renewal. Never leave behind a newly
-            // recreated secret for an allocation which is already gone.
-            if !matches!(current(hubs, account).await, Ok(Some((_, id))) if id == instance) {
-                remove(hubs, &account.owner, &vm.labels).await?;
-                return Err(Error::Fleet);
-            }
-            Ok(json!({"ok":true}))
-        }
+        Route::Gateway {} => Err(Error::Fleet),
+        Route::Plan { plan } => target.renew(generation, &plan).await,
     }
 }
 
