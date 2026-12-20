@@ -76,6 +76,22 @@ pub enum GitToolError {
         commits: Vec<String>,
     },
 
+    /// A workspace without `origin` shipped through its hub
+    /// ([`super::ShipRelay`]), and the hub did not publish the branch.
+    /// The commit is on the branch; nothing was queued.
+    #[error(
+        "not shipped: commit {head} is on `{branch}` in this workspace only, and nothing was \
+         queued. This machine has no `origin`; the app on the user's computer publishes its \
+         branches, and it did not: {why}. Fix what that names and call git_ship again (the \
+         commit is kept). If it says the app is not running or does not know the call, the \
+         user has to start or update the app; say so in your report"
+    )]
+    NotPublished {
+        branch: String,
+        head: String,
+        why: String,
+    },
+
     /// `HEAD` is on no branch and no `branch` was given.
     #[error("HEAD is detached: pass `branch` to name the branch to push")]
     DetachedHead,
@@ -217,6 +233,7 @@ impl From<GitToolError> for ToolError {
             | GitToolError::Unauthorized { .. }
             | GitToolError::WorkflowRejected(_)
             | GitToolError::RemoteDiverged { .. }
+            | GitToolError::NotPublished { .. }
             | GitToolError::MergeConflict { .. }
             | GitToolError::WorkLeftBehind(_)
             | GitToolError::ChangelogEdited { .. }

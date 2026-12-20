@@ -7,7 +7,10 @@
 use super::*;
 use crate::event_loop::factory::service::admission::brought_home;
 use aura_engine_cloud::workspace::HUB_HEAD_REF;
-use aura_exec_merge_queue::QueuedPush;
+use aura_exec_merge_queue::{
+    GitIntegrator, Limits, MergeEntry, MergeQueue, MergeRequest, MergeStatus, Origin, QueueConfig,
+    QueuedPush, RepoPaths,
+};
 
 /// The branch the agent's machine is pinned to.
 const PIN: &str = "aura/re36-re36";
@@ -134,8 +137,68 @@ async fn a_branch_the_hub_cannot_publish_is_not_admitted_and_says_why() {
     let theirs = git_out(&origin, &["rev-parse", PIN]);
 
     let refused = brought_home(Some(&p.hub), p.agent, shipped(&head)).await;
-    let why = refused.expect_err("not admitted");
-    assert!(why.contains(PIN) && why.contains("could not publish"), "{why}");
+    let refused = refused.expect_err("not admitted");
+    assert_eq!(refused.branch, PIN);
+    let why = &refused.why;
+    assert!(why.contains("could not publish"), "{why}");
     assert!(why.contains("has commits this branch lacks"), "{why}");
     assert_eq!(git_out(&origin, &["rev-parse", PIN]), theirs);
+}
+
+/// Queue `push` in the project's merge queue, which lands with real git
+/// and no checks, and run it: how its entry ended.
+async fn queued_and_run(p: &Placed, project: &Path, push: QueuedPush) -> MergeEntry {
+    let work = p.hub_dir.path().join("queue-work");
+    let repo = RepoPaths::of(project)
+        .await
+        .expect("repo")
+        .with_work_root(&work);
+    let config = QueueConfig::unchecked("main");
+    let integrator = Arc::new(GitIntegrator::new(repo.clone(), config));
+    let queue = MergeQueue::open(repo, integrator, Limits::default())
+        .await
+        .expect("queue");
+    let processor = queue.processor().await.expect("lock").expect("processor");
+    let request = MergeRequest {
+        push,
+        origin: Origin::default(),
+    };
+    queue.enqueue(request).await.expect("queued");
+    let ended = processor.process_next().await.expect("ran");
+    ended.expect("an entry")
+}
+
+#[tokio::test]
+async fn the_ship_as_it_was_queued_before_fails_as_gone() {
+    let p = placed(CloudConfig::defaults()).await;
+    let (project, origin, ws) = seeded(&p);
+    let head = commit(&ws, "fix.rs", "the member's fix");
+    // What the hub did: queue the machine's marker as it came.
+    let entry = queued_and_run(&p, &project, shipped(&head)).await;
+    assert_eq!(entry.status, MergeStatus::Failed);
+    let why = entry.detail.unwrap_or_default();
+    assert!(why.contains("is gone"), "{why}");
+    assert_eq!(
+        git_out(&origin, &["rev-parse", "-q", "--verify", PIN]),
+        None
+    );
+}
+
+#[tokio::test]
+async fn the_entry_of_a_cloud_ship_brought_home_lands_on_origins_target() {
+    let p = placed(CloudConfig::defaults()).await;
+    let (project, origin, ws) = seeded(&p);
+    let head = commit(&ws, "fix.rs", "the member's fix");
+    let admitted = brought_home(Some(&p.hub), p.agent, shipped(&head)).await;
+    let admitted = admitted.expect("brought home");
+    let entry = queued_and_run(&p, &project, admitted).await;
+    assert_eq!(entry.status, MergeStatus::Merged, "{:?}", entry.detail);
+    assert_eq!(entry.remote.as_deref(), Some("origin"));
+    assert_eq!((entry.branch.as_str(), &entry.head), (PIN, &head));
+    let landed = git_out(&origin, &["rev-parse", "main"]);
+    assert_eq!(
+        landed.as_deref(),
+        Some(head.as_str()),
+        "the commit is on main"
+    );
 }

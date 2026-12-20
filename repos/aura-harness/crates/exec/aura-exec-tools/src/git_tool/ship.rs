@@ -13,9 +13,9 @@
 //! - A pull that conflicts leaves no merge in progress (`merge --abort`)
 //!   and pushes nothing; the agent's commit stays on its branch.
 //! - Without `origin` nothing is fetched or pushed, and the local branch
-//!   is still queued (a marker with `remote: None`). The hub that sees
-//!   such a marker from a cloud machine takes the branch from it and
-//!   publishes it ([`super::relay`]).
+//!   is still queued (a marker with `remote: None`), unless the
+//!   workspace has a hub that publishes its branches ([`handoff`]): then
+//!   the ship is queued from the hub's remote, or fails.
 //!
 //! Every git step runs with a timeout: the local ones with
 //! [`ShipRequest::timeout`], the fetch with the push policy's
@@ -36,6 +36,9 @@ use tokio::time::Instant;
 use tracing::{info, instrument};
 
 mod completion;
+mod handoff;
+
+pub use handoff::{ShipHooks, ShipRelay};
 
 use super::commit::git_commit_credited;
 use super::executor::{head_commit, spawn_git, spawn_git_env};
@@ -95,6 +98,9 @@ pub struct Shipped {
     pub head: String,
     /// The push; `None` when the workspace has no `origin`.
     pub pushed: Option<Pushed>,
+    /// The remote the hub published the branch to, for a workspace
+    /// without `origin` that has a hub ([`handoff`]).
+    pub published: Option<String>,
     /// What the pre-ship check said when it passed
     /// ([`super::preship`]); `None` when the target names none.
     pub preship: Option<String>,
@@ -108,7 +114,7 @@ impl Shipped {
             || QueuedPush {
                 branch: self.branch.clone(),
                 head: self.head.clone(),
-                remote: None,
+                remote: self.published.clone(),
             },
             Pushed::marker,
         )
@@ -124,9 +130,10 @@ impl Shipped {
             "shipped": true,
             "commit": self.commit,
             "pulled": self.pulled,
-            "pushed": self.pushed.is_some(),
+            "pushed": self.pushed.is_some() || self.published.is_some(),
             "branch": self.branch,
-            "remote": self.pushed.as_ref().map(|pushed| pushed.remote.as_str()),
+            "remote": self.pushed.as_ref().map(|pushed| pushed.remote.as_str())
+                .or(self.published.as_deref()),
             "head": self.head,
             "preship": self.preship,
             MERGE_QUEUE_KEY: self.marker().to_json(),
@@ -163,7 +170,25 @@ pub async fn git_ship_with(
     request: ShipRequest<'_>,
     hook: Option<&dyn PreshipHook>,
 ) -> Result<Shipped, GitToolError> {
-    git_ship_hooked(workspace, request, SHIP_BUDGET, hook).await
+    let hooks = ShipHooks {
+        preship: hook,
+        relay: None,
+    };
+    git_ship_hooked(workspace, request, SHIP_BUDGET, hooks).await
+}
+
+/// [`git_ship_impl`] through `hooks`: the pre-ship check on the merge
+/// runner, and a workspace without `origin` published by its hub.
+///
+/// # Errors
+/// As [`git_ship_impl`], and [`GitToolError::NotPublished`] when the
+/// relay could not publish the branch.
+pub async fn git_ship_through(
+    workspace: &Path,
+    request: ShipRequest<'_>,
+    hooks: ShipHooks<'_>,
+) -> Result<Shipped, GitToolError> {
+    git_ship_hooked(workspace, request, SHIP_BUDGET, hooks).await
 }
 
 /// [`git_ship_impl`] within `budget` instead of [`SHIP_BUDGET`].
@@ -175,7 +200,7 @@ pub(super) async fn git_ship_within(
     request: ShipRequest<'_>,
     budget: Duration,
 ) -> Result<Shipped, GitToolError> {
-    git_ship_hooked(workspace, request, budget, None).await
+    git_ship_hooked(workspace, request, budget, ShipHooks::default()).await
 }
 
 /// [`git_ship_with`] within `budget`.
@@ -186,7 +211,7 @@ pub(super) async fn git_ship_hooked(
     workspace: &Path,
     request: ShipRequest<'_>,
     budget: Duration,
-    hook: Option<&dyn PreshipHook>,
+    hooks: ShipHooks<'_>,
 ) -> Result<Shipped, GitToolError> {
     let deadline = Instant::now() + budget;
     check_target_name(request.target)?;
@@ -213,20 +238,11 @@ pub(super) async fn git_ship_hooked(
         Err(err) => return Err(err),
     };
     if !has_origin {
-        let head = head_commit(workspace, request.timeout).await?;
-        info!(%branch, %head, "no origin: shipped the local branch");
-        return Ok(Shipped {
-            clean_noop: false,
-            commit,
-            pulled: NO_ORIGIN.to_string(),
-            branch,
-            head,
-            pushed: None,
-            preship: None,
-        });
+        return handoff::ship_without_origin(workspace, branch, commit, &request, hooks.relay)
+            .await;
     }
 
-    ship_remote(workspace, branch, commit, &request, deadline, hook).await
+    ship_remote(workspace, branch, commit, &request, deadline, hooks.preship).await
 }
 
 /// Merge the remote branch and target, validate the result, and push it.
@@ -255,6 +271,7 @@ async fn ship_remote(
         branch: pushed.branch.clone(),
         head: pushed.head.clone(),
         pushed: Some(pushed),
+        published: None,
         preship,
     })
 }

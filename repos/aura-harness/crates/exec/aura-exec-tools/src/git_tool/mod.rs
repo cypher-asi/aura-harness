@@ -107,7 +107,10 @@ pub use error::GitToolError;
 pub use preship::PreshipHook;
 pub use push::git_push_impl;
 pub use relay::{publish_branch, Published};
-pub use ship::{git_ship_impl, git_ship_with, ShipRequest, Shipped, SHIP_BUDGET};
+pub use ship::{
+    git_ship_impl, git_ship_through, git_ship_with, ShipHooks, ShipRelay, ShipRequest, Shipped,
+    SHIP_BUDGET,
+};
 pub use tools::{GitCommitPushTool, GitCommitTool, GitPushTool};
 pub use tools_checkpoint::{GitCheckpointTool, GIT_CHECKPOINT_TOOL_NAME};
 pub use tools_ship::GitShipTool;

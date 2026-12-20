@@ -12,6 +12,11 @@
 //! same way ([`CloudHub::set_app_tools`]): listed beside the
 //! integrations, and a call runs on whichever offers its tool.
 //!
+//! One call is the hub's own and no tool of an agent's: a node asking to
+//! have a branch published that its agent shipped where there is no
+//! `origin` ([`SHIP_HOME_CALL`], [`CloudHub::ship_home`]). It passes the
+//! same checks and needs no integrations.
+//!
 //! ## Invariants
 //!
 //! - A call runs only for the link's own agent, placed by the user
@@ -29,7 +34,7 @@ use std::time::Instant;
 use async_trait::async_trait;
 use aura_core_protocol::cloud::{
     HubTool, IntegrationCall, IntegrationResult, MeshFrame, MAX_CALL_ARGS_BYTES,
-    MAX_CALL_RESULT_BYTES,
+    MAX_CALL_RESULT_BYTES, SHIP_HOME_CALL,
 };
 use aura_core_types::AgentId;
 use parking_lot::Mutex;
@@ -166,9 +171,12 @@ impl CloudHub {
         let hub = Arc::clone(self);
         let hex = hex.to_string();
         tokio::spawn(async move {
-            let (integrations, _in_flight) = started;
+            let (source, _in_flight) = started;
             let clock = Instant::now();
-            let outcome = integrations.call(&hex, &call.tool, call.args).await;
+            let outcome = match source {
+                Some(integrations) => integrations.call(&hex, &call.tool, call.args).await,
+                None => hub.ship_home_call(&hex, call.args).await,
+            };
             let result = match outcome {
                 Ok(value) => bounded(call_id, value),
                 Err(why) => IntegrationResult::failed(call_id, why),
@@ -185,12 +193,13 @@ impl CloudHub {
     }
 
     /// The checks before a call runs: its agent, its size, the
-    /// integrations, and a place among the agent's calls.
+    /// integrations, and a place among the agent's calls. No source is
+    /// the hub's own call ([`SHIP_HOME_CALL`]).
     fn start_call(
         self: &Arc<Self>,
         hex: &str,
         call: &IntegrationCall,
-    ) -> Result<(Arc<dyn HubIntegrations>, InFlight), String> {
+    ) -> Result<(Option<Arc<dyn HubIntegrations>>, InFlight), String> {
         if call.agent != hex {
             return Err("a machine may call integrations only for its own agent".to_string());
         }
@@ -204,9 +213,12 @@ impl CloudHub {
                  {MAX_CALL_ARGS_BYTES}"
             ));
         }
-        let integrations = self
-            .source_of(hex, &call.tool)
-            .ok_or_else(|| "the app has no integrations for cloud agents".to_string())?;
+        let integrations = if call.tool == SHIP_HOME_CALL {
+            None
+        } else {
+            let source = self.source_of(hex, &call.tool);
+            Some(source.ok_or_else(|| "the app has no integrations for cloud agents".to_string())?)
+        };
         let mut counts = self.integration_calls.in_flight.lock();
         let count = counts.entry(hex.to_string()).or_default();
         if *count >= MAX_CALLS_IN_FLIGHT {

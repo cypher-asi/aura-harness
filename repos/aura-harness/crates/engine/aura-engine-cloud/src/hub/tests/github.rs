@@ -256,7 +256,7 @@ async fn a_machine_is_told_to_credit_its_agent_and_the_user() {
 #[tokio::test]
 async fn a_turn_tells_the_node_whom_to_credit() {
     use super::super::request::{chat_request, TurnAsk};
-    use aura_core_types::commit_credit::{CreditMode, GitHubAccount};
+    use aura_core_types::commit_credit::{CreditMode, GitHubAccount, GitPerson};
     let (hub, _fake, _dir, _repo) = github_hub();
     let agent = AgentId::new([7; 32]);
     let hex = agent.to_hex();

@@ -1,5 +1,5 @@
 //! The `git_ship` `Tool` impl: parses the arguments, logs the dispatch
-//! and shapes the JSON result around [`git_ship_with`].
+//! and shapes the JSON result around [`git_ship_through`].
 
 use async_trait::async_trait;
 use aura_core_types::{ToolDefinition, ToolResult};
@@ -8,7 +8,7 @@ use tracing::{info, warn};
 use super::checkout::{check_tool, Act};
 use super::push::duration_millis_u64;
 use super::sandbox::{opt_str, push_branch_for, push_policy_for, str_arg, workspace_timeout};
-use super::{git_ship_with, PushTarget, ShipRequest};
+use super::{git_ship_through, PushTarget, ShipHooks, ShipRequest};
 use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
 
@@ -85,7 +85,11 @@ impl Tool for GitShipTool {
             credit: ctx.config.commit_credit.as_ref(),
         };
         log_ship_dispatch(ctx, &request);
-        match git_ship_with(&workspace, request, ctx.preship_hook.as_deref()).await {
+        let hooks = ShipHooks {
+            preship: ctx.preship_hook.as_deref(),
+            relay: ctx.ship_relay.as_deref(),
+        };
+        match git_ship_through(&workspace, request, hooks).await {
             Ok(shipped) => Ok(ToolResult::success(
                 "git_ship",
                 serde_json::to_string(&shipped.to_json())
@@ -99,7 +103,7 @@ impl Tool for GitShipTool {
     }
 }
 
-/// Emit the `git tool dispatched` info line before [`git_ship_with`].
+/// Emit the `git tool dispatched` info line before [`git_ship_through`].
 fn log_ship_dispatch(ctx: &ToolContext, request: &ShipRequest<'_>) {
     let agent_id = ctx
         .caller_agent_id

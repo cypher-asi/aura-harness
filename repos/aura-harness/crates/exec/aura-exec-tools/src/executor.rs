@@ -58,6 +58,7 @@ pub struct ToolExecutor {
     caller_model_id: Option<String>,
     file_change_hook: Option<Arc<dyn FileChangeHook>>,
     preship_hook: Option<Arc<dyn crate::git_tool::PreshipHook>>,
+    ship_relay: Option<Arc<dyn crate::git_tool::ShipRelay>>,
 }
 
 impl ToolExecutor {
@@ -90,6 +91,7 @@ impl ToolExecutor {
             caller_model_id: None,
             file_change_hook: None,
             preship_hook: None,
+            ship_relay: None,
         }
     }
 
@@ -98,6 +100,14 @@ impl ToolExecutor {
     #[must_use]
     pub fn with_preship_hook(mut self, hook: Arc<dyn crate::git_tool::PreshipHook>) -> Self {
         self.preship_hook = Some(hook);
+        self
+    }
+
+    /// Have `git_ship` publish through `relay` where the workspace has no
+    /// `origin` (a cloud machine's hub).
+    #[must_use]
+    pub fn with_ship_relay(mut self, relay: Arc<dyn crate::git_tool::ShipRelay>) -> Self {
+        self.ship_relay = Some(relay);
         self
     }
 
@@ -391,6 +401,7 @@ impl ToolExecutor {
         tool_ctx.host_access = ctx.host_access;
         tool_ctx.run_scratch = ctx.run_scratch.clone();
         tool_ctx.preship_hook = self.preship_hook.clone();
+        tool_ctx.ship_relay = self.ship_relay.clone();
         tool_ctx
     }
 }

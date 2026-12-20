@@ -45,7 +45,11 @@ fn bundled(workspace: &Path, branch: &str) -> Response {
     let tip = git(&["rev-parse", &refname]).expect("tip");
     let bytes = std::fs::read(&file).expect("read");
     std::fs::remove_file(&file).expect("remove");
-    ([(BRANCH_TIP_HEADER, tip), (BRANCH_COUNT_HEADER, count)], bytes).into_response()
+    (
+        [(BRANCH_TIP_HEADER, tip), (BRANCH_COUNT_HEADER, count)],
+        bytes,
+    )
+        .into_response()
 }
 
 /// A node at a local address: one that bundles `workspace`'s branches,
@@ -157,7 +161,10 @@ async fn a_branch_shipped_without_origin_is_published_and_queued_from_origin() {
     let queued = at.hub.ship_home(at.agent, &shipped(PIN, &head)).await;
     let queued = queued.expect("shipped home");
     assert_eq!(queued.remote.as_deref(), Some("origin"));
-    assert_eq!((queued.branch.as_str(), queued.head.as_str()), (PIN, &*head));
+    assert_eq!(
+        (queued.branch.as_str(), queued.head.as_str()),
+        (PIN, &*head)
+    );
     assert_eq!(tip(&at.origin, PIN).as_deref(), Some(head.as_str()));
     assert!(delta::has_commit(&at.project, &head));
     assert_eq!(tip(&at.project, PIN), None, "no branch of the user's moved");
@@ -175,7 +182,10 @@ async fn a_branch_shipped_without_origin_is_published_and_queued_from_origin() {
     test_git(&at.machine, &["checkout", "-q", "-b", SECOND]);
     let next = test_commit(&at.machine, "n.txt", "the next task");
     let queued = at.hub.ship_home(at.agent, &shipped(SECOND, &next)).await;
-    assert_eq!(queued.expect("task branch").remote.as_deref(), Some("origin"));
+    assert_eq!(
+        queued.expect("task branch").remote.as_deref(),
+        Some("origin")
+    );
     assert_eq!(tip(&at.origin, SECOND).as_deref(), Some(next.as_str()));
 }
 
@@ -240,7 +250,9 @@ async fn a_project_without_origin_keeps_the_commits_for_a_local_landing() {
 async fn an_agent_that_is_not_placed_has_nothing_to_ship_home() {
     let (hub, _fake, _dir) = hub();
     let head = "0123456789abcdef0123456789abcdef01234567";
-    let refused = hub.ship_home(AgentId::generate(), &shipped(PIN, head)).await;
+    let refused = hub
+        .ship_home(AgentId::generate(), &shipped(PIN, head))
+        .await;
     assert!(refused.expect_err("not placed").is_not_found());
 }
 
@@ -268,4 +280,56 @@ async fn a_pull_from_a_managed_machine_takes_the_pinned_branch_from_its_node() {
         CommitsOutcome::None,
         "the same tip brings nothing new"
     );
+}
+
+/// The answer the hub sends down the agent's link.
+async fn answered(
+    rx: &mut mpsc::UnboundedReceiver<MeshFrame>,
+) -> aura_core_protocol::cloud::IntegrationResult {
+    match rx.recv().await {
+        Some(MeshFrame::IntegrationResult(result)) => result,
+        other => panic!("expected an answer, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_nodes_ship_call_is_answered_with_the_remote_or_with_why_not() {
+    use aura_core_protocol::cloud::{IntegrationCall, SHIP_HOME_CALL};
+    let at = placed(true, Node::Current).await;
+    let head = test_commit(&at.machine, "m.txt", "the member's commit");
+    let hex = at.agent.to_hex();
+    let (frames, mut rx) = mpsc::unbounded_channel();
+    let stop = CancellationToken::new();
+    at.hub
+        .links
+        .lock()
+        .insert(hex.clone(), Link { frames, stop });
+    let ask = |call_id, branch: &str| IntegrationCall {
+        call_id,
+        agent: hex.clone(),
+        tool: SHIP_HOME_CALL.into(),
+        args: serde_json::json!({"branch": branch, "head": head}),
+    };
+
+    // No integrations are set: the hub's own call needs none.
+    at.hub.take_integration_call(&hex, ask(1, PIN));
+    let done = answered(&mut rx).await;
+    assert_eq!(done.call_id, 1);
+    assert_eq!(done.error, None);
+    assert_eq!(done.result, Some(serde_json::json!({"remote": "origin"})));
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(head.as_str()));
+
+    at.hub.take_integration_call(&hex, ask(2, OTHERS));
+    let refused = answered(&mut rx).await;
+    let why = refused.error.expect("refused");
+    assert!(why.contains("not a branch of this agent's"), "{why}");
+    assert_eq!(refused.result, None);
+    assert_eq!(tip(&at.origin, OTHERS), None);
+
+    // Another machine can't ask for this agent.
+    let mut forged = ask(3, PIN);
+    forged.agent = AgentId::new([9; 32]).to_hex();
+    at.hub.take_integration_call(&hex, forged);
+    let why = answered(&mut rx).await.error.expect("refused");
+    assert!(why.contains("only for its own agent"), "{why}");
 }

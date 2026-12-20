@@ -26,7 +26,13 @@ async fn tip(origin: &Path, branch: &str) -> String {
 /// The project's clone with `main` on `origin` at its seed commit and
 /// the member's first commit, on `work`, published as [`BRANCH`].
 /// Returns (parent dir, repo, origin, seed, the member's commit).
-async fn published_once() -> (TempDir, std::path::PathBuf, std::path::PathBuf, String, String) {
+async fn published_once() -> (
+    TempDir,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    String,
+    String,
+) {
     let (parent, repo, origin) = repo_with_bare_origin().await;
     let seed = git(&repo, &["rev-parse", "HEAD"]).await;
     git(&repo, &["push", "-q", "origin", "HEAD:refs/heads/main"]).await;
@@ -87,7 +93,11 @@ async fn a_branch_holding_only_the_queues_merge_is_replaced() {
     let how = publish_branch(&repo, BRANCH, &second, policy()).await;
     assert_eq!(how.expect("publish"), Published::Replaced);
     assert_eq!(tip(&origin, BRANCH).await, second);
-    assert_eq!(tip(&origin, "main").await, landed, "the target is untouched");
+    assert_eq!(
+        tip(&origin, "main").await,
+        landed,
+        "the target is untouched"
+    );
 }
 
 #[tokio::test]
@@ -132,7 +142,10 @@ async fn the_target_and_protected_branches_are_never_published() {
     }
     assert_eq!(tip(&origin, "main").await, seed);
     let refs = git(&origin, &["for-each-ref", "--format=%(refname)"]).await;
-    assert!(!refs.contains("trunk") && !refs.contains("master"), "{refs}");
+    assert!(
+        !refs.contains("trunk") && !refs.contains("master"),
+        "{refs}"
+    );
 }
 
 #[tokio::test]

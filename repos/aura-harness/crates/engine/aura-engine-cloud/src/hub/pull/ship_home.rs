@@ -3,7 +3,9 @@
 //!
 //! A managed machine's workspace has no remote and holds no credential,
 //! so `git_ship` there commits and reports a push with no remote. Before
-//! the merge queue takes such a push, [`CloudHub::ship_home`] gets the
+//! the merge queue takes such a push ([`CloudHub::ship_home`], asked by
+//! the node during the ship or, for an older node, by the queue's
+//! admission), the hub gets the
 //! branch from the machine's node, keeps its commits in the project
 //! ([`delta::fetch_shipped`]) and pushes it to the project's `origin`
 //! with the user's own git credentials
@@ -23,6 +25,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use aura_core_protocol::cloud::{ShipHome, ShippedHome};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::{QueuedPush, RepoPaths};
@@ -94,12 +97,7 @@ impl CloudHub {
             .map_err(|err| refused(project, err.to_string()))?;
         let how = publish_branch(&repo.top, &push.branch, &push.head, PUBLISH)
             .await
-            .map_err(|err| {
-                refused(
-                    project,
-                    format!("could not publish {}: {err}", push.branch),
-                )
-            })?;
+            .map_err(|err| refused(project, format!("could not publish {}: {err}", push.branch)))?;
         tracing::info!(agent = %hex, branch = %push.branch, head = %push.head, ?how, "published a branch its machine shipped");
         Ok(QueuedPush {
             remote: Some(ORIGIN.to_string()),
@@ -141,6 +139,38 @@ impl CloudHub {
         // Its commits are in the project now, or the bundle was no use.
         let _ = tokio::fs::remove_file(&path).await;
         taken?
+    }
+}
+
+impl CloudHub {
+    /// A node's [`SHIP_HOME_CALL`](aura_core_protocol::cloud::SHIP_HOME_CALL)
+    /// for agent `hex`: publish the branch its `args` name
+    /// ([`Self::ship_home`]) and answer where it is now.
+    ///
+    /// # Errors
+    ///
+    /// Why the branch was not published, for the agent to read.
+    pub(in crate::hub) async fn ship_home_call(
+        &self,
+        hex: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let asked: ShipHome = serde_json::from_value(args)
+            .map_err(|_| "a ship needs the branch and the commit".to_string())?;
+        let agent = AgentId::from_hex(hex).map_err(|_| "not an agent id".to_string())?;
+        let push = QueuedPush {
+            branch: asked.branch,
+            head: asked.head,
+            remote: None,
+        };
+        let queued = self.ship_home(agent, &push).await.map_err(|err| {
+            tracing::warn!(agent = %hex, branch = %push.branch, error = %err, "could not publish a branch its machine shipped");
+            err.to_string()
+        })?;
+        let answer = ShippedHome {
+            remote: queued.remote,
+        };
+        serde_json::to_value(answer).map_err(|err| err.to_string())
     }
 }
 

@@ -59,7 +59,11 @@ fn seeded(root: &Path) -> (PathBuf, PathBuf, String) {
     git_in(&ws, &["bundle", "unbundle", bundle.to_str().expect("path")]);
     git_in(&ws, &["checkout", "-q", "-b", BRANCH, &seed, "--"]);
     git_in(&ws, &["update-ref", HUB_HEAD_REF, &seed]);
-    assert_eq!(git_in(&ws, &["remote"]), "", "no origin, as on a managed slot");
+    assert_eq!(
+        git_in(&ws, &["remote"]),
+        "",
+        "no origin, as on a managed slot"
+    );
     (project, ws, seed)
 }
 

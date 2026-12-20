@@ -18,14 +18,22 @@ A node opens workspace seeding and managed work recovery only for a claimed name
 
 ## Shipping from a managed machine
 
-A managed machine's workspace is seeded from a git bundle: it has no `origin` and holds no GitHub credential, by decision. `git_ship` there commits and reports a push with no remote. The hub on the user's computer does the rest before the merge queue takes the push (`CloudHub::ship_home`):
+A managed machine's workspace is seeded from a git bundle: it has no `origin`, holds no GitHub credential and has no branch but the agent's own, by decision. The hub on the user's computer publishes what the agent ships.
 
-1. It asks the machine's node for the branch as a bundle of the commits past what the hub seeded (`GET /v1/workspace/branch-bundle`, with the node token of its claim).
-2. It fetches the bundle into the project under `refs/aura-cloud/shipped/<branch>`. No branch, index or working tree file of the user's checkout changes. The pushed commit must be on that branch.
-3. It pushes the branch to the project's `origin` with the user's own git credentials and queues the push from `origin`. A project without `origin` keeps the commits and queues them for a local landing.
+1. `git_ship` on the machine commits, then asks the hub over the mesh link to publish the branch (`aura_ship_home`, sent as an integration call) and waits for the answer.
+2. The hub asks the machine's node for the branch as a bundle of the commits past what it seeded (`GET /v1/workspace/branch-bundle`, with the node token of its claim).
+3. It fetches the bundle into the project under `refs/aura-cloud/shipped/<branch>`. No branch, index or working tree file of the user's checkout changes. The shipped commit must be on that branch.
+4. It pushes the branch to the project's `origin` with the user's own git credentials (`CloudHub::ship_home`, `git_tool::publish_branch`) and answers. `git_ship` then reports the branch queued from `origin`, and the merge queue takes it as any other push. A project without `origin` keeps the commits and queues them for a local landing.
 
-Only the agent's own branches are taken: the one its machine is pinned to and task branches with its code. The target and protected branches are refused. `origin`'s copy of the branch is replaced only when everything it has that the machine lacks is a merge or is on the target already (the tested merge the queue leaves on a pull request's branch); anyone else's commit there refuses the push, and the agent is told. When the hub can't take or publish the branch nothing is queued, and the agent's chat says why.
+A ship the hub did not publish fails: `git_ship` returns an error that says the commit is kept on the branch, that nothing was queued, and why (the app is closed, the app is older than the machine and does not know the call, `origin` refused the push, the branch has someone else's commits on `origin`). It never reports a branch queued whose commit did not leave the machine.
 
-Both sides must have this: the desktop app, and the node on the machine. A node from before the route answers `404`, and the agent is told its machine must be replaced; a managed machine's node is installed at launch and can't be updated in place. A machine made before this still has to get its commits off by hand before it is replaced, since a new machine starts from the bundle again.
+Only the agent's own branches are taken: the one its machine is pinned to and task branches with its code. The target and protected branches are refused. `origin`'s copy of the branch is replaced only when everything it has that the machine lacks is a merge or is on the target already (the tested merge the queue leaves on a pull request's branch); anyone else's commit there refuses the push.
 
-Not covered: a managed machine never receives the target's newer commits, so each branch it ships starts from the commit it was seeded at, and the hub's list of a machine's "unpushed" commits (`cloud_status`) does not yet know what was published this way. A pull or recall brings the pinned branch home through the same node route; task branches that were never shipped are not listed on a managed machine and stay there.
+Two more things a seeded workspace lacks are stood in for on the machine. Git has no identity there, so the git tools commit as the credited agent, which the hub sends with every turn, else as `aura-agent`. And there is no local target branch, so `git_start_task` starts a task at the commit the hub seeded (`refs/aura/hub-head`).
+
+### Machines and apps of different ages
+
+- **A new machine with an app from before this:** the ship fails, since the app does not know the call. Update and restart the app.
+- **A machine from before this with a current app:** its `git_ship` still reports "queued" without asking. The hub then tries the same steps when the queue's admission sees the push. Its node has no bundle route, so the hub refuses the entry and sends the agent an urgent notice saying that the branch was not queued and that the machine must be replaced. A managed machine's node is installed at launch and can't be updated in place.
+
+Not covered yet: a managed machine never receives the target's newer commits, so each branch it ships starts from the commit it was seeded at and a conflict with the target can't be resolved there; and the hub's list of a machine's "unpushed" commits (`cloud_status`) does not know what was published this way. A pull or recall brings the pinned branch home through the same node route; task branches that were never shipped are not listed on a managed machine and stay there. Checkpoints of uncommitted work on managed machines are a separate matter (`managed-node-broker.md`).
