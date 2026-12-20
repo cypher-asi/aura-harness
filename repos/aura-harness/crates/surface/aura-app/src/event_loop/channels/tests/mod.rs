@@ -1,5 +1,7 @@
 //! Tests of channels, split by topic; [`support`] holds the shared helpers.
 
+mod coordinator_tools;
+mod coordinator_tools;
 mod create;
 mod leads;
 mod member_repo;

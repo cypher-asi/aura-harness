@@ -1176,8 +1176,9 @@ reads the caller's own channel, found by the caller's id. They return
 branch names, shas, PR addresses, task titles and cut test output, never
 a token.
 
-**Changing the queue.** The coordinator also steers it, with six tools
-offered only to it, for its own channel's queue (`coordinator_view/actions.rs`):
+**Changing the queue.** The coordinator also steers it, with eight tools
+offered only to it, for its own channel's queue (`coordinator_view/actions.rs`,
+`coordinator_view/lease/`):
 
 | Tool | Does | Refused when |
 |---|---|---|
@@ -1187,6 +1188,8 @@ offered only to it, for its own channel's queue (`coordinator_view/actions.rs`):
 | `queue_unpark {id}` | a parked entry may run (it parks again if main still fails) | it isn't parked |
 | `queue_hold {reason}` | no new run starts; one under way finishes | |
 | `queue_resume` | runs start again | the queue isn't held |
+| `queue_lease` | reads the landing lease: holder, renewed, expires, free from, live/stale/expired, releasable and why not, past releases (read-only, a lead's too) | |
+| `queue_release_lease {reason}` | releases a stale landing lease; the waiting queue claims it at once, and the entries' owners are told | the holder renewed within 4 minutes, or the lease is free already |
 
 Each is a `QueueAction` applied by `QueueState::act` under the queue
 file's lock; each records who did it (the entry's detail, or the hold).
