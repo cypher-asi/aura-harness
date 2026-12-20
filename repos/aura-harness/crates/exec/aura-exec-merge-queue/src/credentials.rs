@@ -21,7 +21,11 @@
 //!   Git's output of a command run with it has any copy of it replaced
 //!   ([`redact`]).
 
+use crate::error::QueueError;
+use crate::git::{self, GitOutput};
 use async_trait::async_trait;
+use std::path::Path;
+use std::time::Duration;
 
 /// The variable the queue's credential helper reads the token from.
 pub const TOKEN_ENV: &str = "AURA_QUEUE_GIT_TOKEN";
@@ -72,6 +76,56 @@ pub trait GitCredentials: Send + Sync {
 
     /// The token to use now; `None` leaves git to its own configuration.
     async fn git_token(&self) -> Option<GitToken>;
+
+    /// GitHub refused `token` for a git command: one kept in memory is
+    /// looked up again before long, in case the user signed in anew.
+    fn token_refused(&self, _token: &GitToken) {}
+}
+
+/// `git <args>` in `dir` against the remote, signed in with what
+/// `credentials` give now (git's own configuration without any), with
+/// `env` set last. A sign-in git was refused is reported back to
+/// `credentials` ([`GitCredentials::token_refused`]).
+///
+/// # Errors
+/// As [`git::run`].
+pub(crate) async fn run_signed_in(
+    credentials: Option<&dyn GitCredentials>,
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    env: &[(String, String)],
+) -> Result<GitOutput, QueueError> {
+    let login = Login::of(credentials).await;
+    let options = git::Options {
+        author: None,
+        login: login.as_ref(),
+        env,
+    };
+    let output = git::run_with(dir, args, timeout, options).await?;
+    if let (Some(credentials), Some(login)) = (credentials, &login) {
+        if !output.ok && is_refusal(&output.stderr) {
+            tracing::debug!("GitHub refused the merge queue's git token; it is looked up again");
+            credentials.token_refused(&login.token);
+        }
+    }
+    Ok(output)
+}
+
+/// Whether git's `stderr` says the remote refused its login, rather
+/// than the push or the ref.
+fn is_refusal(stderr: &str) -> bool {
+    const SIGNS: [&str; 7] = [
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "invalid username or",
+        "bad credentials",
+        "returned error: 401",
+        "returned error: 403",
+    ];
+    let said = stderr.to_lowercase();
+    SIGNS.iter().any(|sign| said.contains(sign))
 }
 
 /// A token and the URL prefix it is for, as one git command uses it.
@@ -180,6 +234,25 @@ mod tests {
         }
         assert!(Login::of(None).await.is_none());
         assert!(Login::of(Some(&Empty)).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_a_refused_login_counts_as_a_refusal() {
+        for refused in [
+            "fatal: Authentication failed for 'https://github.com/o/r.git/'",
+            "remote: Invalid username or token.",
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+            "fatal: unable to access 'https://github.com/o/r/': The requested URL returned error: 403",
+        ] {
+            assert!(is_refusal(refused), "{refused}");
+        }
+        for other in [
+            "! [rejected] main -> main (fetch first)",
+            "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com",
+            "",
+        ] {
+            assert!(!is_refusal(other), "{other}");
+        }
     }
 
     #[tokio::test]

@@ -33,7 +33,7 @@
 //!   push's compare-and-swap. The remote's compare-and-swap, not the
 //!   lock, keeps a queue that lost the lease from landing.
 
-use crate::credentials::{GitCredentials, Login};
+use crate::credentials::{run_signed_in, GitCredentials};
 use crate::error::QueueError;
 use crate::git;
 use chrono::{DateTime, Duration, Utc};
@@ -203,22 +203,15 @@ impl RemoteLease {
         } else {
             None
         };
-        let login = Login::of(self.credentials.as_deref()).await;
-        let options = git::Options {
-            login: login.as_ref(),
-            ..git::Options::default()
-        };
-        git::run_with(&self.top, args, self.git_timeout, options).await
+        let credentials = self.credentials.as_deref();
+        run_signed_in(credentials, &self.top, args, self.git_timeout, &[]).await
     }
 
     /// [`Self::remote_git`], failing on a non-zero exit.
     async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
-        let login = Login::of(self.credentials.as_deref()).await;
-        let options = git::Options {
-            login: login.as_ref(),
-            ..git::Options::default()
-        };
-        git::ok_with(&self.top, args, self.git_timeout, options).await
+        let credentials = self.credentials.as_deref();
+        let output = run_signed_in(credentials, &self.top, args, self.git_timeout, &[]).await?;
+        git::checked(args, output)
     }
 
     /// This lease, dated by `clock` instead.

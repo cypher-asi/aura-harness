@@ -3,10 +3,10 @@
 //! ([`crate::credentials`]), else with git's own configuration.
 
 use super::GitIntegrator;
-use crate::credentials::{GitCredentials, Login};
+use crate::credentials::{run_signed_in, GitCredentials};
 use crate::entry::MergeEntry;
 use crate::error::QueueError;
-use crate::git::{self, GitOutput, Options};
+use crate::git::{self, GitOutput};
 use std::sync::Arc;
 
 impl GitIntegrator {
@@ -35,21 +35,16 @@ impl GitIntegrator {
         self.forge.is_some() || self.credentials.is_some()
     }
 
-    /// The login the next remote call uses, if any.
-    async fn login(&self) -> Option<Login> {
-        Login::of(self.credentials.as_deref()).await
+    /// The credentials the next remote call signs in with, if any.
+    fn credentials(&self) -> Option<&dyn GitCredentials> {
+        self.credentials.as_deref()
     }
 
     /// `git <args>` in the repo's top, against the remote: whatever its
     /// exit status ([`git::run`]).
     pub(super) async fn remote_git(&self, args: &[&str]) -> Result<GitOutput, QueueError> {
-        let login = self.login().await;
-        let options = Options {
-            author: None,
-            login: login.as_ref(),
-            env: &self.git_env,
-        };
-        git::run_with(&self.repo.top, args, self.config.git_timeout, options).await
+        let (top, timeout) = (&self.repo.top, self.config.git_timeout);
+        run_signed_in(self.credentials(), top, args, timeout, &self.git_env).await
     }
 
     /// Verify the actual entry remote before pushing a PR branch or landing.
@@ -77,13 +72,8 @@ impl GitIntegrator {
 
     /// [`Self::remote_git`], failing on a non-zero exit ([`git::ok`]).
     pub(super) async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
-        let login = self.login().await;
-        let options = Options {
-            author: None,
-            login: login.as_ref(),
-            env: &self.git_env,
-        };
-        git::ok_with(&self.repo.top, args, self.config.git_timeout, options).await
+        let output = self.remote_git(args).await?;
+        git::checked(args, output)
     }
 
     /// How `entry` landed already, when its branch is gone from its

@@ -283,6 +283,11 @@ pub(crate) async fn ok_with(
     options: Options<'_>,
 ) -> Result<String, QueueError> {
     let output = run_with(dir, args, timeout, options).await?;
+    checked(args, output)
+}
+
+/// `output`'s standard output when git exited 0, else its failure.
+pub(crate) fn checked(args: &[&str], output: GitOutput) -> Result<String, QueueError> {
     if output.ok {
         return Ok(output.stdout);
     }
