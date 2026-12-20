@@ -301,6 +301,7 @@ mod reopen;
 mod restart_adoption;
 mod runner_rollback;
 mod seeding;
+mod ship_home;
 mod spawns;
 mod spawns_done;
 mod startup_outage;

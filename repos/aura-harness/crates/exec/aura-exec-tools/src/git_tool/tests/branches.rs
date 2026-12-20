@@ -367,3 +367,48 @@ async fn a_task_on_commits_an_empty_origin_lacks_starts_at_head() {
     assert_eq!(started.from, "HEAD (origin has no main yet)");
     assert!(repo.join("a.txt").exists());
 }
+
+#[tokio::test]
+async fn a_task_on_a_machine_seeded_without_origin_starts_at_what_the_hub_seeded() {
+    if !git_available() {
+        return;
+    }
+    // A managed machine's workspace: no remote and no branch but the
+    // agent's, at the commit the hub's bundle held.
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path();
+    init_repo(repo).await;
+    git(repo, &["checkout", "-q", "-b", PIN]).await;
+    std::fs::write(repo.join("a.txt"), b"a").unwrap();
+    git_commit_impl(repo, "seeded", Duration::from_secs(10))
+        .await
+        .unwrap();
+    let seed = git(repo, &["rev-parse", "HEAD"]).await;
+    git(repo, &["update-ref", "refs/aura/hub-head", &seed]).await;
+    std::fs::write(repo.join("one.txt"), b"1").unwrap();
+    git_commit_impl(repo, "task one", Duration::from_secs(10))
+        .await
+        .unwrap();
+    let branches = git(repo, &["for-each-ref", "--format=%(refname)", "refs/heads"]).await;
+    assert_eq!(branches, format!("refs/heads/{PIN}"), "no local main");
+
+    let timeout = Duration::from_secs(20);
+    let second = start_task_branch(repo, "aura/second-task-rus207", "main", timeout)
+        .await
+        .expect("a task starts without origin or a local target");
+    assert_eq!(second.branch, "aura/second-task-rus207");
+    assert_eq!(second.base, seed, "not on top of the first task's commit");
+    assert!(second.from.contains("the hub seeded"), "{}", second.from);
+    assert_eq!(
+        git(repo, &["rev-parse", "--abbrev-ref", "HEAD"]).await,
+        "aura/second-task-rus207"
+    );
+
+    // A local target, where there is one, still wins.
+    git(repo, &["branch", "main", PIN]).await;
+    let third = start_task_branch(repo, "aura/third-task-rus207", "main", timeout)
+        .await
+        .unwrap();
+    assert_eq!(third.from, "main");
+    assert_eq!(third.base, git(repo, &["rev-parse", "main"]).await);
+}

@@ -5,7 +5,8 @@
 //! Push is its own module because it owns:
 //!
 //! - Resolving and checking the target branch ([`PushTarget`]).
-//! - The retry loop + bounded backoff schedule.
+//! - The bounded backoff schedule; the retry loop itself is in
+//!   [`retry`].
 //! - The failure classifiers: rejected credentials
 //!   ([`stderr_looks_unauthorized`]), remote storage exhaustion
 //!   ([`stderr_looks_remote_exhausted`]) and transient network errors
@@ -19,7 +20,7 @@
 
 use std::time::Duration;
 
-use tracing::{info, instrument, warn};
+use tracing::{info, instrument};
 
 use super::executor::{head_commit, list_unpushed_commits, run_git_expect_ok};
 use super::redact::redact_url;
@@ -115,7 +116,12 @@ pub(super) fn stderr_looks_unauthorized(stderr: &str) -> bool {
     UNAUTHORIZED_PUSH_STDERR.iter().any(|m| lower.contains(m))
 }
 
+mod retry;
 mod workflow;
+
+pub(super) use retry::RetriedPush;
+#[cfg(test)]
+use retry::{FailedAttempt, NextStep};
 
 /// Bounded backoff between push attempts: 1s, 2s, then 2s for every
 /// subsequent attempt.
@@ -229,55 +235,30 @@ pub async fn git_push_impl(
     target: PushTarget<'_>,
     policy: PushPolicy,
 ) -> Result<Pushed, GitToolError> {
-    let per_attempt_timeout = policy.per_attempt_timeout;
-    let attempts = policy.attempts.max(1);
-
     let plan = plan_push(workspace, target).await?;
     let (remote, branch) = (plan.remote.as_str(), plan.branch.as_str());
     let refspec = format!("HEAD:refs/heads/{branch}");
     let args = push_args(plan.set_upstream, target.force, &refspec);
-
-    let mut last_err: Option<GitToolError> = None;
-    for attempt in 0..attempts {
-        let Err(err) =
-            run_git_expect_ok(workspace, "push", &args, per_attempt_timeout, "push").await
-        else {
-            info!(
-                %remote,
-                %branch,
-                commit_count = plan.commits.len(),
-                attempt = attempt + 1,
-                "git push succeeded"
-            );
-            return Ok(Pushed {
-                remote: plan.remote,
-                branch: plan.branch,
-                head: plan.head,
-                commits: plan.commits,
-            });
-        };
-        let failed = FailedAttempt {
-            remote,
-            branch,
-            attempt,
-            attempts,
-            cloud: target.only_branch.is_some(),
-        };
-        match failed.next_step(err) {
-            NextStep::GiveUp(err) => {
-                last_err = Some(err);
-                break;
-            }
-            NextStep::Retry { err, backoff } => {
-                last_err = Some(err);
-                tokio::time::sleep(backoff).await;
-            }
-        }
-    }
-    // Infallible in practice — the loop always records an error before
-    // breaking — but guard against the empty-loop case where
-    // `attempts == 0` was passed (coerced to 1 above, so unreachable).
-    Err(last_err.unwrap_or(GitToolError::Timeout("push", per_attempt_timeout)))
+    let push = RetriedPush {
+        remote,
+        branch,
+        policy,
+        cloud: target.only_branch.is_some(),
+    };
+    let attempt = push.run(workspace, &args).await?;
+    info!(
+        %remote,
+        %branch,
+        commit_count = plan.commits.len(),
+        attempt,
+        "git push succeeded"
+    );
+    Ok(Pushed {
+        remote: plan.remote,
+        branch: plan.branch,
+        head: plan.head,
+        commits: plan.commits,
+    })
 }
 
 /// What the local reads before a push found out.
@@ -357,131 +338,4 @@ fn push_args(set_upstream: bool, force: bool, refspec: &str) -> Vec<&str> {
     args.push(REMOTE);
     args.push(refspec);
     args
-}
-
-/// What the retry loop does after a failed attempt.
-enum NextStep {
-    /// Stop; this error is the push's result.
-    GiveUp(GitToolError),
-    /// Wait `backoff`, then try again.
-    Retry {
-        err: GitToolError,
-        backoff: Duration,
-    },
-}
-
-/// One failed push attempt, with what the classifiers and log lines
-/// need to know about it.
-struct FailedAttempt<'a> {
-    remote: &'a str,
-    branch: &'a str,
-    /// Zero-based index of this attempt.
-    attempt: u32,
-    attempts: u32,
-    /// Pushed from a cloud machine (the branch is pinned).
-    cloud: bool,
-}
-
-impl FailedAttempt<'_> {
-    /// Classify `err` and log the decision.
-    fn next_step(&self, err: GitToolError) -> NextStep {
-        if let Some(permanent) = self.permanent_failure(&err) {
-            return NextStep::GiveUp(permanent);
-        }
-        let Self {
-            remote,
-            branch,
-            attempt,
-            attempts,
-            ..
-        } = *self;
-        let transient = match &err {
-            GitToolError::Timeout(_, _) => true,
-            GitToolError::NonZeroExit { stderr, .. } => stderr_looks_transient(stderr),
-            // Spawn / arg errors never retry — they are
-            // deterministic misconfigurations.
-            _ => false,
-        };
-        let attempts_left = attempts - (attempt + 1);
-        if !transient || attempts_left == 0 {
-            if transient {
-                warn!(
-                    %remote,
-                    %branch,
-                    attempt = attempt + 1,
-                    error = %err,
-                    "git push failed after exhausting retry budget"
-                );
-            } else {
-                warn!(
-                    %remote,
-                    %branch,
-                    attempt = attempt + 1,
-                    error = %err,
-                    "git push failed (non-retryable)"
-                );
-            }
-            return NextStep::GiveUp(err);
-        }
-        let backoff = push_backoff_for_attempt(attempt);
-        warn!(
-            %remote,
-            %branch,
-            attempt = attempt + 1,
-            attempts_left,
-            backoff_ms = duration_millis_u64(backoff),
-            error = %err,
-            "git push failed transiently; retrying"
-        );
-        NextStep::Retry { err, backoff }
-    }
-
-    /// The dedicated error for a failure no retry can fix (remote
-    /// storage exhausted, credentials refused), or `None`.
-    fn permanent_failure(&self, err: &GitToolError) -> Option<GitToolError> {
-        let GitToolError::NonZeroExit { stderr, .. } = err else {
-            return None;
-        };
-        let Self {
-            remote,
-            branch,
-            attempt,
-            ..
-        } = *self;
-        // Remote storage exhaustion: short-circuit with a dedicated
-        // variant so the dev-loop renders an actionable recovery hint.
-        // Retrying cannot heal remote disk within our backoff window.
-        if stderr_looks_remote_exhausted(stderr) {
-            warn!(
-                %remote,
-                %branch,
-                attempt = attempt + 1,
-                error = %err,
-                "git push failed: remote storage exhausted; not retrying"
-            );
-            return Some(GitToolError::RemoteStorageExhausted {
-                op: "push",
-                stderr: stderr.clone(),
-            });
-        }
-        if let Some(hint) = workflow::workflow_rejection_hint(stderr) {
-            warn!(%remote, %branch, "GitHub rejected workflow update; not retrying");
-            return Some(GitToolError::WorkflowRejected(hint));
-        }
-        if stderr_looks_unauthorized(stderr) {
-            warn!(
-                %remote,
-                %branch,
-                attempt = attempt + 1,
-                error = %err,
-                "git push failed: credentials refused; not retrying"
-            );
-            return Some(GitToolError::Unauthorized {
-                remote: remote.to_string(),
-                cloud: self.cloud,
-                stderr: stderr.clone(),
-            });
-        }
-        None
-    }
 }

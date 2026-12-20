@@ -13,7 +13,9 @@
 //! - A pull that conflicts leaves no merge in progress (`merge --abort`)
 //!   and pushes nothing; the agent's commit stays on its branch.
 //! - Without `origin` nothing is fetched or pushed, and the local branch
-//!   is still queued (a marker with `remote: None`).
+//!   is still queued (a marker with `remote: None`). The hub that sees
+//!   such a marker from a cloud machine takes the branch from it and
+//!   publishes it ([`super::relay`]).
 //!
 //! Every git step runs with a timeout: the local ones with
 //! [`ShipRequest::timeout`], the fetch with the push policy's
@@ -46,6 +48,9 @@ use completion::already_finished;
 
 /// How [`Shipped::pulled`] starts when nothing was pulled.
 const SKIPPED: &str = "skipped:";
+/// [`Shipped::pulled`] of a workspace without `origin`.
+const NO_ORIGIN: &str = "skipped: this workspace has no `origin` remote (the hub publishes a \
+                         cloud machine's branch)";
 /// The longest one `git_ship` takes, end to end. Below the agent loop's
 /// limit on a tool call, which drops the call, push and all, when it
 /// runs out: `MAX_TOOL_RUN` on the hub (`aura-app`) and `NODE_TOOL_RUN`
@@ -213,7 +218,7 @@ pub(super) async fn git_ship_hooked(
         return Ok(Shipped {
             clean_noop: false,
             commit,
-            pulled: "skipped: this workspace has no `origin` remote".to_string(),
+            pulled: NO_ORIGIN.to_string(),
             branch,
             head,
             pushed: None,

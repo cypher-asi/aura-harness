@@ -11,7 +11,9 @@
 //!   ([`collect`], [`pack`]): the tracked files changed, the untracked
 //!   files `.gitignore` lets through, and the list of deleted files.
 //! - An agent's **commits come back** as a bundle of its branch, fetched
-//!   into the project's branch of the same name ([`fetch_branch`]).
+//!   into the project's branch of the same name ([`fetch_branch`]), or,
+//!   for a branch it shipped, under a ref of the hub's own
+//!   ([`fetch_shipped`]).
 //!
 //! ## Invariants
 //!
@@ -33,10 +35,16 @@ use std::process::Command;
 mod request;
 mod secrets;
 mod seed;
+mod shipped;
 mod source;
 pub use request::{request_source, RequestSource};
 pub use secrets::is_secret_name;
-pub use seed::{SEED_IDLE, SEED_LIMIT, SEED_PATH};
+pub use seed::{
+    BRANCH_BUNDLE_LIMIT, BRANCH_BUNDLE_PATH, BRANCH_COUNT_HEADER, BRANCH_TIP_HEADER, SEED_IDLE,
+    SEED_LIMIT, SEED_PATH,
+};
+pub use shipped::{fetch_shipped, SHIPPED_REFS};
+pub(crate) use source::on_origin;
 pub use source::{
     build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,
     start_commit, BuildSource,
@@ -486,15 +494,3 @@ git -c user.name=aura -c user.email=aura@localhost commit -q --allow-empty -m 'a
 
 #[cfg(test)]
 mod tests;
-
-/// Whether an origin tracking branch includes this exact commit.
-pub(crate) fn on_origin(dir: &Path, head: &str) -> bool {
-    let args = [
-        "for-each-ref",
-        "--contains",
-        head,
-        "--count=1",
-        "refs/remotes/origin/",
-    ];
-    git(dir, &args).is_ok_and(|refs| !refs.trim().is_empty())
-}

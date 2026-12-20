@@ -107,7 +107,7 @@ async fn request_timeout(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, StatusCode> {
-    use aura_engine_cloud::delta::{SEED_LIMIT, SEED_PATH};
+    use aura_engine_cloud::delta::{BRANCH_BUNDLE_PATH, SEED_LIMIT, SEED_PATH};
     use aura_engine_cloud::hub::node_client::{ASSET_PATH, ASSET_TIMEOUT};
     let limit = match (request.method(), request.uri().path()) {
         // The handler enforces progress and a shared deadline across retries.
@@ -118,6 +118,8 @@ async fn request_timeout(
             Duration::from_secs(180)
         }
         (&axum::http::Method::POST, "/v1/queue/managed") => Duration::from_secs(120),
+        // Bundling a branch packs its commits; a large one takes a while.
+        (&axum::http::Method::GET, BRANCH_BUNDLE_PATH) => Duration::from_secs(120),
         _ => Duration::from_secs(30),
     };
     tokio::time::timeout(limit, next.run(request))

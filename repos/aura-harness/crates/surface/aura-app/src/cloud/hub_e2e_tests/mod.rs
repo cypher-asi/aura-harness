@@ -35,6 +35,7 @@ mod record;
 mod restart;
 mod restart_live;
 mod session;
+mod ship_home;
 mod skills;
 mod turn_input;
 

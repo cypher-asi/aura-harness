@@ -348,3 +348,15 @@ fn fetch_origin(project: &Path, refspec: &str) -> Result<(), String> {
         said.chars().take(200).collect()
     })
 }
+
+/// Whether an origin tracking branch includes this exact commit.
+pub(crate) fn on_origin(dir: &Path, head: &str) -> bool {
+    let args = [
+        "for-each-ref",
+        "--contains",
+        head,
+        "--count=1",
+        "refs/remotes/origin/",
+    ];
+    git(dir, &args).is_ok_and(|refs| !refs.trim().is_empty())
+}

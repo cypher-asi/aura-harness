@@ -370,6 +370,10 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
         )
         .route("/v1/workspace/patch", get(cloud::workspace_patch_handler))
         .route(
+            aura_engine_cloud::delta::BRANCH_BUNDLE_PATH,
+            get(cloud::branch_bundle_handler),
+        )
+        .route(
             aura_engine_cloud::delta::SEED_PATH,
             post(cloud::workspace_seed_handler).get(cloud::seed_status),
         )
