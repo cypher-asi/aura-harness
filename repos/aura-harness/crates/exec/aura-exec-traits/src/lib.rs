@@ -6,7 +6,8 @@
 //! tools call out through (agent control, subagent dispatch, file changes,
 //! background processes, automaton control), the [`domain::DomainApi`]
 //! the domain tools call, the CPU priority the commands agents run
-//! start at ([`priority`]), and the supervisor's variables none of them
+//! start at ([`priority`]), how many builds run at once
+//! ([`build_slots`]), and the supervisor's variables none of them
 //! inherit ([`supervisor_env`]).
 //!
 //! The crate depends only on `aura-core-types` (plus non-aura deps), so the
@@ -15,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod build_slots;
 mod delivery;
 pub mod domain;
 mod executor;
