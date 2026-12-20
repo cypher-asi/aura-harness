@@ -171,3 +171,55 @@ async fn a_code_two_peers_share_is_refused_as_ambiguous() {
     assert!(err.contains("matches several agents"), "{err}");
     assert!(router.sent.lock().is_empty());
 }
+
+/// A cloud member was handed its coordinator's id as logs and tool
+/// results print it, cut to 16 characters, and was refused.
+#[tokio::test]
+async fn a_cloud_member_mails_its_coordinator_by_code_or_by_id_whole_or_cut() {
+    let h = harness(AgentHostConfig::default());
+    let (peer, coordinator) = (AgentId::generate(), AgentId::generate());
+    let router = ChannelRouter::new(vec![
+        (peer, "RUS198 (rust-engineer #198)"),
+        (coordinator, "COO2 (coordinator #2)"),
+    ]);
+    h.host.set_remote_router(router.clone());
+
+    let hex = coordinator.to_hex();
+    for target in ["COO2", hex.as_str(), &hex[..16]] {
+        h.hooks
+            .deliver_message_in_thread(
+                AgentMessage::new(target, "blocked on the drawer"),
+                Some("Blocked"),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("{target}: {e}"));
+    }
+    let sent = router.sent.lock().clone();
+    assert_eq!(sent.len(), 3);
+    assert!(sent
+        .iter()
+        .all(|mail| mail.to == coordinator && mail.from == h.root));
+
+    let state = h.hooks.snapshot(&hex[..16]).await.expect("state by id");
+    assert_eq!(state["agent_id"], hex, "{state}");
+}
+
+#[tokio::test]
+async fn an_id_cut_so_short_two_peers_share_it_is_refused_as_ambiguous() {
+    let h = harness(AgentHostConfig::default());
+    let mut twin = [0xab; 32];
+    twin[31] = 0;
+    let first = AgentId::new([0xab; 32]);
+    let router = ChannelRouter::new(vec![
+        (first, "RUS1 (rust-engineer #1)"),
+        (AgentId::new(twin), "RUS2 (rust-engineer #2)"),
+    ]);
+    h.host.set_remote_router(router.clone());
+    let err = h
+        .hooks
+        .deliver_message(AgentMessage::new(&first.to_hex()[..16], "hi"))
+        .await
+        .expect_err("ambiguous");
+    assert!(err.contains("matches several agents"), "{err}");
+    assert!(router.sent.lock().is_empty());
+}

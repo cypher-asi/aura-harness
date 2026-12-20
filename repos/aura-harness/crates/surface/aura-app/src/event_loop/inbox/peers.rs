@@ -69,6 +69,10 @@ pub(crate) struct Peer {
     pub relation: Relation,
 }
 
+/// Fewest hex characters of an agent id that may name a peer, as the
+/// agent host takes for an agent of the caller's own tree.
+const ID_PREFIX_CHARS: usize = 8;
+
 /// Who an agent is, the channel it is in and the peers it can reach.
 #[derive(Debug, Clone)]
 pub(crate) struct Circle {
@@ -85,21 +89,38 @@ impl Circle {
     }
 
     /// The peer `target` names: by code, hex id or name (any case), with
-    /// `coordinator` naming the channel's coordinator.
+    /// `coordinator` naming the channel's coordinator. An id may be cut
+    /// short ([`Self::by_id_prefix`]).
     pub(crate) fn find(&self, target: &str) -> Option<&Peer> {
         let target = target.trim().trim_start_matches('@');
         if target.eq_ignore_ascii_case("coordinator") {
             return self.coordinator();
         }
         let hex = target.to_ascii_lowercase();
-        self.peers.iter().find(|peer| {
+        let exact = self.peers.iter().find(|peer| {
             peer.agent
                 .code
                 .as_deref()
                 .is_some_and(|code| code.eq_ignore_ascii_case(target))
                 || peer.agent.agent_id.to_hex() == hex
                 || peer.agent.name.eq_ignore_ascii_case(target)
-        })
+        });
+        exact.or_else(|| self.by_id_prefix(&hex))
+    }
+
+    /// The one peer whose hex id starts with `prefix`, of
+    /// [`ID_PREFIX_CHARS`] hex characters or more: logs and tool results
+    /// print an id cut to 16, and that is what agents pass on. `None`
+    /// when several peers share it.
+    fn by_id_prefix(&self, prefix: &str) -> Option<&Peer> {
+        if prefix.len() < ID_PREFIX_CHARS || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mut found = self
+            .peers
+            .iter()
+            .filter(|peer| peer.agent.agent_id.to_hex().starts_with(prefix));
+        found.next().filter(|_| found.next().is_none())
     }
 
     pub(super) fn coordinator(&self) -> Option<&Peer> {
@@ -377,6 +398,13 @@ fn read_members(
 /// the archived, wherever in the spawn tree they were registered, its
 /// boss as its coordinator, the members it runs, and, unless it runs
 /// members, those beside it under the same boss.
+///
+/// The channel's coordinator is reached even when the registry has it
+/// archived: the channel is not (its caller read it as live), so the
+/// coordinator still runs it and takes its members' reports, and their
+/// prompts name it as whom to message. Leaving it out made every
+/// `send_to_agent` to it fail as an unknown agent, here and from a cloud
+/// machine, whose directory is built from these peers.
 fn channel_peers(
     registry: &AgentRegistry,
     teams: &channels::Teams,
@@ -392,9 +420,10 @@ fn channel_peers(
         }
         let theirs = teams.boss(member.agent_id);
         let reached = member.agent_id == boss || theirs == caller || (!runs && theirs == boss);
+        let runs_channel = teams.coordinates(member.agent_id);
         let Some(agent) = registry
             .find(member.agent_id)
-            .filter(|agent| reached && !agent.archived)
+            .filter(|agent| reached && (runs_channel || !agent.archived))
         else {
             continue;
         };

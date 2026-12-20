@@ -83,6 +83,11 @@ impl Teams {
         agent == self.coordinator || self.leads.contains(&agent)
     }
 
+    /// Whether `agent` is the channel's coordinator, not a lead.
+    pub(crate) fn coordinates(&self, agent: AgentId) -> bool {
+        agent == self.coordinator
+    }
+
     pub(crate) fn is_lead(&self, agent: AgentId) -> bool {
         self.leads.contains(&agent)
     }

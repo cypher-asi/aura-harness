@@ -5,8 +5,9 @@
 //! gives it, `CODE (definition #n)` for a channel member. Agents are told
 //! to address each other by code, so a target is matched against the
 //! code, the name and the id, case-insensitively; only an exact, single
-//! match counts. The directory itself is the boundary: only the agents
-//! the hub lets this node reach are ever matched.
+//! match counts, or, when nothing matches exactly, the single peer whose
+//! id starts with the target. The directory itself is the boundary: only
+//! the agents the hub lets this node reach are ever matched.
 
 use aura_core_types::AgentId;
 
@@ -41,14 +42,22 @@ pub(super) enum Named {
     None,
 }
 
-/// The peer of `peers` that `target` names by id, code or full name.
+/// Fewest hex characters of an agent id that may name a peer, as for an
+/// agent of the caller's own tree.
+const ID_PREFIX_CHARS: usize = 8;
+
+/// The peer of `peers` that `target` names by id, code or full name. An
+/// id may be cut short, to [`ID_PREFIX_CHARS`] hex characters or more:
+/// logs and tool results print an id cut to 16, and that is what agents
+/// pass on. Peers named exactly come first; a cut id counts only when no
+/// peer is.
 pub(super) fn find_peer(peers: &[serde_json::Value], target: &str) -> Named {
     let target = target.trim().trim_start_matches('@');
     if target.is_empty() {
         return Named::None;
     }
     let lower = target.to_ascii_lowercase();
-    let matches: Vec<&serde_json::Value> = peers
+    let exact: Vec<&serde_json::Value> = peers
         .iter()
         .filter(|peer| {
             peer["agent_id"].as_str() == Some(lower.as_str())
@@ -58,6 +67,11 @@ pub(super) fn find_peer(peers: &[serde_json::Value], target: &str) -> Named {
                     .is_some_and(|name| name.eq_ignore_ascii_case(target))
         })
         .collect();
+    let matches = if exact.is_empty() {
+        by_id_prefix(peers, &lower)
+    } else {
+        exact
+    };
     let ids: Vec<AgentId> = matches
         .iter()
         .filter_map(|peer| peer["agent_id"].as_str())
@@ -68,6 +82,22 @@ pub(super) fn find_peer(peers: &[serde_json::Value], target: &str) -> Named {
         [one] => Named::One(*one),
         _ => Named::Several(matches.iter().map(|peer| label(peer)).collect()),
     }
+}
+
+/// The peers whose hex id starts with `prefix`, when that is
+/// [`ID_PREFIX_CHARS`] hex characters or more.
+fn by_id_prefix<'p>(peers: &'p [serde_json::Value], prefix: &str) -> Vec<&'p serde_json::Value> {
+    if prefix.len() < ID_PREFIX_CHARS || !prefix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Vec::new();
+    }
+    peers
+        .iter()
+        .filter(|peer| {
+            peer["agent_id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with(prefix))
+        })
+        .collect()
 }
 
 /// `RUS198 (rust-engineer #198) a1b2c3d4`: how an error names a peer.
@@ -161,6 +191,32 @@ mod tests {
         };
         assert_eq!(found.len(), 2);
         assert!(ambiguous("dup1", &found).contains("use the agent id"));
+    }
+
+    #[test]
+    fn an_id_cut_short_names_the_one_peer_that_starts_so() {
+        let mut twin = [7; 32];
+        twin[31] = 8;
+        let (coordinator, b, c) = (
+            AgentId::new([1; 32]),
+            AgentId::new([7; 32]),
+            AgentId::new(twin),
+        );
+        let peers = [
+            peer(coordinator, "COO2 (coordinator #2)"),
+            peer(b, "RUS1 (rust-engineer #1)"),
+            peer(c, "RUS2 (rust-engineer #2)"),
+        ];
+        let hex = coordinator.to_hex();
+        // Sixteen characters is how logs and tool results print an id.
+        assert_eq!(find_peer(&peers, &hex[..16]), Named::One(coordinator));
+        assert_eq!(find_peer(&peers, &hex[..8]), Named::One(coordinator));
+        assert_eq!(find_peer(&peers, &hex[..7]), Named::None, "too short");
+        let Named::Several(found) = find_peer(&peers, &b.to_hex()[..16].to_uppercase()) else {
+            panic!("two peers start so");
+        };
+        assert_eq!(found.len(), 2);
+        assert_eq!(find_peer(&peers, &b.to_hex()), Named::One(b), "whole id");
     }
 
     #[test]

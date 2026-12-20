@@ -234,6 +234,99 @@ async fn strangers_are_refused_with_the_codes_one_can_reach() {
         .is_none());
 }
 
+/// The registry had the coordinators of two running channels archived,
+/// and no member could message them: a member's peers left every archived
+/// agent out, its coordinator too.
+#[tokio::test]
+async fn members_reach_a_coordinator_the_registry_has_archived() {
+    let mut site = site().await;
+    let hub = &site.fixture.hub;
+    lock(&hub.registry).archive(site.coordinator).unwrap();
+    let code = code_of(&site.fixture, site.coordinator);
+    let hex = site.coordinator.to_hex();
+
+    for member in [site.assigned, site.spawned] {
+        let circle = circle_of(hub, member).expect("still a member's circle");
+        for target in [code.as_str(), "coordinator", hex.as_str(), &hex[..16]] {
+            let peer = circle
+                .find(target)
+                .unwrap_or_else(|| panic!("{target} names no peer of {member}"));
+            assert_eq!(peer.agent.agent_id, site.coordinator, "{target}");
+            assert_eq!(peer.relation, Relation::Coordinator, "{target}");
+        }
+    }
+
+    let hooks = PeerHooks::new(link(&site.fixture), site.assigned, None);
+    let listed = hooks.list_agents(None).await.unwrap().to_string();
+    assert!(listed.contains(&code), "{listed}");
+    hooks
+        .deliver_message_in_thread(
+            AgentMessage::new(&hex, "Blocked on the drawer."),
+            Some("Drawer"),
+        )
+        .await
+        .expect("delivered to its coordinator");
+    let [told] = take_all(&mut site.notices).try_into().unwrap();
+    assert_eq!(told.to, site.coordinator);
+}
+
+#[tokio::test]
+async fn a_cloud_member_reaches_an_archived_coordinator_and_its_mail_is_filed() {
+    let mut site = site().await;
+    let hub = &site.fixture.hub;
+    lock(&hub.registry).archive(site.coordinator).unwrap();
+    let code = code_of(&site.fixture, site.coordinator);
+
+    // What its machine's directory is built from.
+    let reach = reach_of(hub, site.assigned).await.expect("a channel member");
+    let row = reach
+        .iter()
+        .find(|peer| peer.agent_id == site.coordinator)
+        .unwrap_or_else(|| panic!("its coordinator is not in its reach: {reach:?}"));
+    assert!(
+        row.name.starts_with(&format!("{code} (")),
+        "named by code first, which machines resolve: {row:?}"
+    );
+
+    let desk = MachineMail(Arc::downgrade(hub));
+    desk.file(mail(site.assigned, site.coordinator, "Blocked."))
+        .await
+        .expect("filed in its coordinator's inbox");
+    let [told] = take_all(&mut site.notices).try_into().unwrap();
+    assert_eq!(told.to, site.coordinator);
+}
+
+#[tokio::test]
+async fn an_archived_member_stays_out_of_reach() {
+    let site = site().await;
+    let hub = &site.fixture.hub;
+    lock(&hub.registry).archive(site.assigned).unwrap();
+    for caller in [site.spawned, site.coordinator] {
+        let circle = circle_of(hub, caller).unwrap();
+        assert!(!ids(&circle).contains(&site.assigned), "{:?}", ids(&circle));
+    }
+    assert!(reach_of(hub, site.spawned)
+        .await
+        .unwrap()
+        .iter()
+        .all(|peer| peer.agent_id != site.assigned));
+}
+
+#[tokio::test]
+async fn a_peer_is_named_by_its_id_cut_short_but_not_too_short() {
+    let site = site().await;
+    let circle = circle_of(&site.fixture.hub, site.spawned).unwrap();
+    let hex = site.assigned.to_hex();
+    // Sixteen characters is how logs and tool results print an id.
+    let upper = hex[..16].to_uppercase();
+    for cut in [&hex[..16], &hex[..8], upper.as_str()] {
+        let peer = circle.find(cut).unwrap_or_else(|| panic!("{cut}"));
+        assert_eq!(peer.agent.agent_id, site.assigned, "{cut}");
+    }
+    assert!(circle.find(&hex[..7]).is_none(), "too short to name one");
+    assert!(circle.find(&site.stranger.to_hex()[..16]).is_none());
+}
+
 #[tokio::test]
 async fn a_spawned_member_gets_its_channel_block() {
     let site = site().await;
