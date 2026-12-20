@@ -54,7 +54,13 @@ use crate::config::NodeConfig;
 mod auth;
 pub(crate) mod build;
 mod git_files;
+mod model_claim;
 mod plans;
+mod socket;
+pub use model_claim::send_model_claim;
+pub use socket::send_claim;
+#[cfg(unix)]
+pub use socket::serve_claims;
 #[cfg(test)]
 mod tests;
 
@@ -217,8 +223,7 @@ impl CloudNode {
             .collect()
     }
 
-    /// Fill `plans` from every claim from now on (the node's model client
-    /// reads its credentials there).
+    /// Attach the model client's resolver for full and model-only claims.
     pub fn attach_plans(&self, plans: Arc<PlanResolver>) {
         *self.plans.write().unwrap_or_else(PoisonError::into_inner) = Some(plans);
     }
@@ -227,6 +232,14 @@ impl CloudNode {
     #[must_use]
     pub const fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Whether a run targets the active model routes. An omitted revision
+    /// matches only the initial, unversioned routes.
+    #[must_use]
+    pub fn accepts_model_revision(&self, revision: Option<u64>) -> bool {
+        let current = self.claim.read().unwrap_or_else(PoisonError::into_inner);
+        revision.unwrap_or_default() == current.as_ref().map_or(0, |claim| claim.model_revision)
     }
 
     /// The node id the hub gave it.
@@ -255,8 +268,7 @@ impl CloudNode {
         self.workspace.as_deref()
     }
 
-    /// Take `claim`, sealing the agents it lists.
-    pub fn apply_claim(&self, claim: NodeClaim, port: u16) -> NodeClaimed {
+    fn seal_claim(&self, claim: &NodeClaim) -> usize {
         let mut sealed = 0;
         {
             let mut set = self.sealed.write().unwrap_or_else(PoisonError::into_inner);
@@ -273,14 +285,27 @@ impl CloudNode {
                 }
             }
         }
+        sealed
+    }
+
+    /// Take `claim`, sealing the agents it lists.
+    pub fn apply_claim(&self, claim: NodeClaim, port: u16) -> NodeClaimed {
+        let sealed = self.seal_claim(&claim);
         let node_id = claim.node_id.clone();
-        self.take_routes(&claim);
+        let mut current = self.claim.write().unwrap_or_else(PoisonError::into_inner);
+        // Token renewals must not reopen an old model revision.
+        let model_revision = current
+            .as_ref()
+            .filter(|old| old.node_id == claim.node_id && old.owner == claim.owner)
+            .map_or(0, |old| old.model_revision);
+        self.take_routes(&claim, model_revision);
         *self.git.write().unwrap_or_else(PoisonError::into_inner) =
             claim.git.clone().map(|git| GitClaim {
                 placeholder: None,
                 ..git
             });
-        *self.claim.write().unwrap_or_else(PoisonError::into_inner) = Some(Claim {
+        *current = Some(Claim {
+            model_revision,
             node_id: claim.node_id,
             owner: claim.owner,
             node_token: Zeroizing::new(claim.node_token),
@@ -290,6 +315,7 @@ impl CloudNode {
                 .expires_in_secs
                 .and_then(|secs| Instant::now().checked_add(Duration::from_secs(secs))),
         });
+        drop(current);
         tracing::info!(node = %node_id, sealed, "cloud node claimed");
         NodeClaimed {
             node_id,
@@ -378,111 +404,4 @@ impl CloudNode {
         .await
         .unwrap_or_default()
     }
-}
-
-/// Serve claims on `path` until the process ends. One JSON
-/// [`NodeClaim`] per connection, answered with one [`NodeClaimed`].
-///
-/// # Errors
-///
-/// When the socket can't be bound.
-#[cfg(unix)]
-pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> anyhow::Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = bind_claims(&path).await?;
-    tracing::info!(socket = %path.display(), "cloud node waiting for its claim");
-    loop {
-        let (mut stream, _) = listener.accept().await?;
-        let node = Arc::clone(&node);
-        tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let read = tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                (&mut stream)
-                    .take(MAX_CLAIM_BYTES as u64)
-                    .read_to_end(&mut buf),
-            )
-            .await;
-            let answer = match read {
-                #[cfg(target_os = "linux")]
-                Ok(Ok(_))
-                    if buf == b"recovery-proof-v1"
-                        && stream.peer_cred().is_ok_and(|p| p.uid() == 0) =>
-                {
-                    node.recovery_proof().unwrap_or_default()
-                }
-                Ok(Ok(_)) => match serde_json::from_slice::<NodeClaim>(&buf) {
-                    Ok(claim) => {
-                        if let (Some(git), Some(home)) = (claim.git.clone(), node.home.clone()) {
-                            let written =
-                                tokio::task::spawn_blocking(move || write_git_files(&home, &git))
-                                    .await
-                                    .map_err(std::io::Error::other)
-                                    .and_then(|written| written);
-                            if let Err(err) = written {
-                                tracing::warn!(error = %err, "could not write the machine's git settings; pushes will fail");
-                            }
-                        }
-                        serde_json::to_vec(&node.apply_claim(claim, port)).unwrap_or_default()
-                    }
-                    Err(err) => format!("{{\"error\":\"bad claim: {err}\"}}").into_bytes(),
-                },
-                Ok(Err(err)) => format!("{{\"error\":\"read failed: {err}\"}}").into_bytes(),
-                Err(_) => b"{\"error\":\"timed out\"}".to_vec(),
-            };
-            let _ = stream.write_all(&answer).await;
-            let _ = stream.shutdown().await;
-        });
-    }
-}
-
-/// Send `claim` (JSON) to the node listening on `path` and return its
-/// answer. Used by `aura node claim --stdin`.
-///
-/// # Errors
-///
-/// When the node is not listening or answers with an error.
-#[cfg(unix)]
-pub async fn send_claim(path: &Path, claim: &[u8]) -> anyhow::Result<Vec<u8>> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let mut stream = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        tokio::net::UnixStream::connect(path),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("timed out connecting to {}", path.display()))??;
-    stream.write_all(claim).await?;
-    stream.shutdown().await?;
-    let mut answer = Vec::new();
-    tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        stream.read_to_end(&mut answer),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("timed out waiting for the node's answer"))??;
-    if answer.starts_with(b"{\"error\"") {
-        anyhow::bail!("{}", String::from_utf8_lossy(&answer));
-    }
-    Ok(answer)
-}
-
-/// Claims need a Unix socket; cloud machines are Linux.
-#[cfg(not(unix))]
-pub async fn send_claim(_path: &Path, _claim: &[u8]) -> anyhow::Result<Vec<u8>> {
-    anyhow::bail!("aura node claim needs a Unix socket")
-}
-
-#[cfg(unix)]
-async fn bind_claims(path: &Path) -> anyhow::Result<tokio::net::UnixListener> {
-    use std::os::unix::fs::PermissionsExt;
-
-    if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await?;
-    }
-    // A stale socket from an earlier run (or a snapshot) blocks the bind.
-    let _ = tokio::fs::remove_file(path).await;
-    let listener = tokio::net::UnixListener::bind(path)?;
-    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await?;
-    Ok(listener)
 }

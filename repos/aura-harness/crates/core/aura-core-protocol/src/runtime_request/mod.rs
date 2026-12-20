@@ -338,6 +338,9 @@ impl ReasoningEffort {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(TS), ts(export))]
 pub struct ModelSelection {
+    /// Reject a delayed managed turn after its model authorization changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_revision: Option<u64>,
     /// Model identifier (e.g. `"claude-opus-4-7"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,

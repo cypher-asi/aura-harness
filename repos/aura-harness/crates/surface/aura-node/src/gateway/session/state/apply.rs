@@ -54,6 +54,10 @@ impl Session {
         self.mode = aura_config::session_mode(mode);
 
         self.apply_typed_prompt(&agent_identity, project.as_ref());
+        // Plan turns must not inherit the previous Gateway billing grant.
+        if model.managed_revision.is_some() {
+            self.auth_token = None;
+        }
         let provider_overrides = model.provider_overrides.take();
         self.apply_model_selection(model);
         let intent_classifier = agent_capabilities.intent_classifier.take();

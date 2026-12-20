@@ -197,14 +197,14 @@ pub fn fill_placeholders(
 }
 
 impl CloudNode {
-    /// Route the plan calls by `claim`'s templates, and export its vault
-    /// entries' placeholders to the processes started for agents.
-    pub(super) fn take_routes(&self, claim: &NodeClaim) {
-        if let Some(plans) = (self.plans.read())
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-        {
-            plans.set(claim.owner.clone(), &claim.plans);
+    /// A full claim refreshes vault exports, but its unversioned plans
+    /// cannot supersede a model-only update for this identity.
+    pub(super) fn take_routes(&self, claim: &NodeClaim, model_revision: u64) {
+        if model_revision == 0 {
+            let plans = self.plans.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(plans) = plans.as_ref() {
+                plans.set(claim.owner.clone(), &claim.plans);
+            }
         }
         let exports = (claim.vault_env.iter())
             .filter_map(|env| Some((env.env.clone(), env.placeholder.clone()?)))

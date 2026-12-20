@@ -279,10 +279,29 @@ impl Provider for BoxdProvider {
     }
 
     async fn destroy(&self, instance: &str) -> Result<(), ProviderError> {
+        // A launch records the initial plan, not a later revision's secret.
+        // Capture the active binding by immutable id before the VM disappears.
+        let current = self
+            .hubs
+            .boxd
+            .get(instance)
+            .await
+            .map_err(failed(ProviderOp::GetVm))?;
         self.hubs
             .boxd
             .destroy(instance)
             .await
-            .map_err(failed(ProviderOp::DestroyVm))
+            .map_err(failed(ProviderOp::DestroyVm))?;
+        if let Some(vm) = current.filter(|vm| vm.labels.contains_key("aura.model_revision")) {
+            crate::routes::fleet::vms::model::remove(&self.hubs, &self.owner, &vm.labels)
+                .await
+                .map_err(|_| {
+                    ProviderError::new(
+                        ProviderOp::DeleteSecret,
+                        Fault::Refused(ProviderStatus::FailedPrecondition),
+                    )
+                })?;
+        }
+        Ok(())
     }
 }

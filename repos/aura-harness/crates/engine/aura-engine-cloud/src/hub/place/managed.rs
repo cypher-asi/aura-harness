@@ -2,7 +2,7 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
-use crate::managed::model::{check_plan_binding, plan_for};
+use crate::managed::model::{plan_for, revision, same_allocation};
 use aura_config::BoxdToken;
 use aura_core_types::AgentId;
 
@@ -100,55 +100,99 @@ async fn history(request: &PlaceRequest) -> CloudResult<HistoryBundle> {
     .map_err(|err| CloudError::io("prepare agent workspace", std::io::Error::other(err)))?
 }
 
+fn stale() -> CloudError {
+    CloudError::Auth(
+        "Managed model access paused: the machine or its route changed. Refresh and retry. \
+                 Keep the VM for file recovery."
+            .into(),
+    )
+}
+
+fn selection_failed(err: impl std::fmt::Display) -> CloudError {
+    CloudError::Auth(format!(
+        "Managed model access paused: {err}. Refresh and retry or choose a model with \
+         /model. Keep this VM for file recovery."
+    ))
+}
+
 impl CloudHub {
-    /// Authorize one managed turn. A renewed plan needs no bearer on the
-    /// node request; only a Gateway model gets a short-lived grant.
+    fn bound_machine(&self, hex: &str) -> CloudResult<MachineView> {
+        let view = self.fleet.view(hex).ok_or_else(|| CloudError::NotFound {
+            what: "managed machine",
+            name: hex.to_owned(),
+        })?;
+        if view.agent != hex
+            || view
+                .machine
+                .labels
+                .get(names::LABEL_AGENT)
+                .map(String::as_str)
+                != Some(hex)
+            || !view
+                .machine
+                .labels
+                .get("aura.generation")
+                .is_some_and(|g| crate::build_cache::is_sha256(g))
+        {
+            return Err(stale());
+        }
+        Ok(view)
+    }
+
+    /// Return the optional bearer and authorized model revision for the node
+    /// request. Only Gateway models need a bearer; both routes need the revision.
     ///
     /// # Errors
-    /// If the agent has no matching managed machine or its route is unavailable.
+    /// If the agent is moving, has no matching managed machine, or its route is unavailable.
     pub async fn managed_model_token(
         &self,
         agent: AgentId,
         model: &str,
-    ) -> CloudResult<Option<BoxdToken>> {
+    ) -> CloudResult<(Option<BoxdToken>, u64)> {
+        let _transfer = self.lock_transfer(agent)?;
         let provider = self
             .managed
             .as_ref()
             .ok_or_else(|| CloudError::Auth("Model grants require a managed fleet.".into()))?;
         let hex = agent.to_hex();
-        let view = self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
-            what: "managed machine",
-            name: hex.clone(),
-        })?;
-        let check_agent = |view: &MachineView| {
-            if view.agent != hex || view.machine.labels.get(names::LABEL_AGENT) != Some(&hex) {
-                return Err(CloudError::Auth(
-                    "The managed machine is not bound to this agent. Restart placement.".into(),
-                ));
-            }
-            Ok(())
+        let view = self.bound_machine(&hex)?;
+        let owner = provider.model_owner(&view)?;
+        let expected = revision(&view.machine)?;
+        // Verify access to the newly selected account before waking the VM.
+        let plan = match plan_for(model)? {
+            Some(kind) => Some(provider.owner_plan(owner.clone(), kind).await?),
+            None => None,
         };
-        check_agent(&view)?;
-        let route = plan_for(model)?;
-        // The model endpoint requires a running VM. Reject a mismatched
-        // plan before waking, then authorize only the refreshed binding.
-        let view = if view.state.is_asleep() {
-            if let Some(kind) = route {
-                check_plan_binding(&view.machine, kind)?;
+        let current = || -> CloudResult<MachineView> {
+            let now = self.fleet.view(&hex).ok_or_else(stale)?;
+            if provider.model_owner(&now)? != owner
+                || !same_allocation(&view.machine, &now.machine)
+                || revision(&now.machine)? != expected
+            {
+                return Err(stale());
             }
-            let awake = self.fleet.ensure_awake(&hex).await?;
-            check_agent(&awake)?;
-            awake
-        } else {
-            view
+            Ok(now)
         };
-        match route {
-            Some(kind) => {
-                provider.renew(&view.machine, kind).await?;
-                Ok(None)
-            }
-            None => provider.gateway(&view.machine).await.map(Some),
+        let state = current()?.state;
+        if state.is_asleep() || state == crate::fleet::VmState::Claiming {
+            self.fleet.ensure_awake(&hex).await?;
         }
+        let awake = current()?;
+        if !awake.state.is_awake() {
+            return Err(stale());
+        }
+        let (next, token) = match provider.select_model(&awake.machine, expected, plan).await {
+            Ok(selected) => selected,
+            Err(err) => {
+                self.fleet.refresh_model_revision(&awake).await;
+                return Err(selection_failed(err));
+            }
+        };
+        if provider.model_owner(&awake)? != owner || !self.fleet.record_model_revision(&awake, next)
+        {
+            return Err(stale());
+        }
+        Ok((token, next))
     }
 
     pub(super) async fn seed_managed(
@@ -202,221 +246,4 @@ mod upload;
 use upload::upload;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hub::tests::{project_repo, request_in, test_commit, test_git};
-    use crate::{snapshots::AuraBinary, FakeProvider, VmProvider};
-    use axum::{routing::post, Json, Router};
-    use serde_json::json;
-    use tokio::sync::mpsc::UnboundedReceiver;
-
-    async fn managed_hub() -> (
-        Arc<CloudHub>,
-        UnboundedReceiver<(serde_json::Value, Option<crate::MachineStatus>)>,
-        tokio::task::JoinHandle<()>,
-        FakeProvider,
-        tempfile::TempDir,
-    ) {
-        let fake = FakeProvider::new();
-        crate::hub::tests::answer_claims(&fake, false);
-        let observed = fake.clone();
-        let (tx, calls) = tokio::sync::mpsc::unbounded_channel();
-        let app = Router::new().route(
-            "/v1/cloud/vms",
-            post(move |Json(body): Json<serde_json::Value>| async move {
-                let status = observed
-                    .machine(body["name"].as_str().unwrap())
-                    .map(|m| m.status);
-                tx.send((body, status)).unwrap();
-                Json(json!({"token": "only.gateway.grant", "expires_in": 600}))
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let dir = tempfile::tempdir().unwrap();
-        let store = aura_store_db::RocksStore::open(dir.path().join("db"), false).unwrap();
-        let mut hub = CloudHub::new(
-            aura_config::CloudConfig::defaults(),
-            Arc::new(store),
-            dir.path().join("cloud"),
-            Arc::new(fake.clone()),
-            AuraBinary::Installed,
-        )
-        .unwrap();
-        let provider = crate::managed::runner_fixture(&dir, &origin);
-        Arc::get_mut(&mut hub).unwrap().managed = Some(Arc::new(provider));
-        (hub, calls, server, fake, dir)
-    }
-
-    async fn adopt_sleeping(
-        hub: &CloudHub,
-        fake: &FakeProvider,
-        agent: AgentId,
-        agents: impl IntoIterator<Item = AgentId>,
-    ) {
-        let mut spec = crate::NewMachine::named("aura-vm-test");
-        spec.labels
-            .insert(names::LABEL_AGENT.into(), agent.to_hex());
-        spec.labels.insert("aura.generation".into(), "a".repeat(64));
-        fake.create(&spec, &MachineOrigin::Fresh).await.unwrap();
-        fake.hibernate(&spec.name).await.unwrap();
-        for id in agents {
-            hub.fleet
-                .adopt(&id.to_hex(), "0://a", "p", &spec.name, ("", vec![]), None)
-                .await
-                .unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn failed_wake_prevents_a_model_grant() {
-        let (hub, calls, server, fake, _dir) = managed_hub().await;
-        let agent = AgentId::new([1; 32]);
-        adopt_sleeping(&hub, &fake, agent, [agent]).await;
-        fake.destroy("aura-vm-test").await.unwrap();
-        assert!(hub
-            .managed_model_token(agent, "aura-claude-opus-4-7")
-            .await
-            .is_err());
-        assert_eq!(fake.calls_matching("Wake(").len(), 1);
-        assert!(calls.is_empty());
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() {
-        let (hub, mut calls, server, fake, _dir) = managed_hub().await;
-        let agent = AgentId::new([1; 32]);
-        let other = AgentId::new([2; 32]);
-        let gateway = "aura-claude-opus-4-7";
-        assert!(hub.managed_model_token(agent, gateway).await.is_err());
-        adopt_sleeping(&hub, &fake, agent, [agent, other]).await;
-        assert!(hub.managed_model_token(other, gateway).await.is_err());
-        for model in ["gate", "claude/claude-opus-4-7", "chatgpt/gpt-5"] {
-            assert!(hub.managed_model_token(agent, model).await.is_err());
-        }
-        assert!(calls.is_empty());
-        assert!(fake.calls_matching("Wake(").is_empty());
-        let token = hub
-            .managed_model_token(agent, gateway)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(token.expose(), "only.gateway.grant");
-        let (call, status) = calls.try_recv().unwrap();
-        assert_eq!(status, Some(crate::MachineStatus::Running));
-        hub.managed_model_token(agent, gateway).await.unwrap();
-        assert_eq!(fake.calls_matching("Wake(").len(), 1);
-        assert_eq!(call["agent"], agent.to_hex());
-        assert_eq!(call["route"], json!({"kind": "gateway"}));
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn managed_member_uses_a_fresh_slot_and_only_the_published_target() {
-        let root = tempfile::tempdir().unwrap();
-        let origin = root.path().join("origin");
-        let repo = root.path().join("project");
-        project_repo(&origin, None);
-        let published = test_git(&origin, &["rev-parse", "HEAD"]);
-        project_repo(&repo, Some(origin.to_str().unwrap()));
-        test_commit(&repo, "local", "unpublished");
-        let mut request = request_in(&repo);
-        request.model = Some("chatgpt/gpt-6.3-astra".into());
-        request.clean = true;
-        request.owner = aura_core_auth::Owner::Zid {
-            user_id: "fixture".into(),
-        };
-        let hex = request.agent.to_hex();
-        let owner = names::owner_tag(&request.owner);
-        let prepared = prepare(
-            &request,
-            &hex,
-            &owner,
-            "0123456789ab",
-            &BootReporter::none(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(prepared.bundle.unwrap().commit, published);
-        let p = prepared.provision;
-        assert_eq!(p.model, request.model);
-        assert_eq!(p.origin, MachineOrigin::Fresh);
-        assert!(p.name.starts_with("aura-vm-"));
-        assert!(p.secrets.is_empty() && p.plans.is_empty() && p.vault_env.is_empty());
-        assert!(p.git.is_none() && p.repo_secret.is_none() && p.update_to.is_none());
-    }
-
-    #[tokio::test]
-    async fn an_unresolved_model_fails_before_preparing_history() {
-        let repo = tempfile::tempdir().unwrap();
-        let mut request = request_in(repo.path());
-        request.owner = aura_core_auth::Owner::Zid {
-            user_id: "fixture".into(),
-        };
-        request.model = Some(String::new());
-        let result = prepare(
-            &request,
-            &request.agent.to_hex(),
-            &names::owner_tag(&request.owner),
-            "0123456789ab",
-            &BootReporter::none(),
-        )
-        .await;
-        assert!(matches!(result, Err(CloudError::Auth(why))
-            if why.contains("/login") && why.contains("/model")));
-    }
-
-    #[tokio::test]
-    async fn boot_names_the_selected_model_route() {
-        for (model, route) in [
-            ("chatgpt/gpt-6.3-astra", "ChatGPT plan"),
-            ("claude/claude-opus-4-7", "Claude plan"),
-            ("aura-claude-opus-4-7", "Gateway"),
-        ] {
-            let (boot, mut events) = BootReporter::channel();
-            report_route(Some(model), &boot).await.unwrap();
-            assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
-                matches!(event, crate::BootEvent::Fact { key, value }
-                    if key == "plans" && value.contains(route) && value.contains(model))
-            }));
-        }
-    }
-
-    #[tokio::test]
-    async fn unpublished_clean_member_skips_plans_and_snapshot_then_fails_repo() {
-        use crate::{BootEvent, StageState};
-        let repo = tempfile::tempdir().unwrap();
-        project_repo(repo.path(), None);
-        let mut request = request_in(repo.path());
-        request.clean = true;
-        request.owner = aura_core_auth::Owner::Zid {
-            user_id: "fixture".into(),
-        };
-        let (boot, mut events) = BootReporter::channel();
-        let result = prepare(
-            &request,
-            &request.agent.to_hex(),
-            &names::owner_tag(&request.owner),
-            "0123456789ab",
-            &boot,
-        )
-        .await;
-        assert!(
-            matches!(result, Err(CloudError::Repo { message, .. }) if message.contains("publish the branch first"))
-        );
-        let stages: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-            .filter_map(|event| match event {
-                BootEvent::Stage { stage, state } => Some((stage, state)),
-                _ => None,
-            })
-            .collect();
-        assert!(matches!(stages.as_slice(), [
-            (BootStage::Plans, StageState::Skipped(_)),
-            (BootStage::Snapshot, StageState::Skipped(_)),
-            (BootStage::Repo, StageState::Started),
-            (BootStage::Repo, StageState::Failed(message))
-        ] if message.contains("publish the branch first")));
-    }
-}
+mod tests;
