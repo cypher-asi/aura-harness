@@ -1,5 +1,7 @@
 # Managed recovery: keep the broker on the node
 
+> **Not deployed, and no longer on the path of a save.** The image prerequisites below were never met on any cloud image, so a node's save and restore through the broker are refused on every machine. Checkpoints of managed members are carried by the hub instead (`managed-member-slots.md`, "Checkpoints from a managed machine"): the hub reads the work with the node's file, patch and bundle routes and pushes it with the user's own git credentials, so no credential and no broker is needed on the machine. This document still describes what a restore onto a managed machine would need.
+
 The hub is a requester, **not** the broker. Only the managed Linux host can check the kernel identity of the caller of `/run/aura/recovery.sock`. The API owns the assignment; no workspace path, Git origin, hub label or runner authorization can grant access. The node client (`cf2f5c9476`, `docs/managed-work-recovery.md`) carries packs, not repository credentials. Treat a missing grant or receipt as unknown, never as permission to discard work.
 
 ## Assignment

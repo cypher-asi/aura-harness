@@ -40,31 +40,47 @@ use std::sync::Arc;
 use super::ship_home::{already_there, blocking};
 use crate::delta::loose::{children, inflate, ObjectKind, Scratch};
 use crate::delta::{self, BRANCH_BUNDLE_LIMIT};
-use crate::hub::node_client::{NodeClient, MAX_FILE_PART};
+use crate::hub::node_client::{FilePart, NodeClient, MAX_FILE_PART};
 use crate::workspace::is_object_id;
 use crate::{CloudError, CloudResult};
+
+mod work;
+pub(in crate::hub) use work::read_work;
 
 /// Most objects read for one ship.
 const MAX_OBJECTS: usize = 5_000;
 /// Largest object read, as stored and as inflated.
 const MAX_OBJECT_BYTES: u64 = 32 * 1024 * 1024;
 
+/// What a read for a ship is called in its failures.
+const SHIP: &str = "read the shipped branch";
+
 fn failed(node: &NodeClient, message: impl std::fmt::Display) -> CloudError {
+    failed_as(node, SHIP, message)
+}
+
+/// A failure of the read called `op`.
+fn failed_as(node: &NodeClient, op: &'static str, message: impl std::fmt::Display) -> CloudError {
     CloudError::Node {
         node: node.node().to_string(),
-        op: "read the shipped branch",
+        op,
         message: message.to_string(),
     }
 }
 
-/// The bytes of the loose object file of `id` on `node`'s machine.
-async fn object_file(node: &NodeClient, id: &str) -> CloudResult<Vec<u8>> {
+/// At most `len` bytes of the loose object file of `id` on `node`'s
+/// machine, from `offset`.
+async fn object_part(node: &NodeClient, id: &str, offset: u64, len: u64) -> CloudResult<FilePart> {
     let (fan, rest) = id.split_at(2);
     let path = format!(".git/objects/{fan}/{rest}");
+    node.read_file_part(&path, offset, len).await
+}
+
+/// The bytes of the loose object file of `id` on `node`'s machine.
+async fn object_file(node: &NodeClient, id: &str) -> CloudResult<Vec<u8>> {
     let mut bytes = Vec::new();
     loop {
-        let part = node
-            .read_file_part(&path, bytes.len() as u64, MAX_FILE_PART)
+        let part = object_part(node, id, bytes.len() as u64, MAX_FILE_PART)
             .await
             .map_err(|err| {
                 failed(
@@ -102,6 +118,8 @@ enum Loose {
 /// A read in progress: what was read so far and what is still to read.
 struct Reading<'a> {
     node: &'a NodeClient,
+    /// What the read is called in its failures
+    op: &'static str,
     scratch: Arc<Scratch>,
     seen: HashSet<String>,
     wanted: Vec<String>,
@@ -120,9 +138,9 @@ impl Reading<'_> {
     async fn keep(&mut self, id: &str, raw: Vec<u8>) -> CloudResult<ObjectKind> {
         self.bytes += raw.len() as u64;
         if self.bytes > BRANCH_BUNDLE_LIMIT {
-            return Err(failed(self.node, "the branch's new objects are too large"));
+            return Err(self.failed("the branch's new objects are too large"));
         }
-        let (kind, named) = keep(self.node, &self.scratch, id, raw, id.len()).await?;
+        let (kind, named) = keep(self.node, self.op, &self.scratch, id, raw).await?;
         let unseen: Vec<String> = named
             .into_iter()
             .filter(|id| !self.seen.contains(id))
@@ -133,12 +151,15 @@ impl Reading<'_> {
             }
         }
         if self.seen.len() > MAX_OBJECTS {
-            return Err(failed(
-                self.node,
-                format!("the branch has more than {MAX_OBJECTS} new objects"),
-            ));
+            return Err(self.failed(format!(
+                "the branch has more than {MAX_OBJECTS} new objects"
+            )));
         }
         Ok(kind)
+    }
+
+    fn failed(&self, message: impl std::fmt::Display) -> CloudError {
+        failed_as(self.node, self.op, message)
     }
 }
 
@@ -178,6 +199,7 @@ async fn loose_branch(
     };
     let mut reading = Reading {
         node,
+        op: SHIP,
         scratch,
         seen: HashSet::from([head.to_string()]),
         wanted: Vec::new(),
@@ -263,12 +285,12 @@ async fn missing(scratch: &Arc<Scratch>, ids: Vec<String>) -> CloudResult<Vec<St
 /// objects it names.
 async fn keep(
     node: &NodeClient,
+    op: &'static str,
     scratch: &Arc<Scratch>,
     id: &str,
     raw: Vec<u8>,
-    id_len: usize,
 ) -> CloudResult<(ObjectKind, Vec<String>)> {
-    let (scratch, name) = (Arc::clone(scratch), id.to_string());
+    let (scratch, name, id_len) = (Arc::clone(scratch), id.to_string(), id.len());
     let kept = blocking("keep an object of the branch", move || {
         let (kind, body) = inflate(&raw, MAX_OBJECT_BYTES)?;
         let named = children(kind, &body, id_len)?;
@@ -277,6 +299,6 @@ async fn keep(
     .await?;
     match kept {
         Ok(stored) => stored,
-        Err(why) => Err(failed(node, format!("object {id} is {why}"))),
+        Err(why) => Err(failed_as(node, op, format!("object {id} is {why}"))),
     }
 }

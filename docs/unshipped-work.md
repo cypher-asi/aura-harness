@@ -250,6 +250,15 @@ restored, and the head it replaced. The member's next turn opens with it.
   <hex>` in `/workspace` over boxd exec, which needs no node and works on
   a stuck one. It prints one `aura-checkpoint: {json}` line. A machine
   whose build lacks the subcommand counts as unconfirmed, which blocks.
+- **Cloud members on managed machines:** the workspace there has no
+  `origin` and no credential, and the hub has no shell on it. The hub
+  reads the member's branch tip and working tree off the machine into
+  the project on the user's computer and pushes the checkpoint from
+  there with the user's own git credentials (`checkpoint_carried`;
+  `repos/aura-harness/docs/managed-member-slots.md`, "Checkpoints from a
+  managed machine"). The checkpoint is the same commit at the same ref.
+  Only refs of Aura's own are written in the project; its branches,
+  index and files are never touched.
 - **Never the user's checkout:** only channel members' worktrees and
   their machines are checkpointed.
 

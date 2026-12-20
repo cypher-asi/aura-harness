@@ -1,5 +1,7 @@
 # Managed workspace recovery decision
 
+> **Saves no longer use this path.** No managed machine has the host broker described below, so every checkpoint through it was refused with HTTP 412 ("managed repository recovery access unavailable or unverified"). The hub now reads a managed member's work off its machine and pushes the checkpoint from the user's project (`managed-member-slots.md`, "Checkpoints from a managed machine"). Inspection is unchanged. Restore still asks the node and still needs the broker; without one the hub only reports what the member's checkpoint on `origin` is to the machine. The checkpoint operation of the route stays for a host that has a broker, but the hub does not send it.
+
 `cloud_status.reachable` describes node contact, not Git inspection. Use null without evidence. An old node, failed Git operation or missing authorization cannot establish cleanliness. `unsaved.checked` requires a complete inspection; only that and empty lists establish clean. Keep the existing verified-save and explicit loss gates. Never wake for status.
 
 Managed machines use bearer-authenticated `POST /v1/workspace/work` with a member and one operation: inspect, checkpoint (with size limit), or restore. Only the assigned workspace and its trusted repository are eligible. No caller-supplied commands, paths, remotes or credentials, and no provider shell fallback. A missing route means upgrade is required, not permission to discard work.

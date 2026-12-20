@@ -1,4 +1,9 @@
 //! Replace only the hub. The same listener, hosted member and node survive.
+//!
+//! The save is the hub's own: it reads the work off this node's file and
+//! patch routes and pushes it from the project (`hub/checkpoint/carried.rs`
+//! in aura-engine-cloud). The restore is the node's, through the test
+//! broker, so a checkpoint the hub carried is one a node restores.
 use super::*;
 use crate::gateway::{create_router, RouterState};
 use aura_core_protocol::cloud::NodeClaim;
@@ -74,10 +79,15 @@ fn placement(root: &Path) -> PlacedAgent {
     }
 }
 
+/// The project on the user's computer: the clone the hub saves from.
+fn project(home: &Path) -> std::path::PathBuf {
+    home.join("project")
+}
+
 async fn open(home: &Path, fake: &FakeProvider, first: bool) -> Arc<CloudHub> {
     let store = RocksStore::open(home.join("hub-db"), false).unwrap();
     let hub = test_support::managed_work_hub(home, Arc::new(store), fake.clone()).unwrap();
-    let placed = placement(home);
+    let placed = placement(&project(home));
     if first {
         test_support::insert_placement(&hub, MEMBER.into(), placed.clone());
     }
@@ -127,6 +137,7 @@ async fn reject_stale_claim(origin: &str, token: &str) {
 
 async fn round_trip(f: &Fixture, home: &Path, fake: &FakeProvider, origin: &str) {
     let agent = AgentId::from_hex(MEMBER).unwrap();
+    git(home, &["clone", f.remote.to_str().unwrap(), "project"]);
     let head = prepare(f);
     let hub = open(home, fake, true).await;
     inspect(&hub, agent, &f.ws).await;
@@ -142,6 +153,7 @@ async fn round_trip(f: &Fixture, home: &Path, fake: &FakeProvider, origin: &str)
         head,
         git(&f.remote, &["rev-parse", &format!("{REFERENCE}^1")])
     );
+    assert_eq!(git(&project(home), &["status", "--porcelain"]), "");
     drop(hub);
     let hub = open(home, fake, false).await;
     assert_eq!(

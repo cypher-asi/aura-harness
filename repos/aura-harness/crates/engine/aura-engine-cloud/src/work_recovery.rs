@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 pub const WORK_PATH: &str = "/v1/workspace/work";
 /// Larger responses cannot attest to a clean or saved workspace.
 pub const MAX_REPLY: usize = 512 * 1024;
-/// Operation on the node's own assigned member.
+/// Operation on the node's own assigned member. The hub asks for an
+/// inspection and a restore; it saves a member's work itself
+/// (`hub/checkpoint/carried.rs`) and never sends `Checkpoint`, which a
+/// node can only carry out on a host with a recovery broker.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkRequest {

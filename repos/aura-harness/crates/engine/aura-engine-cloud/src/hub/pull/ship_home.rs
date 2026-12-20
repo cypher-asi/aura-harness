@@ -53,7 +53,7 @@ fn refused(project: &Path, message: impl Into<String>) -> CloudError {
 }
 
 /// Run blocking git work on the project, within [`LOCAL_GIT_TIMEOUT`].
-pub(super) async fn blocking<T: Send + 'static>(
+pub(in crate::hub) async fn blocking<T: Send + 'static>(
     what: &'static str,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> CloudResult<T> {

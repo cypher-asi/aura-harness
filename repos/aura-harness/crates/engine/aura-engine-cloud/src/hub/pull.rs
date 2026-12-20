@@ -20,6 +20,9 @@ use super::{
 mod loose;
 mod ship_home;
 
+pub(super) use loose::read_work;
+pub(super) use ship_home::blocking;
+
 impl CloudHub {
     /// Pull `agent`'s work into the project without moving the agent:
     /// its working tree's changes into the project folder, its commits

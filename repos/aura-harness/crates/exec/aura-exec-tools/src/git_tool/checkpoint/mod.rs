@@ -8,7 +8,9 @@
 //! exclude), built in a scratch index ([`snapshot`]); its second parent is
 //! the previous checkpoint of the same ref, so every push is a
 //! fast-forward and no older checkpoint becomes unreachable ([`remote`]).
-//! [`restore`] brings the newest checkpoint back into a workspace.
+//! [`restore`] brings the newest checkpoint back into a workspace. Work
+//! of a workspace that can't push is saved from another repository it
+//! was brought into ([`carried`]).
 //!
 //! See `docs/unshipped-work.md` at the top of the repo.
 //!
@@ -25,6 +27,7 @@
 //! - Every value put on a command line is checked first: the member id is
 //!   hex, branch names are git branch names, commit ids are hex.
 
+mod carried;
 mod history;
 mod remote;
 mod restore;
@@ -34,6 +37,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
+pub use carried::{checkpoint_carried, Carried};
 pub use history::{adopt, delete_refs, list_checkpoints, Listed, Which};
 pub use remote::{checkpoint, link_previous, prepare_local};
 pub use restore::{restore, restore_exact};
