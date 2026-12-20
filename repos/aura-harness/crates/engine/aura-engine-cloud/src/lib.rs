@@ -101,6 +101,7 @@ pub mod vault_sync;
 pub mod vm_names;
 pub mod work_recovery;
 pub mod workspace;
+pub mod workspace_setup;
 pub mod zid_gate;
 
 pub mod proto {

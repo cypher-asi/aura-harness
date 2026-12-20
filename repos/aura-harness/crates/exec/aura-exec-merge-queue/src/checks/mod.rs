@@ -100,6 +100,10 @@ pub struct CheckFailure {
     /// It ran to its end and exited with a failure: the check's own
     /// verdict, not a check that couldn't start, be waited for or finish
     pub exited: bool,
+    /// The code it exited with, when it did. A shell answers 126 for a
+    /// command it may not run and 127 for one it can't find: the check
+    /// itself never ran
+    pub code: Option<i32>,
 }
 
 /// Run `command` through `sh -c` in `dir`, within `limits` (a bare
@@ -157,6 +161,7 @@ pub(crate) async fn run_check_watched(
         reason,
         timed_out: false,
         exited: false,
+        code: None,
     };
     let (mut child, unit) = match spawn(dir, (command, limits.total), (log, env), jail).await {
         Ok(started) => started,
@@ -212,6 +217,7 @@ async fn exited(
         .map_or_else(|| "a signal".to_string(), |code| format!("exit {code}"));
     CheckFailure {
         exited: true,
+        code: status.code(),
         ..failure(format!(
             "ended with {code}:\n{}",
             tail(&read_tail(log).await)

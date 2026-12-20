@@ -13,13 +13,22 @@
 //!   ([`GitToolError::NotPublished`]); the commit stays on the branch.
 //! - Without a relay the workspace is a plain local repository with no
 //!   remote: its branch is queued for a local landing, as before.
+//! - A workspace its hub seeded runs the pre-ship check of the commit it
+//!   was seeded at before the relay is asked
+//!   ([`check_preship_seeded`]), within what is left until the ship's
+//!   deadline after [`PUSH_RESERVE_MAX`], kept back for the hub's push.
+//!   A check that fails stops the ship with nothing published.
 
 use std::path::Path;
 
 use async_trait::async_trait;
+use tokio::time::Instant;
 use tracing::info;
 
-use super::{head_commit, GitToolError, PreshipHook, ShipRequest, Shipped, NO_ORIGIN};
+use super::{
+    head_commit, GitToolError, PreshipHook, ShipRequest, Shipped, NO_ORIGIN, PUSH_RESERVE_MAX,
+};
+use crate::git_tool::preship::check_preship_seeded;
 
 /// Publishes a branch shipped where there is no `origin`: on a cloud
 /// machine, its hub.
@@ -43,15 +52,20 @@ pub struct ShipHooks<'a> {
     pub relay: Option<&'a dyn ShipRelay>,
 }
 
-/// Finish a ship of `branch` in a `workspace` without `origin`: through
-/// `relay` when there is one, else as a local branch.
+/// Finish a ship of `branch` in a `workspace` without `origin` by
+/// `deadline`: through `relay` when there is one, else as a local
+/// branch.
 pub(super) async fn ship_without_origin(
     workspace: &Path,
-    branch: String,
-    commit: Option<String>,
+    (branch, commit): (String, Option<String>),
     request: &ShipRequest<'_>,
     relay: Option<&dyn ShipRelay>,
+    deadline: Instant,
 ) -> Result<Shipped, GitToolError> {
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .saturating_sub(PUSH_RESERVE_MAX);
+    let preship = check_preship_seeded(workspace, request.timeout, left).await?;
     let head = head_commit(workspace, request.timeout).await?;
     let mut shipped = Shipped {
         clean_noop: false,
@@ -61,7 +75,7 @@ pub(super) async fn ship_without_origin(
         head,
         pushed: None,
         published: None,
-        preship: None,
+        preship,
     };
     let Some(relay) = relay else {
         info!(branch = %shipped.branch, head = %shipped.head, "no origin: shipped the local branch");
