@@ -43,6 +43,9 @@ use crate::sandbox::strip_unc_prefix;
 ///
 /// `show` only ever runs as `show FETCH_HEAD:.aura/merge-queue.toml`, to
 /// read the fetched target's pre-ship check ([`super::preship`]).
+///
+/// `var` only ever runs as `var GIT_COMMITTER_IDENT`, to read whether git
+/// has an identity to commit as ([`super::identity`]).
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "add",
     "commit",
@@ -60,6 +63,7 @@ pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "merge-base",
     "update-ref",
     "show",
+    "var",
     // The checkpoint plumbing ([`super::checkpoint`]): a snapshot commit
     // built in a scratch index and pushed to `refs/aura/wip/*`, and its
     // restore. `log` and the `*-tree`/`*-file`/`for-each-ref` reads take
@@ -122,7 +126,8 @@ pub(crate) async fn spawn_git(
 }
 
 /// [`spawn_git`] with `env` set for git: the checkpoint's scratch index
-/// (`GIT_INDEX_FILE`) and the identity of its commits.
+/// (`GIT_INDEX_FILE`) and the identity of its commits, and who commits
+/// where git has no identity ([`super::identity`]).
 pub(crate) async fn spawn_git_env(
     workspace: &std::path::Path,
     subcmd: &str,
@@ -162,7 +167,19 @@ pub(super) async fn run_git_expect_ok(
     timeout: Duration,
     op_label: &'static str,
 ) -> Result<std::process::Output, GitToolError> {
-    let output = spawn_git(workspace, subcmd, args, timeout, op_label).await?;
+    run_git_env_expect_ok(workspace, subcmd, args, &[], timeout, op_label).await
+}
+
+/// [`run_git_expect_ok`] with `env` set for git ([`spawn_git_env`]).
+pub(super) async fn run_git_env_expect_ok(
+    workspace: &std::path::Path,
+    subcmd: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    timeout: Duration,
+    op_label: &'static str,
+) -> Result<std::process::Output, GitToolError> {
+    let output = spawn_git_env(workspace, subcmd, args, env, timeout, op_label).await?;
     if !output.status.success() {
         return Err(GitToolError::NonZeroExit {
             op: op_label,

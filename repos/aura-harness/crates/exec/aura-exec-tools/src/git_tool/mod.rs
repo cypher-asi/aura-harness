@@ -82,6 +82,7 @@ mod commit_push;
 mod executor;
 mod first_ship;
 mod fragments;
+mod identity;
 mod preship;
 mod push;
 mod redact;

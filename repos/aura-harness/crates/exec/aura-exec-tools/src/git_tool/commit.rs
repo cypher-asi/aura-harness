@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tracing::{info, instrument};
 
-use super::executor::{run_git_expect_ok, spawn_git};
+use super::executor::{run_git_env_expect_ok, run_git_expect_ok, spawn_git};
 use super::GitToolError;
 
 /// Stage every change but plans (any `.aura/plans/`, [`PLANS_ANYWHERE`])
@@ -31,7 +31,9 @@ pub async fn git_commit_impl(
 
 /// [`git_commit_impl`] crediting `credit`: its author (`--author`; the
 /// committer stays git's own) and a `Co-authored-by:` trailer for each
-/// co-author the message doesn't already name.
+/// co-author the message doesn't already name. Where git has no identity
+/// (a managed cloud machine), the commit is made as the credit's author,
+/// else as `aura-agent` ([`super::identity`]), instead of failing.
 pub async fn git_commit_credited(
     workspace: &std::path::Path,
     message: &str,
@@ -73,7 +75,9 @@ pub async fn git_commit_credited(
         .map(|author| format!("--author={}", author.signature()));
     let mut args = vec!["-m", message.as_str()];
     args.extend(author.as_deref());
-    run_git_expect_ok(workspace, "commit", &args, timeout, "commit").await?;
+    let stand_in = super::identity::stand_in(workspace, credit, timeout).await?;
+    let env = super::identity::env(stand_in.as_ref());
+    run_git_env_expect_ok(workspace, "commit", &args, &env, timeout, "commit").await?;
 
     let sha_output =
         run_git_expect_ok(workspace, "rev-parse", &["HEAD"], timeout, "rev-parse HEAD").await?;
