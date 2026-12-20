@@ -4,6 +4,7 @@
 //!
 //! - [`flow`]: plan, build, ship, as pure stages.
 //! - [`hooks`]: where the event loop applies them.
+//! - [`follow_on`]: where an assignment leaves its member's flow.
 //! - [`review`]: plan-only work (`/plan`), its plan waiting for the user.
 //! - [`observe`]: every push any agent makes, from its tool results.
 //! - [`turn`]: what one turn did: the plan it wrote, the pushes it made.
@@ -17,6 +18,7 @@
 
 mod conflicts;
 pub(crate) mod flow;
+pub(crate) mod follow_on;
 pub(crate) mod hooks;
 pub(crate) mod live;
 pub(crate) mod notes;
@@ -42,8 +44,12 @@ pub(crate) use flow::{Flows, Stage};
 /// `<channel>` block.
 pub(crate) const FACTORY_RULES: &str = "<software_factory>
 Every task you are given runs plan, then build, then ship, on its own:
-- Your first turn on a task plans it: research, then write the plan with `create_plan`. Once \
+- Your first turn on a new task plans it: research, then write the plan with `create_plan`. Once \
 the plan exists it is built right away; nobody approves it, so don't ask whether to start.
+- You are never locked in plan mode. When a task needs no plan (it is small and clear, you were \
+told to build or ship, or its work is done and only has to be committed or shipped), call \
+`exit_plan_mode` and do it in the same turn. Work your coordinator adds to a task you have \
+starts in build mode; call `enter_plan_mode` first when it is large or unclear enough to plan.
 - A task marked plan only stops after the plan: it waits for the user's review, and is built once the user proceeds, with their edits if they made any.
 - Ask a question only when a wrong guess could cause harm, lose data, or leave major \
 inconsistencies. Otherwise pick the safe, conventional default, say which in the plan or report, \
@@ -90,6 +96,15 @@ mod tests {
         assert!(rules.contains("never merge a PR yourself"), "{rules}");
         assert!(rules.contains("publish_port"), "{rules}");
         assert!(rules.contains("plan only stops after the plan"), "{rules}");
+    }
+
+    #[test]
+    fn the_rules_name_the_members_own_way_in_and_out_of_plan_mode() {
+        let rules = super::FACTORY_RULES;
+        assert!(rules.contains("never locked in plan mode"), "{rules}");
+        assert!(rules.contains("`exit_plan_mode`"), "{rules}");
+        assert!(rules.contains("`enter_plan_mode`"), "{rules}");
+        assert!(rules.contains("starts in build mode"), "{rules}");
     }
 
     #[test]

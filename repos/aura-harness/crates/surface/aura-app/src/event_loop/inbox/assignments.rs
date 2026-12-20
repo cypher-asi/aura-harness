@@ -162,6 +162,7 @@ async fn assign_now(
         todo: args.todo_id.as_deref(),
         delivery: args.delivery,
         fresh,
+        follows_on: !fresh && !plan_only,
         ..Letter::new(InboxKind::Assignment, &text)
     };
     let sent = super::plan_only::send_assignment(hub, &circle, &peer, letter, plan_only);

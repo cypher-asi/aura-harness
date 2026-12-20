@@ -257,3 +257,80 @@ async fn plain_work_still_builds_right_after_its_plan() {
     assert!(state.hub.factory_flows.reviews().is_empty());
     assert_eq!(state.hub.factory_flows.stage(member), None);
 }
+
+#[tokio::test]
+async fn a_member_that_leaves_plan_mode_itself_builds_and_its_channel_hears_the_review_ended() {
+    use crate::event_loop::mode_tools::ModeToolKind;
+    use crate::event_loop::modes::self_switch;
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    let mut setup = setup(&fixture, &mut state).await;
+    let member = setup.member;
+    assign_and_run(&fixture, &mut state, &mut done, &mut setup, true).await;
+    let _ = drain(&mut commands);
+
+    // It is told to wait for the review, but it is never locked in.
+    let left = self_switch::handle(&mut state, member, ModeToolKind::Exit).await;
+    let left = left.expect("it may always leave");
+    assert_eq!(left.mode, PermissionMode::Agent);
+    assert!(left.text.contains("no longer waits"), "{}", left.text);
+
+    assert_eq!(state.hub.mode_of(member), PermissionMode::Agent);
+    assert_eq!(state.hub.factory_flows.stage(member), Some(Stage::Building));
+    assert!(state.hub.factory_flows.review_of(member).is_none());
+    assert!(state.hub.factory_flows.reviews().is_empty(), "no card left");
+    assert!(self_switch::left_review_post("Footer").contains("Footer"));
+    let told = "its plan no longer waits for your review";
+    let shown = drain(&mut commands);
+    assert!(
+        shown
+            .iter()
+            .any(|(_, command)| format!("{command:?}").contains(told)),
+        "the channel hears it under the member's name: {shown:?}"
+    );
+}
+
+#[tokio::test]
+async fn more_work_revises_a_plan_under_review_and_a_fresh_task_ends_the_review() {
+    use crate::event_loop::inbox::{assign, AssignArgs};
+    let (fixture, _commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    let mut setup = setup(&fixture, &mut state).await;
+    let member = setup.member;
+    assign_and_run(&fixture, &mut state, &mut done, &mut setup, true).await;
+
+    // The coordinator passes the user's changes on: the plan is revised
+    // and reviewed again, never built. Only the user starts that build.
+    assign_and_run(&fixture, &mut state, &mut done, &mut setup, false).await;
+    assert_eq!(
+        state.hub.factory_flows.stage(member),
+        Some(Stage::Reviewing)
+    );
+    assert_eq!(state.hub.mode_of(member), PermissionMode::Plan);
+    assert!(!built(&user_texts(&state, member)), "nothing built");
+
+    // A fresh task that is not plan only is other work: the old review
+    // goes as it is sent, so its plan is built right after it is written.
+    let args = AssignArgs {
+        to: Some(code(&fixture, member).to_lowercase()),
+        subject: "Signup".to_string(),
+        prompt: BRIEF.to_string(),
+        fresh: Some(true),
+        ..AssignArgs::default()
+    };
+    assign(&fixture.hub, setup.coordinator, args).await.unwrap();
+    assert!(state.hub.factory_flows.review_of(member).is_none());
+    assert!(state.hub.factory_flows.reviews().is_empty());
+    let fresh = std::iter::from_fn(|| setup.notices.try_recv().ok())
+        .find(|notice| notice.to == member)
+        .expect("the fresh task");
+    notices::handle_notice(&mut state, fresh).await;
+    run_out(&mut state, &mut done, member).await;
+    assert!(built(&user_texts(&state, member)), "built with no review");
+    assert!(state.hub.factory_flows.reviews().is_empty());
+    assert_ne!(state.hub.mode_of(member), PermissionMode::Plan);
+}

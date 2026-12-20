@@ -105,6 +105,11 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "web_search"
         | "web_fetch" => C::Invoke,
 
+        // The caller's own work mode. They must pass in plan mode, or
+        // an agent there could never leave it: the event loop decides
+        // what each may do (aura-app's `mode_tools`).
+        "enter_plan_mode" | "exit_plan_mode" => C::Invoke,
+
         _ => return queue_tool_class(tool),
     };
     Some(class)
@@ -210,6 +215,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_agent_in_plan_mode_may_call_the_tools_that_change_its_mode() {
+        for tool in ["enter_plan_mode", "exit_plan_mode"] {
+            assert_eq!(tool_mode_class(tool), Some(ToolModeClass::Invoke));
+            let call = ToolCall::new(tool, serde_json::json!({}));
+            for mode in [Agent, Plan] {
+                let policy = Policy::new(PolicyConfig::default().with_mode(mode));
+                assert!(policy.check_mode(&call).is_none(), "{tool} in {mode:?}");
+            }
+        }
+        // What plan mode holds back is still held back.
+        let ship = ToolCall::new("git_ship", serde_json::json!({}));
+        let policy = Policy::new(PolicyConfig::default().with_mode(Plan));
+        assert!(policy.check_mode(&ship).is_some());
     }
 
     #[test]
