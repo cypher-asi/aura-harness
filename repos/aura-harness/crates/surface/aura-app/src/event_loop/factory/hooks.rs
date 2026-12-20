@@ -66,7 +66,7 @@ pub(crate) fn on_assignment(state: &LoopState<'_>, agent: AgentId) {
 
 /// Whether `agent` is a channel member that works on tasks: any member
 /// but the coordinator, which hands them out.
-fn takes_tasks(hub: &AgentHub, agent: AgentId) -> bool {
+pub(crate) fn takes_tasks(hub: &AgentHub, agent: AgentId) -> bool {
     if !lock(&hub.channel_members).contains(&agent) {
         return false;
     }

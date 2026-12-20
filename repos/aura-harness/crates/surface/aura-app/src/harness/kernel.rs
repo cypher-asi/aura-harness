@@ -84,7 +84,7 @@ impl KernelParts {
     }
 
     /// Register the tools that act through the hub: channel work, the
-    /// queue, members, the model picker and `load_skill`.
+    /// queue, members, the model picker, the mode tools and `load_skill`.
     fn register_hub_tools(&self, executor: &mut ToolExecutor) {
         executor.register(Box::new(event_loop::AssignTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::QueueStatusTool::new(self.hub.clone())));
@@ -119,6 +119,9 @@ impl KernelParts {
                 self.hub.clone(),
                 kind,
             )));
+        }
+        for kind in event_loop::ModeToolKind::ALL {
+            executor.register(Box::new(event_loop::ModeTool::new(self.hub.clone(), kind)));
         }
         executor.register(Box::new(event_loop::ManageMembersTool::new(
             self.hub.clone(),

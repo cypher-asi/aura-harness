@@ -123,7 +123,7 @@ impl AgentHub {
         }
         if self.mode_of(agent) == PermissionMode::Plan {
             prompt.push_str("\n\n");
-            prompt.push_str(&plan_mode::render(self.plan_build(agent)));
+            prompt.push_str(&self.plan_mode_prompt(agent));
         }
         if let Some(channel) = crate::event_loop::channels::channel_prompt(self, agent) {
             prompt.push_str("\n\n");
@@ -132,5 +132,13 @@ impl AgentHub {
         }
         let prompt = prompt.trim();
         (!prompt.is_empty()).then(|| prompt.to_string())
+    }
+
+    /// The plan-mode instructions of a turn of `agent`, as its plan gets
+    /// built ([`Self::plan_build`]), naming the way out of plan mode
+    /// when the agent has one of its own (`exit_plan_mode`).
+    pub(crate) fn plan_mode_prompt(&self, agent: AgentId) -> String {
+        let own = crate::event_loop::modes::self_switch::switches_own_mode(self, agent);
+        plan_mode::render(self.plan_build(agent), own)
     }
 }

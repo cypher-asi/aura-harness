@@ -110,6 +110,11 @@ fn tool_state(
             ToolState::Allow
         };
     }
+    if tool == super::mode_tools::EXIT_PLAN_MODE_TOOL_NAME {
+        // Where calls ask, so does leaving plan mode for the mode that
+        // edits: the user's answer is their go for the plan.
+        return ToolState::Ask;
+    }
     match class {
         Some(ToolModeClass::Read | ToolModeClass::Invoke) => ToolState::Allow,
         _ => ToolState::Ask,
@@ -394,5 +399,6 @@ pub(super) async fn warn_if_unconfined(state: &LoopState<'_>, agent_id: AgentId)
         .await;
 }
 
+pub(crate) mod self_switch;
 #[cfg(test)]
 mod tests;

@@ -239,7 +239,7 @@ async fn a_planner_builds_and_ships_the_plan_it_writes_without_being_asked() {
     let planning = (fixture.sent_by(planner).into_iter())
         .find(|sent| sent.system.contains("<plan_mode>"))
         .expect("a model call in plan mode");
-    assert!(planning.system.contains(&render(Build::RightAway)));
+    assert!(planning.system.contains(&render(Build::RightAway, true)));
     let notes = notes_to(&drain(&mut commands), planner);
     let ready = (notes.iter())
         .find(|note| note.starts_with("Plan ready: Login form"))
