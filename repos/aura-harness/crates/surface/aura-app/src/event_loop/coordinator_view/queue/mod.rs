@@ -151,6 +151,7 @@ pub(crate) fn queue_status(read: &QueueRead<'_>, query: &QueueQuery, now: DateTi
         "recent_landings": recent_landings(&newest),
         "runner": read.runner.map(RunnerLiveness::json),
         "processor": processor_json(page.claims.as_ref()),
+        "lease_released": page.lease_releases.last().map(super::lease::view::release_json),
     })
 }
 
@@ -313,6 +314,7 @@ mod hold_tests {
             paused: None,
             cleared: None,
             claims: None,
+            lease_releases: Vec::new(),
         }
     }
 
@@ -345,5 +347,27 @@ mod hold_tests {
         let status = queue_status(&read(&page), &QueueQuery::default(), Utc::now());
         assert!(status["hold"].is_null());
         assert!(!status["broken"].is_null());
+    }
+
+    #[test]
+    fn queue_status_shows_the_newest_lease_release() {
+        let mut page = page_holding(HoldKind::Runner);
+        let status = queue_status(&read(&page), &QueueQuery::default(), Utc::now());
+        assert!(status["lease_released"].is_null());
+        for by in ["user", "COO2"] {
+            page.lease_releases
+                .push(aura_exec_merge_queue::LeaseRelease {
+                    by: by.to_string(),
+                    reason: "cut off by a restart".to_string(),
+                    at: Utc::now(),
+                    holder: "hub:a:b".to_string(),
+                    epoch: 3,
+                    renewed_at: Utc::now(),
+                    expires_at: Utc::now(),
+                });
+        }
+        let status = queue_status(&read(&page), &QueueQuery::default(), Utc::now());
+        assert_eq!(status["lease_released"]["by"], "COO2");
+        assert_eq!(status["lease_released"]["holder"], "hub:a:b");
     }
 }

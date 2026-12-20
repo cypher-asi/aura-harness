@@ -26,6 +26,7 @@
 //!   ([`plan_holds`]), so the coordinator stops sending work into it.
 
 pub(crate) mod actions;
+pub(crate) mod lease;
 pub(crate) mod machines;
 pub(crate) mod member_log;
 pub(crate) mod members;
@@ -116,6 +117,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     ]
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
+    .chain([lease::lease_definition(), lease::release_definition()])
     .chain(machines::definitions().into_iter().chain(work::definitions()))
     .chain([
         member_log::definition(),
