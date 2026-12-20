@@ -37,8 +37,11 @@ pub(super) struct Claim {
 }
 
 impl Claim {
-    /// Managed VM names and owner tags use 32 and 8 hex digits of the
-    /// same owner hash. Legacy agent names don't encode that tag.
+    /// Managed VM names (`aura-vm-<hash>` for slot 0, `-<n>` after it for
+    /// every further slot) and owner tags use 32 and 8 hex digits of the
+    /// same owner hash; the name rule is the hub's own
+    /// ([`aura_engine_cloud::vm_names`]). Legacy agent names don't encode
+    /// that tag.
     fn can_seed_workspace(&self) -> bool {
         if self.role != Some(NodeRole::Agent) || self.expires_at.is_none() {
             return false;
@@ -46,12 +49,8 @@ impl Claim {
         if self.node_id.starts_with("aura-agent-") {
             return true;
         }
-        let Some(hash) = self.node_id.strip_prefix("aura-vm-") else {
-            return false;
-        };
-        hash.len() == 32
-            && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            && self.owner.as_deref() == Some(&hash[..8])
+        aura_engine_cloud::vm_names::owner_hash(&self.node_id)
+            .is_some_and(|hash| self.owner.as_deref() == Some(&hash[..8]))
     }
 }
 

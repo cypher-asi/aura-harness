@@ -58,6 +58,13 @@ fn managed_seed_requires_a_canonical_vm_id() {
         "aura-vm-0123abcd4567ef890123456789abcdef0",
         "aura-vm-0123abcd4567ef890123456789abcdeF",
         "aura-vm-0123abcd4567ef890123456789abcdeg",
+        "aura-vm-0123abcd4567ef890123456789abcdef-0",
+        "aura-vm-0123abcd4567ef890123456789abcdef-01",
+        "aura-vm-0123abcd4567ef890123456789abcdef-32768",
+        "aura-vm-0123abcd4567ef890123456789abcdef-",
+        "aura-vm-0123abcd4567ef890123456789abcdef--1",
+        "aura-vm-0123abcd4567ef890123456789abcdef-1-2",
+        "aura-vm-0123abcd4567ef890123456789abcdef-1a",
     ] {
         let mut grant = managed_claim();
         grant.node_id = id.into();
@@ -67,6 +74,20 @@ fn managed_seed_requires_a_canonical_vm_id() {
             Err(StatusCode::FORBIDDEN),
             "{id}"
         );
+    }
+}
+
+/// Slot `-N` VMs are what the API places every member after the first on;
+/// their seed upload was refused with 403 while the node knew slot 0 only.
+#[test]
+fn managed_seed_opens_for_every_slot_name() {
+    let node = node();
+    let token = bearer("node-token-0123456789");
+    for suffix in ["-1", "-3", "-64", "-32767"] {
+        let mut grant = managed_claim();
+        grant.node_id = format!("{}{suffix}", grant.node_id);
+        node.apply_claim(grant, 8080);
+        assert_eq!(node.authorize(&token, SEED), Ok(Caller::Hub), "{suffix}");
     }
 }
 
