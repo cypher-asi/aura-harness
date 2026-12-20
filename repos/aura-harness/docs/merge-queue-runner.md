@@ -1105,6 +1105,25 @@ that could leak from a public repo.
   lease. Clocks only decide when a lease may be taken over.
 - **Release.** The holder pushes a lease commit with `expires_at` in the
   past, again as a compare and swap.
+- **Release by hand.** A channel's coordinator may release a lease whose
+  holder stopped renewing it (`queue_release_lease {reason}`, after
+  `queue_lease` reads it `stale`): the same compare and swap to the same
+  owner and epoch dated expired, on the sha read, made only while the
+  lease still says what was judged. A holder is `live` while it renewed
+  within 4 minutes (it renews every 15 s while waiting and every minute
+  in a run), `stale` after that, and `expired` once past `expires_at`
+  plus the skew. A live holder is always refused, testing or not, and an
+  expired lease needs no release. The queue waiting on the lease claims
+  it at once, not a poll later. Each release is kept in the queue file
+  (the newest 20) with who, why, whose lease and when it was last
+  renewed, written to the swarm journal, shown on the QUEUE tab until a
+  merge lands after it and in `queue_status` (`lease_released`), and told
+  to the owners of the waiting entries
+  (`lease/release.rs`, `lease/standing.rs`, `processor/lease_release.rs`).
+- **Since when it is free.** A queue waiting on another holder says when
+  the lease is free to take, not only when it runs out: `held by X until
+  00:45 UTC, free to take from 00:47 UTC unless renewed`. At 00:46 it is
+  still held: the skew margin is part of the wait.
 - **Never held for good.** A holder that stops renewing without
   releasing (a crash, a machine gone, a hub closed) loses the lease at
   `expires_at` plus the skew: the next claim of any other owner that may
@@ -1121,7 +1140,12 @@ that could leak from a public repo.
   full 12 minutes for it (2026-12-03: q819 landed by the hub at 20:55:30,
   the app restarted, and the runner started q827 only at 21:10:44). Now
   the restarted hub's first claim lets go of that lease, and the runner
-  lands within a poll (§12).
+  lands within a poll (§12). Since hub owners carry a session id
+  (`hub:<session>:<checkout tag>`, from the fenced handoff), a restarted
+  hub is a new owner and this hand-back no longer fires: the restarted
+  hub waits the ttl plus the skew for its earlier run's lease, unless a
+  coordinator releases it by hand (2026-12-20, run r125). Keeping the
+  session id in the queue dir, so a restart reuses it, is the follow-up.
 - **One hub queue per repo.** A hub opens one queue, and so one
   `RunnerHook` and one lease owner, per repo: separate clones of the repo
   share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
@@ -1851,6 +1875,15 @@ Each step is its own PR through the queue:
   or expired past the skew is left alone, so polls don't push it again.
   It assumes no two hubs share an owner, as the lease already does: two
   hubs of one owner would each renew the other's lease.
+- **A stale lease may be released by hand; a live one never** (COO2's
+  ask after the 2026-12-20 stall). `queue_release_lease` refuses every
+  holder that renewed within 4 minutes, testing or idle, with no force:
+  releasing a live idle holder gains nothing (it takes the lease back on
+  its next renewal), and a managed runner never takes an expired lease
+  back, so releasing it would stop landing. A stuck run is the stall
+  watchdog's to cut off. The release is the holder's own release made by
+  someone else, so at most one queue holds the lease and none lands
+  without it. An expired lease is not released: it is free already.
 - **This repo tests up to 4 entries together** (`batch = 4`). Four is
   §7's pick: at 5 to 10% of entries failing their checks it brings test
   runs per entry down to 0.44 to 0.60, nearly what 8 gets, while each

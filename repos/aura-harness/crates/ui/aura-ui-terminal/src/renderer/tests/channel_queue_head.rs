@@ -118,6 +118,24 @@ fn test_a_held_queue_says_who_held_it_and_offers_resume() {
 }
 
 #[test]
+fn test_a_lease_released_by_hand_shows_after_the_hold() {
+    let mut app = queue_app();
+    send_queue(
+        &mut app,
+        MergeQueueView {
+            paused: Some("COO2".to_string()),
+            lease_released: Some("lease of hub:5b72 released by COO2 00:47: stale".to_string()),
+            ..zode_queue()
+        },
+    );
+    let said = target_line(&app, 240).to_string();
+    assert!(
+        said.contains("held by COO2 · lease of hub:5b72 released by COO2 00:47: stale"),
+        "{said}"
+    );
+}
+
+#[test]
 fn test_a_broken_target_shows_a_failed_dot_and_broken_with_its_reason() {
     let theme = test_theme();
     let mut app = queue_app();

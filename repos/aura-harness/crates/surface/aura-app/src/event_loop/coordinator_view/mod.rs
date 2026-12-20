@@ -26,6 +26,7 @@
 //!   ([`plan_holds`]), so the coordinator stops sending work into it.
 
 pub(crate) mod actions;
+pub(crate) mod lease;
 pub(crate) mod machines;
 pub(crate) mod member_log;
 pub(crate) mod members;
@@ -101,23 +102,14 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
                 }
             }),
         ),
-        ToolDefinition::new(
-            CHANNEL_TASKS_TOOL_NAME,
-            "Read your channel's tasks as its to-do drawer shows them (each with its agent, \
-             state, plan and progress) and where each member is in the factory (planning, \
-             building, shipping) with the plan it builds. Read-only.",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "limit": {"type": "integer", "minimum": 1, "maximum": tasks::MAX_LIMIT, "description": "Most tasks listed (default 40)."}
-                }
-            }),
-        ),
+        channel_tasks_definition(),
     ]
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
     .chain(machines::definitions().into_iter().chain(work::definitions()))
     .chain([
+        lease::lease_definition(),
+        lease::release_definition(),
         member_log::definition(),
         members::definition(),
         runner::definition(),
@@ -125,6 +117,22 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
         super::local_git::tool::definition(),
     ])
     .collect()
+}
+
+/// The `channel_tasks` tool's definition.
+fn channel_tasks_definition() -> ToolDefinition {
+    ToolDefinition::new(
+        CHANNEL_TASKS_TOOL_NAME,
+        "Read your channel's tasks as its to-do drawer shows them (each with its agent, \
+         state, plan and progress) and where each member is in the factory (planning, \
+         building, shipping) with the plan it builds. Read-only.",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": tasks::MAX_LIMIT, "description": "Most tasks listed (default 40)."}
+            }
+        }),
+    )
 }
 
 /// The channel `caller` coordinates, unless it coordinates none.
