@@ -4,10 +4,121 @@
 pub use aura_core_types::attachments::AttachmentKind;
 use aura_core_types::attachments::{AttachmentRef, UploadId};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// A file or image the user attached to a message, with its bytes.
+/// Where an attachment's bytes are until its message is stored.
+///
+/// Files have no size limit (the user's decision; see
+/// `aura_core_types::attachments`), so a file is never read into the UI:
+/// it is named by its path and copied from disk when its message is
+/// stored. Only what is small or has no file (an image the model sees,
+/// anything pasted) is carried as bytes.
+///
+/// A [`Self::File`] never serializes and is never deserialized: over a
+/// network a path would name a file on the other side, so a client can't
+/// make a hub read one of the hub's own files.
+#[derive(Clone, PartialEq, Eq)]
+pub enum AttachmentData {
+    /// Bytes in memory, shared so the event can be cloned cheaply
+    Bytes(Arc<[u8]>),
+    /// A file on this computer, copied from there when the message is
+    /// stored
+    File {
+        /// Where it is
+        path: PathBuf,
+        /// Its size when it was attached
+        bytes: u64,
+    },
+}
+
+impl AttachmentData {
+    /// Size in bytes.
+    #[must_use]
+    pub fn len(&self) -> u64 {
+        match self {
+            Self::Bytes(data) => data.len() as u64,
+            Self::File { bytes, .. } => *bytes,
+        }
+    }
+
+    /// Whether there is nothing in it.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The bytes, when they are in memory.
+    #[must_use]
+    pub const fn as_bytes(&self) -> Option<&Arc<[u8]>> {
+        match self {
+            Self::Bytes(data) => Some(data),
+            Self::File { .. } => None,
+        }
+    }
+
+    /// The file it is copied from, when it is one on this computer.
+    #[must_use]
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Bytes(_) => None,
+            Self::File { path, .. } => Some(path),
+        }
+    }
+}
+
+impl std::fmt::Debug for AttachmentData {
+    // The bytes are megabytes; say how many there are.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bytes(data) => write!(f, "Bytes({})", data.len()),
+            Self::File { path, bytes } => f
+                .debug_struct("File")
+                .field("path", path)
+                .field("bytes", bytes)
+                .finish(),
+        }
+    }
+}
+
+impl From<Vec<u8>> for AttachmentData {
+    fn from(data: Vec<u8>) -> Self {
+        Self::Bytes(data.into())
+    }
+}
+
+impl From<&[u8]> for AttachmentData {
+    fn from(data: &[u8]) -> Self {
+        Self::Bytes(data.into())
+    }
+}
+
+impl From<Arc<[u8]>> for AttachmentData {
+    fn from(data: Arc<[u8]>) -> Self {
+        Self::Bytes(data)
+    }
+}
+
+impl Serialize for AttachmentData {
+    // Bytes keep the shape they always had on the wire; a path is refused.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Bytes(data) => data.serialize(serializer),
+            Self::File { .. } => Err(serde::ser::Error::custom(
+                "a file attached by its path stays on this computer",
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AttachmentData {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Arc::<[u8]>::deserialize(deserializer).map(Self::Bytes)
+    }
+}
+
+/// A file or image the user attached to a message, with its bytes or
+/// where they are.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Attachment {
     /// Image (shown to the model) or file (put in the agent's workspace)
@@ -17,8 +128,8 @@ pub struct Attachment {
     /// MIME type: `image/png`, `image/jpeg`, `image/gif` or `image/webp`
     /// for an image, else the file's (or `application/octet-stream`)
     pub media_type: String,
-    /// The bytes, shared so the event can be cloned cheaply
-    pub data: Arc<[u8]>,
+    /// The bytes, or the file they are copied from
+    pub data: AttachmentData,
     /// Number of its chip in the message's text (`[image 2]`)
     pub label: usize,
 }
@@ -26,7 +137,7 @@ pub struct Attachment {
 impl Attachment {
     /// Size in bytes.
     #[must_use]
-    pub fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> u64 {
         self.data.len()
     }
 
@@ -45,6 +156,7 @@ impl std::fmt::Debug for Attachment {
             .field("name", &self.name)
             .field("media_type", &self.media_type)
             .field("bytes", &self.data.len())
+            .field("from_file", &self.data.path().is_some())
             .field("label", &self.label)
             .finish_non_exhaustive()
     }
@@ -121,12 +233,13 @@ impl AttachmentView {
             kind: attachment.kind,
             name: attachment.name.clone(),
             media_type: attachment.media_type.clone(),
-            bytes: attachment.bytes() as u64,
+            bytes: attachment.bytes(),
             label: attachment.label,
             workspace_path: String::new(),
             local_path: None,
             preview: (attachment.kind == AttachmentKind::Image)
-                .then(|| Arc::clone(&attachment.data)),
+                .then(|| attachment.data.as_bytes().cloned())
+                .flatten(),
             state: UploadState::Pending,
         }
     }
@@ -214,7 +327,7 @@ mod tests {
             kind: AttachmentKind::Image,
             name: "a.png".to_string(),
             media_type: "image/png".to_string(),
-            data: Arc::from(vec![7_u8; 1000]),
+            data: vec![7_u8; 1000].into(),
             label: 1,
         };
         let debug = format!("{attachment:?}");
@@ -223,13 +336,65 @@ mod tests {
         assert_eq!(attachment.chip(), "[image 1]");
     }
 
+    fn by_path(bytes: u64) -> Attachment {
+        Attachment {
+            kind: AttachmentKind::File,
+            name: "disk.img".to_string(),
+            media_type: "application/octet-stream".to_string(),
+            data: AttachmentData::File {
+                path: PathBuf::from("/home/user/disk.img"),
+                bytes,
+            },
+            label: 1,
+        }
+    }
+
+    #[test]
+    fn a_file_by_path_knows_its_size_without_its_bytes() {
+        let big = by_path(300 * 1024 * 1024);
+        assert_eq!(big.bytes(), 300 * 1024 * 1024);
+        assert_eq!(big.data.as_bytes(), None);
+        assert_eq!(big.data.path(), Some(Path::new("/home/user/disk.img")));
+        let view = AttachmentView::unsent(&big);
+        assert!(view.is_pending());
+        assert_eq!(view.bytes, 300 * 1024 * 1024);
+        assert_eq!(view.preview, None);
+        let debug = format!("{big:?}");
+        assert!(debug.contains("from_file: true"), "{debug}");
+        assert!(!debug.contains("/home/user"), "{debug}");
+    }
+
+    #[test]
+    fn a_path_never_serializes_and_bytes_keep_their_shape() {
+        // A path would name a file on whoever reads it.
+        assert!(serde_json::to_string(&by_path(1)).is_err());
+        let bytes = Attachment {
+            data: vec![1_u8, 2, 3].into(),
+            ..by_path(0)
+        };
+        let json = serde_json::to_value(&bytes).unwrap();
+        assert_eq!(json["data"], serde_json::json!([1, 2, 3]));
+        let back: Attachment = serde_json::from_value(json).unwrap();
+        assert_eq!(back, bytes);
+        // Nothing a peer sends reads as a path.
+        for data in [
+            serde_json::json!({"path": "/etc/passwd", "bytes": 1}),
+            serde_json::json!({"File": {"path": "/etc/passwd", "bytes": 1}}),
+            serde_json::json!("/etc/passwd"),
+        ] {
+            let mut sent = serde_json::to_value(&bytes).unwrap();
+            sent["data"] = data;
+            assert!(serde_json::from_value::<Attachment>(sent).is_err());
+        }
+    }
+
     #[test]
     fn an_unsent_view_is_pending_and_keeps_an_images_bytes() {
         let image = Attachment {
             kind: AttachmentKind::Image,
             name: "a.png".to_string(),
             media_type: "image/png".to_string(),
-            data: Arc::from(vec![7_u8; 10]),
+            data: vec![7_u8; 10].into(),
             label: 1,
         };
         let view = AttachmentView::unsent(&image);

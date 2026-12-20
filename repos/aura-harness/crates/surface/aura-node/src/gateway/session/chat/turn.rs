@@ -114,7 +114,9 @@ async fn prepare_turn_context(
     let tool_config = skill_tool_config(session, ctx);
     let kernel = build_turn_kernel(session, ctx, &tool_config, outbound_tx, cancel_token).await?;
     // After the kernel: stored attachments go in its agent's workspace.
-    let user = build_user_message(&msg, &kernel.agent_workspace()).await?;
+    // Files the hub sent ahead of the message wait in the data directory.
+    let received = super::attachments::received_uploads(&ctx.workspace_base);
+    let user = build_user_message(&msg, &kernel.agent_workspace(), &received).await?;
     session.messages.push(user.message);
     // Who the prompt is from, as the hub (or the node's own caller) says;
     // none from callers that don't say.

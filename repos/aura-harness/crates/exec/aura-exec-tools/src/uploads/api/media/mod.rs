@@ -357,7 +357,7 @@ async fn open_media(path: &Path) -> Result<(MediaFormat, tokio::fs::File, u64), 
 }
 
 /// Up to `limit` bytes from `file`, fewer only at its end.
-async fn read_chunk(
+pub(super) async fn read_chunk(
     file: &mut tokio::fs::File,
     path: &Path,
     limit: u64,
@@ -373,13 +373,13 @@ async fn read_chunk(
 
 /// Where a fetch of `dest` is written until it is whole: beside it, under
 /// a name of its own, so two fetches of one file never write each other's.
-fn partial_path(dest: &Path) -> PathBuf {
+pub(super) fn partial_path(dest: &Path) -> PathBuf {
     let mut name = std::ffi::OsString::from(".");
     name.push(dest.file_name().unwrap_or_default());
     name.push(format!(".{}.partial", uuid::Uuid::new_v4().simple()));
     dest.with_file_name(name)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

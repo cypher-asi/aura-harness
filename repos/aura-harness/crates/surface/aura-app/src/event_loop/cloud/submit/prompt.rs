@@ -7,7 +7,8 @@ use crate::event_loop::turns::Prompt;
 
 pub(super) struct ReadyTurn {
     pub(super) ask: TurnAsk,
-    pub(super) attachments: Vec<aura_core_protocol::MessageAttachment>,
+    /// The prompt's files, by where the upload store keeps them
+    pub(super) uploads: Vec<crate::cloud::hub::TurnUpload>,
     pub(super) linked: Vec<aura_core_auth::ProviderKind>,
 }
 
@@ -44,7 +45,7 @@ pub(super) async fn begin_turn(
         .insert(agent, prompt.clone());
     let ask = TurnAsk {
         resume_existing: prompt.resumes_existing(),
-        attachments: std::mem::take(&mut ready.attachments),
+        uploads: std::mem::take(&mut ready.uploads),
         origin: Some(prompt.origin),
         prompt: super::with_restore_note(agent, prompt.text),
         title_model,

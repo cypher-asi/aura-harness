@@ -57,6 +57,10 @@ cargo test                  # needs no Postgres and no zauth
 | `DELETE /v1/devices/{device_id}/commands/{command_id}` | bearer | Take a command once applied. |
 | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep the body as the caller's upload in the private Blob store (Uploads, below). |
 | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
+| `PUT /v1/uploads/{upload_id}/{name}/parts/{part}` | bearer | Store or replace one upload part before completion. |
+| `GET /v1/uploads/{upload_id}/{name}/parts/{part}` | bearer | Read one upload part as bytes. |
+| `PUT /v1/uploads/{upload_id}/{name}/manifest` | bearer | Complete the upload after all parts are stored. |
+| `GET /v1/uploads/{upload_id}/{name}/manifest` | bearer | Read the completed upload’s manifest as JSON. |
 | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads. |
 | `PUT /v1/media/{media_id}/{name}/parts/{part}` | bearer | Keep one part (at most 4 MiB) of the caller's generated media (Media, below). |
 | `PUT /v1/media/{media_id}/{name}` | bearer | Complete it with its manifest. |
@@ -108,13 +112,14 @@ token>`, the raw bytes as the body:
 - `Content-Type` (parameters and case ignored): `image/png`,
   `image/jpeg`, `image/gif` or `image/webp` for an image, at most 3.75 MiB
   (3,932,160 bytes), whose bytes must start with that format's signature;
-  `application/octet-stream` for any other file, at most 4 MiB
-  (4,194,304 bytes) on Vercel and 10 MiB as a server of its own. Any other
+  `application/octet-stream` for any other file. One request carries at
+  most 4 MiB (4,194,304 bytes) on Vercel and 10 MiB as a server of its
+  own; a larger file goes in parts (below). Any other
   type, or an image that isn't one, is 415 `UNSUPPORTED_MEDIA_TYPE`; over
   the limit is 413 `TOO_LARGE` (a `Content-Length` over it is refused
   before the body is read).
-- 201 `{"upload_id","name","bytes","content_type"}`. An upload is never
-  overwritten: a second `PUT` of the same id and name is refused by Blob
+- 201 `{"upload_id","name","bytes","content_type"}`. A single-request
+  upload is never overwritten: a second `PUT` of the same id and name is refused by Blob
   (502 `BLOB_ERROR`).
 
 **`GET /v1/uploads/{upload_id}/{name}`**, same header: 200 with the bytes
@@ -122,15 +127,39 @@ as `application/octet-stream` (`Cache-Control: private, no-store`,
 `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`), or
 404 `NOT_FOUND`.
 
-**`DELETE /v1/uploads/{upload_id}/{name}`**, same header: 204 with no
-body, whether or not the upload was there, so a retry after a lost answer
-is safe. It names only the caller's own key, so another user's upload
-with the same id and name is never touched.
+**Multipart uploads.** To stay below Vercel's 4.5 MB request cap, split the
+file into 4 MiB (4,194,304-byte) parts; the last can be shorter. There
+is no total upload size cap or per-user upload quota. Use the same bearer
+header and `/v1/uploads/{upload_id}/{name}` base path for each request:
 
-**Whose.** Each upload is kept at the Blob pathname
+1. `PUT .../parts/{part}` with the raw bytes. Number parts from 0, using
+   at most nine decimal digits. A 201 JSON receipt contains `part`, `bytes`
+   and `sha256` for that part. You can overwrite a part until the manifest
+   is written.
+2. Wait for **every part PUT to succeed** before sending `PUT .../manifest`.
+   The server does not check that all parts arrived. Send a JSON object with
+   the whole file's `bytes` (a positive `u64`) and `sha256` (64 lowercase
+   hex digits). The 201 JSON response contains `bytes`, `sha256`,
+   `part_bytes` (4194304) and `parts` (`ceil(bytes / 4194304)`). Further
+   PUTs to either the parts or the manifest return 409 `UPLOAD_COMPLETE`.
+3. `GET .../manifest` returns 200 with the manifest JSON. Fetch parts in
+   index order with `GET .../parts/{part}`; each returns 200 with the raw
+   bytes. Either GET returns 404 if the requested object is absent.
+
+**`DELETE /v1/uploads/{upload_id}/{name}`**, same header: deletes both the
+single-request upload and the completed multipart form (manifest and parts)
+for the caller's id and name. Returns 204 with no body even if the upload
+was absent. The manifest is deleted first and names the parts, so parts
+sent without a manifest (an unfinished upload), or left when a delete is
+cut short, can't be listed and stay in the store.
+
+**Whose.** Each single-request upload is kept at the Blob pathname
 `uploads/<owner>/<upload_id>/<name>`, the owner being the first 32 hex
-digits of the SHA-256 of the caller's user id (`zos_user_id`). A caller can only
-name their own uploads; another user's are 404.
+digits of the SHA-256 of the caller's user id (`zos_user_id`). A file in
+parts is kept under the same owner at
+`upload-parts/<owner>/<upload_id>/<name>/<part>` and
+`upload-parts/<owner>/<upload_id>/<name>/manifest.json`. A caller can
+only name their own uploads; another user's are 404.
 
 **Errors of their own:** 503 `UPLOADS_UNAVAILABLE` without
 `BLOB_READ_WRITE_TOKEN` (after the sign-in is checked: a caller without
@@ -139,7 +168,8 @@ wrongly, 504 `BLOB_TIMEOUT` past `AURA_API_BLOB_TIMEOUT_SECS`.
 
 **Blob.** The private protocol of `@vercel/blob` 2.9.0 (API version 13),
 as the app used it before: a `PUT` to `https://vercel.com/api/blob/`
-with the pathname, private access, no overwrite and no random suffix,
+with the pathname, private access and no random suffix (single-request
+uploads do not allow overwrite),
 confirmed by its receipt; a `GET` from
 `https://<store id>.private.blob.vercel-storage.com/<pathname>`. Both
 send the token as a bearer header marked sensitive, follow no redirect,
@@ -837,10 +867,9 @@ opens none until a route needs one.
 
 ### Limits on Vercel
 
-- **Files:** at most 4 MiB, against the app's 10 MiB. Vercel refuses
-  request bodies over 4.5 MB before the function runs, and its 20 MiB
-  beta is for Node.js, Python and Bun only. A bigger file stays on the
-  user's computer, and the message still goes (Decisions).
+- **Files:** a single file request is capped at 4 MiB on Vercel (10 MiB
+  standalone). Larger files are stored in 4 MiB parts so each request
+  stays below Vercel's 4.5 MB cap (see [Uploads](#uploads)).
 - **Images:** 3.75 MiB, as everywhere.
 - **Time:** 60 s per request (`vercel.json`), within
   `AURA_API_REQUEST_TIMEOUT_SECS` (30 s).
@@ -917,15 +946,16 @@ Choices made when this was built; each can be changed.
   through the same axum router the server uses, so nothing is ported to
   another language. The runtime is in beta on Vercel; the server binary
   stays, so leaving Vercel is a build command, not a rewrite.
-- **4 MiB files on Vercel.** Vercel Functions take request bodies of at
-  most 4.5 MB (its 20 MiB beta is for Node.js, Python and Bun only), so
-  the app's 10 MiB per file can't reach aura-api there. Files are capped
-  at 4 MiB, under that and under the 4.5 MB cap on a response, with
-  aura-api's own `TOO_LARGE`; images (3.75 MiB) are unchanged. A bigger
-  file stays on the user's computer, and the chat message still goes,
-  from the local copy. If 10 MiB matters, the next step is uploads
-  straight from the app to Blob with a short-lived client token that
-  aura-api issues.
+- **4 MiB parts on Vercel.** Vercel Functions take and return at most
+  4.5 MB per request. Keeping larger files in parts lets the desktop app
+  store and retrieve them without sending the whole file in one request.
+  The 4 MiB file limit on Vercel (10 MiB standalone) applies only to a
+  single-request upload; the 3.75 MiB image limit on that route is unchanged.
+- **No file size limit, no quota.** Decided by the user on 2026-12-20
+  ("remove limit of 10 mb for file uploads should be no limit"): a file in
+  parts has no cap on its total size or its number of parts, and no
+  per-user quota is added. Don't add a total cap back; the only sizes
+  checked are of one request body.
 - **A lazy pool on Vercel.** A cold start opens no database connection;
   the first query that needs one does. `/health` and the uploads routes
   answer while the database is down, and a database that can't be

@@ -38,4 +38,13 @@ upload_id: string | null,
 /**
  * Number of its chip in the message's text (`[file 2]`), if any.
  */
-label: number | null, };
+label: number | null, 
+/**
+ * Its size in bytes when the file went to the node ahead of the
+ * message, in parts ([`crate::cloud::UPLOAD_PART_PATH`]): `data` is
+ * then empty, and the node takes the file it received under this
+ * `upload_id` and `name`. Files have no size limit, and a message's
+ * frame does, so only a small attachment travels in `data`. `None`
+ * for one that does.
+ */
+bytes: bigint | null, };

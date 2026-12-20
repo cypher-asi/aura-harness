@@ -48,6 +48,8 @@ enum Arrived {
     HeldDue,
     /// A new channel's repo set-up ended
     RepoSetUp(Box<channels::SetUpDone>),
+    /// A message's files were staged, off the loop
+    Staged(Box<uploads::staging::Staged>),
     /// Time for startup's next step: nothing else waited
     Startup,
 }
@@ -78,6 +80,7 @@ impl Arrived {
             Self::GatherDue => "gathered messages",
             Self::HeldDue => "held members",
             Self::RepoSetUp(_) => "channel repo set up",
+            Self::Staged(_) => "attachments staged",
             Self::Startup => "startup step",
         }
     }
@@ -92,6 +95,7 @@ struct Waits {
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
     repo_setups: mpsc::UnboundedReceiver<channels::SetUpDone>,
+    staged: mpsc::UnboundedReceiver<uploads::staging::Staged>,
     sweeps: tokio::time::Interval,
 }
 
@@ -111,6 +115,7 @@ impl Waits {
             member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
             sign_in: hub.coordinated.sign_in.take().unwrap_or_else(none),
             repo_setups: hub.loop_work.repo_setups.take().unwrap_or_else(none),
+            staged: hub.loop_work.staging.take().unwrap_or_else(none),
             sweeps: sweep_timer(),
             hub,
         }
@@ -144,6 +149,7 @@ async fn next_arrival(
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
         Some(done) = waits.repo_setups.recv() => Arrived::RepoSetUp(Box::new(done)),
+        Some(staged) = waits.staged.recv() => Arrived::Staged(Box::new(staged)),
         () = hub.recovery.wave_due() => Arrived::WaveDue,
         () = hub.restart_pace.due() => Arrived::PaceDue,
         () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
@@ -263,6 +269,7 @@ async fn handle(
         Arrived::GatherDue => gather::start_due(state).await,
         Arrived::HeldDue => coordinator_view::troubles::flush_due(state).await,
         Arrived::RepoSetUp(done) => channels::handle_repo_set_up(state, *done).await,
+        Arrived::Staged(staged) => uploads::staging::arrived(state, *staged).await,
         // Run by the loop itself, with its own `startup`.
         Arrived::Startup => {}
         Arrived::Ui(event) => {

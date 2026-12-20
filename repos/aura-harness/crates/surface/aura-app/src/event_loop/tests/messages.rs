@@ -360,6 +360,7 @@ async fn mentioned_files_reach_the_model_but_the_chat_keeps_the_typed_text() {
 }
 
 mod images;
+mod staged_files;
 
 #[tokio::test]
 async fn a_harness_notice_never_attaches_files() {

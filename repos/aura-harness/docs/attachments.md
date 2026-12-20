@@ -58,14 +58,46 @@ highest one waiting. The input has no undo.
 |---|---|
 | Attachments per message | 10 |
 | Images per message | 5 |
-| One image | 3.75 MiB (5 MiB once base64-encoded, the most Anthropic takes) |
-| One other file | 10 MiB |
-| All attachments of a message | 10 MiB |
+| One image shown to the model | 3.75 MiB (5 MiB once base64-encoded, the most Anthropic takes). A larger image is attached as a file, not refused |
+| One file | No limit |
+| All attachments of a message | No limit |
 
-The total keeps a message, base64-encoded (about 13.4 MiB), under the
-16 MiB WebSocket frame a cloud agent's node takes by default. Each limit
-fails with a message naming the file and the limit
+**A file has no size limit, and neither do a message's attachments
+together.** The user decided so on 2026-12-20 ("remove limit of 10 mb for
+file uploads should be no limit"); both used to be 10 MiB. The decision
+overrides the repo rule about size limits on reads and writes for this
+path. Do not add a size cap back, here or in any layer below. The count
+limits fail with a message naming the limit
 (`aura_core_types::attachments::check_limits`).
+
+What makes that safe is how the bytes travel: a file is never held whole
+in memory.
+
+| Step | How a file moves |
+|---|---|
+| Attaching | A file up to 3.75 MiB is read, to show it as an image when it is one. A larger one is not read: the message carries its path and size (`AttachmentData::File`), so the UI neither stalls nor grows |
+| Storing | The app copies it from where it is into its upload store in 1 MiB steps, on a task of its own, not on the event loop. What the user sends the same agent meanwhile waits behind it, in order (`event_loop/uploads/staging.rs`) |
+| A local agent | Copied from the store to the workspace in 1 MiB steps (`place_file_in_workspace`) |
+| A cloud agent | Sent to its machine before the prompt, in 1 MiB parts (below) |
+| aura-api | Kept in 4 MiB parts, sent in the background (below) |
+
+Only an image the model sees is read into memory, and 3.75 MiB bounds
+it. File work has 30 seconds plus one second per MiB; a copy that fails
+or runs out of time removes what it wrote. A test holds the app to it:
+`cargo test -p aura-exec-tools --test upload_memory` moves a 64 MiB file
+under the heap profiler and fails if the peak heap passes 8 MiB
+(`-- --ignored --nocapture` does it with 300 MiB).
+
+What still bounds a file, none of it ours to remove:
+
+| Where | Cap | What the user sees |
+|---|---|---|
+| This computer's disk | Its free space, twice the file (the store's copy and the workspace's) | `Message not sent: <path>: No space left on device` |
+| A cloud member's disk | Its free space, twice the file while it is moved | The turn fails: `Attachment <name> was not sent: ... 507 Insufficient Storage` |
+| A cloud member's node from before parts | 10 MiB a message, in one frame | The turn fails saying its machine runs an older Aura; the hub updates the node at once, and the message goes when sent again |
+| Vercel, for aura-api | 4.5 MB a request | Nothing: files go in 4 MiB parts |
+| Vercel Blob, the store plan's quota | The plan's | A chat warning `Attachments kept on this computer only: ...`; the message still goes |
+| A hub on another machine (`aura-ui-wire`) | 1 MiB a frame, and a path names nothing there | `Message not sent: attachments this large can't be sent to a hub on another machine yet.` Attaching through a remote hub was never built; this used to be dropped without a word |
 
 ## Names and folders
 
@@ -92,13 +124,18 @@ Writes go through `aura_exec_tools::uploads`:
   dot, which no attachment's does, and it never goes to a workspace. A
   thumbnail that can't be made is logged and the message goes all the
   same.
-- `place_in_workspace` writes the agent's copy. The `.aura` and `uploads`
+- `place_in_workspace` (bytes) and `place_file_in_workspace` (a file,
+  copied in steps) write the agent's copy. The `.aura` and `uploads`
   folders are made one at a time, each checked to resolve inside the
   workspace; the upload's folder must be a real folder right under the
   uploads folder; and the file is written to a temporary name and renamed
   into place, so a symlink at any step can't redirect the write.
-- File work runs on the blocking pool under a 30 second timeout, and every
-  error names its path.
+- File work runs on the blocking pool under a timeout of 30 seconds plus
+  one second per MiB copied, and every error names its path.
+- `UploadStore::read` loads an upload whole and is for what must be in
+  memory (an image for the model): it refuses one over 10 MiB
+  (`MAX_IN_MEMORY_BYTES`), which is not a limit on uploads but the line
+  past which an upload is only moved as a file (`ensure_local`).
 
 ## Durable copies: aura-api
 
@@ -112,30 +149,38 @@ zauth itself (its keys, then its introspection).
 | What | How |
 |---|---|
 | Where | `AURA_API_URL`, else `https://api.aura.ai`, the hosted aura-api (`docs/configuration.md`) |
-| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <ZID token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
-| Read back | `GET /v1/uploads/<upload id>/<name>`, same header |
+| Upload, up to 4 MiB | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <ZID token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
+| Upload, over 4 MiB | `PUT .../parts/<n>` for each 4 MiB part, read from disk one at a time, then `PUT .../manifest` with the file's size and SHA-256. No cap on the total |
+| Read back | `GET /v1/uploads/<upload id>/<name>`, same header; for a file in parts, `GET .../manifest` then each `GET .../parts/<n>`, written to disk and checked against the SHA-256 before it takes its name |
 | Whose | aura-api keeps each user's uploads apart: one user can't read another's |
-| Limits | aura-api's: an image at most 3.75 MiB, as the app's own; a file at most 4 MiB on Vercel, whose functions take no bigger body (the app's own is 10 MiB: a bigger file stays on this computer, and the message still goes) |
-| Timeouts | 60 s a call, 10 s to connect, on the app; aura-api's own on its Blob call |
+| Limits | None on a file's size, and no per-user quota. One request carries at most 4 MiB, because a Vercel Function takes no bigger body; that is why large files go in parts |
+| Timeouts | 60 s a call (one request of at most 4 MiB), 10 s to connect, on the app; aura-api's own on its Blob call |
 
 `aura-exec-tools::uploads` does it: `UploadApi` (the origin and a
 `SignIn` that gives the bearer token at each call) on an `UploadStore`.
-`stage_all` writes the local copy; `copy_to_api` sends each file;
-`read` reads the local copy, else aura-api's; `ensure_durable` checks
-the two match before an upload is forwarded, and gives aura-api its copy
-when it has none.
+`stage_all` writes the local copy; `copy_to_api` sends what is held in
+memory and `copy_file_to_api` a file from disk, in parts; `read` and
+`ensure_local` give the local copy, else aura-api's; `ensure_durable`
+checks the two match before an upload is forwarded (by SHA-256 for a
+file in parts, so it is never loaded), and gives aura-api its copy when
+it has none.
 
 What happens:
 
 - **Not signed in with ZID:** uploads stay on this computer, said once in
   the log. Attaching and sending work as before, for local and cloud
   agents.
-- **Signed in:** each staged upload is sent to aura-api before the
-  message goes. If that fails, the message still goes, from the local
+- **Signed in:** each staged upload held in memory is sent to aura-api
+  before the message goes. A file attached by its path is sent in the
+  background, after the message went: it can take minutes, and nothing
+  waits on it. If a copy fails, the message still goes, from the local
   copy, and the chat warns `Attachments kept on this computer only: ...`
   with why: aura-api refused the sign-in (HTTP 401: sign out and in
   again), could not be reached at its URL, didn't answer in time, or
   refused the file (its status, code and message).
+- **An aura-api deployed before files in parts** answers 404 to a part.
+  A file over 4 MiB then stays on this computer, said in the log only:
+  nothing the user can do, and the message went.
 - **Forwarding:** a local copy that differs from aura-api's is never
   passed on. aura-api unreachable or no sign-in doesn't stop a forward
   whose local copy is there; it is logged.
@@ -145,8 +190,8 @@ What happens:
 The token is never logged or put in an error, nor are the bytes or a
 response body: errors carry aura-api's status, code and message only.
 Redirects are never followed. Cloud agents' machines get the bytes from
-the hub over their link and never call aura-api for them. Thumbnails
-stay local.
+the hub (Wire format, below) and never call aura-api for them.
+Thumbnails stay local.
 
 Earlier builds put uploads straight into Blob at `uploads/<upload
 id>/<name>` with a token the app held; aura-api keeps them per user
@@ -159,8 +204,7 @@ taken out of it.
 
 ## Generated media
 
-Video, sound, images and 3D models an agent makes are usually far over an
-attachment's limits: a generated clip is often 5 to 50 MB. They have a
+Video, sound, images and 3D models an agent makes have a
 store of their own at aura-api, `/v1/media` (`repos/aura-api` README,
 Media), kept per user in the same private Blob store.
 
@@ -242,12 +286,36 @@ while the app keeps its copy.
 
 ## Wire format
 
-To a cloud agent's node, attachments travel in `UserMessage.attachments`
-(`aura-core-protocol`, `MessageAttachment`): `type` is `image` or
-`file`, `data` is base64, and `upload_id`, `name` and `label` say where
-the node writes it and how the note names it. The node sanitizes names
-and checks the limits again. A `text` attachment, or one without an
-`upload_id`, is handled as before: inlined in the message.
+A turn's prompt reaches a cloud agent's node in one WebSocket frame, and
+a file has no size limit, so a file's bytes do not ride in the prompt.
+
+- **Ahead of the prompt.** The hub sends each file to the node with
+  `PUT /v1/cloud/upload-part?upload_id=&name=&offset=&size=`, the raw
+  bytes of one part of at most 1 MiB, read from its upload store a part
+  at a time (`CloudHub::deliver_uploads`, `NodeClient::send_upload`). The
+  node answers how much of the file it holds, and the next part starts
+  there, so a lost answer or a dropped link goes on from what arrived.
+  The node keeps the file in its data directory (`hub-uploads/`), under
+  its name only once it is whole. Only the hub's node token opens the
+  route. The chat's status line says how far along it is.
+- **In the prompt.** `UserMessage.attachments` (`aura-core-protocol`,
+  `MessageAttachment`) names each file: `type` is `image` or `file`,
+  `upload_id`, `name` and `label` say where the node writes it and how
+  the note names it, `bytes` is its size and `data` is empty. The node
+  moves the file it received to the workspace and reads it only when it
+  is an image for the model. A file that did not arrive, or of another
+  size, refuses the message.
+- **A node from before parts** (it does not name the `upload_parts`
+  feature when claimed), or one reached over boxd's exec API, gets the
+  files as base64 in `data`, as before, when they come to at most 10 MiB
+  together. Larger ones fail the turn, saying its machine runs an older
+  Aura, and the hub brings the node up to its own build at once, as it
+  does after every turn.
+- Received files no message came for are removed after a day.
+
+The node sanitizes names and checks the count limits again; an image
+too large for the model is kept as a file. A `text` attachment, or one
+without an `upload_id`, is handled as before: inlined in the message.
 
 ## Assignments, forwarding, and recovery
 
@@ -321,7 +389,8 @@ upload store against a fake aura-api:
 
 ```sh
 cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored
-cargo test -p aura-exec-tools --lib uploads::api::tests
+cargo test -p aura-exec-tools --lib uploads::
+cargo test -p aura-exec-tools --test upload_memory
 cargo test -p aura-app --test it uploads_api::
 ```
 

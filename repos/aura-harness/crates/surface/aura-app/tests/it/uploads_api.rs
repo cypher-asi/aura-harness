@@ -10,7 +10,7 @@
 
 use aura_core_types::attachments::AttachmentKind;
 use aura_exec_tools::uploads::{
-    ApiCopy, NewAttachment, SignIn, UploadApi, UploadError, UploadStore,
+    ApiCopy, NewAttachment, SignIn, UploadApi, UploadData, UploadError, UploadStore,
 };
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -126,14 +126,14 @@ fn attachments() -> [NewAttachment<'static>; 2] {
             media_type: "image/png",
             kind: AttachmentKind::Image,
             label: 1,
-            data: PNG,
+            data: UploadData::Bytes(PNG),
         },
         NewAttachment {
             name: "notes.md",
             media_type: "text/markdown",
             kind: AttachmentKind::File,
             label: 2,
-            data: b"# notes",
+            data: UploadData::Bytes(b"# notes"),
         },
     ]
 }
@@ -145,7 +145,7 @@ async fn uploads_round_trip_through_aura_api_and_stay_the_users_own() {
     let alice = store(here.path(), &origin, Some(ALICE));
     let picked = attachments();
     let refs = alice.stage_all(1, &picked).await.unwrap();
-    let data: Vec<&[u8]> = picked.iter().map(|a| a.data).collect();
+    let data: Vec<&[u8]> = vec![PNG, b"# notes"];
 
     assert_eq!(
         alice.copy_to_api(&refs, &data).await.unwrap(),

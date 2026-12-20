@@ -17,6 +17,7 @@
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
 //! | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads (204, there or not). |
+//! | `/v1/uploads/{upload_id}/{name}/parts/{part}`, `.../manifest` | bearer | PUT or GET parts and their manifest. |
 //! | `/v1/media/{media_id}/{name}...` | bearer | The caller's generated media, as parts and a manifest (`media`). |
 //! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
 //! | `GET /v1/github/app` | none | Aura's GitHub App ([`github`]). |
@@ -33,7 +34,7 @@
 //! taken only where the table says so, and refused everywhere else.
 //!
 //! The uploads and media routes and `PUT /v1/notes/objects/{sha256}` take
-//! bodies up to the host's file limit (a media part: 4 MiB) and check them
+//! bounded request bodies (an upload or media part: 4 MiB) and check them
 //! themselves ([`crate::uploads`],
 //! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
@@ -51,6 +52,7 @@ mod hub_records;
 mod launch;
 mod media;
 pub mod notes;
+mod upload_parts;
 mod uploads;
 
 use crate::state::AppState;
@@ -100,11 +102,7 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         )
         .route("/v1/notes/objects/missing", post(notes::missing))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT));
-    let upload_routes = Router::new()
-        .route(
-            "/v1/uploads/{upload_id}/{name}",
-            put(uploads::put).get(uploads::get).delete(uploads::delete),
-        )
+    let upload_routes = upload_routes()
         .merge(media_routes())
         .route(
             "/v1/notes/objects/{sha256}",
@@ -126,6 +124,23 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         Some(cors) => routes.layer(cors),
         None => routes,
     }
+}
+
+/// Single-request uploads and files sent in parts.
+fn upload_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/uploads/{upload_id}/{name}",
+            put(uploads::put).get(uploads::get).delete(uploads::delete),
+        )
+        .route(
+            "/v1/uploads/{upload_id}/{name}/parts/{part}",
+            put(upload_parts::put_part).get(upload_parts::get_part),
+        )
+        .route(
+            "/v1/uploads/{upload_id}/{name}/manifest",
+            put(upload_parts::complete).get(upload_parts::manifest),
+        )
 }
 
 /// Generated media, as parts and a manifest (`media`).

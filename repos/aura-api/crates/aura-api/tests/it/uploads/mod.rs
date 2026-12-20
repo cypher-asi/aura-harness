@@ -2,6 +2,7 @@
 //! stub zauth and a fake private Blob store.
 
 mod delete;
+mod parts;
 
 use crate::fake_blob::{FakeBlob, Mode, TOKEN};
 use crate::support::{app_on, app_with_uploads, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};

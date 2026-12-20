@@ -44,7 +44,7 @@ pub enum Host {
 }
 
 impl Host {
-    /// The largest file upload taken on this host.
+    /// The largest single-request file upload taken on this host.
     #[must_use]
     pub const fn file_limit(self) -> usize {
         match self {

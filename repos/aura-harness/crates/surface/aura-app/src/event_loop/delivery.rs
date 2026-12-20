@@ -5,7 +5,9 @@ use super::agent_events::AgentUi;
 use super::start_work::start_work;
 use super::steering::SteerSource;
 use super::turns::{Prompt, Request, Work};
+use super::uploads::staging::{Job, Then};
 use super::{attachments, cloud, gather, hud, LoopState};
+use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::AgentId;
 use aura_ui::events::Attachment;
 use aura_ui::UiCommand;
@@ -27,6 +29,12 @@ pub(super) async fn deliver(
 
 /// [`deliver`] for a user message with `attachments`. A running turn
 /// only takes text, so a message with attachments waits for the next turn.
+///
+/// The attachments are staged first ([`super::uploads::staging`]): here
+/// when they are in memory, as text alone is delivered here; off the
+/// loop when one is a file carried by its path, which can be of any
+/// size. The message is then given to its agent by [`deliver_staged`],
+/// later, and behind it wait the user's next messages to the same agent.
 pub(crate) async fn deliver_with_attachments(
     state: &mut LoopState<'_>,
     agent_id: AgentId,
@@ -35,7 +43,27 @@ pub(crate) async fn deliver_with_attachments(
     attachments: Vec<Attachment>,
     shown: bool,
 ) {
-    let staged = match super::uploads::stage(state, agent_id, &attachments).await {
+    let job = Job {
+        agent: agent_id,
+        attachments,
+        then: Then::Deliver {
+            source,
+            text,
+            shown,
+        },
+    };
+    super::uploads::staging::run(state, job).await;
+}
+
+/// Give `agent_id` the message `(source, text, shown)` whose attachments
+/// were staged as `staged`, or say why it was not sent.
+pub(super) async fn deliver_staged(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    (source, text, shown): (SteerSource, String, bool),
+    staged: Result<Vec<AttachmentRef>, String>,
+) {
+    let staged = match staged {
         Ok(staged) => staged,
         Err(problem) => {
             let ui = AgentUi::new(state.commands.clone(), agent_id);

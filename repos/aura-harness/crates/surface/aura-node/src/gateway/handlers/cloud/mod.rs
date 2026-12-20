@@ -81,6 +81,7 @@ mod skills;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod uploads;
 mod watch;
 mod work_recovery;
 
@@ -111,6 +112,7 @@ pub(in crate::gateway) use sync::{
     host_handler, sync_import_handler, sync_seal_handler, sync_session_get_handler,
     sync_session_new_handler, sync_session_put_handler, sync_traces_handler,
 };
+pub(in crate::gateway) use uploads::{upload_part_handler, PART_BODY_LIMIT};
 pub(in crate::gateway) use watch::processes_handler;
 
 /// Largest patch served.

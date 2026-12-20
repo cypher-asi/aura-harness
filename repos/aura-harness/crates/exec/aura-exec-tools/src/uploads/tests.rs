@@ -1,5 +1,5 @@
 use super::*;
-use aura_core_types::attachments::{AttachmentLimitError, MAX_ATTACHMENTS, MAX_FILE_BYTES};
+use aura_core_types::attachments::{AttachmentLimitError, MAX_ATTACHMENTS};
 
 fn new<'a>(name: &'a str, kind: AttachmentKind, data: &'a [u8]) -> NewAttachment<'a> {
     NewAttachment {
@@ -10,7 +10,7 @@ fn new<'a>(name: &'a str, kind: AttachmentKind, data: &'a [u8]) -> NewAttachment
         },
         kind,
         label: 1,
-        data,
+        data: UploadData::Bytes(data),
     }
 }
 
@@ -59,19 +59,9 @@ async fn read_rejects_truncated_local_original() {
 }
 
 #[tokio::test]
-async fn staging_refuses_a_message_over_the_limits_and_writes_nothing() {
+async fn staging_refuses_too_many_attachments_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = UploadStore::new(dir.path().join("uploads"));
-    let big = vec![0_u8; usize::try_from(MAX_FILE_BYTES).unwrap() + 1];
-    let err = store
-        .stage_all(1, &[new("big.bin", AttachmentKind::File, &big)])
-        .await
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        UploadError::Limit(AttachmentLimitError::FileTooLarge { .. })
-    ));
-    assert!(err.to_string().contains("big.bin"));
     let many: Vec<_> = (0..=MAX_ATTACHMENTS)
         .map(|_| new("a.txt", AttachmentKind::File, b"x"))
         .collect();
@@ -249,3 +239,5 @@ async fn a_thumbnail_is_refused_in_a_symlinked_upload_folder() {
     assert!(matches!(err, UploadError::Escape { .. }), "{err}");
     assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
 }
+
+mod files;

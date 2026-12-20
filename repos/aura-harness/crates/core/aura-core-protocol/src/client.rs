@@ -211,6 +211,14 @@ pub struct MessageAttachment {
     /// Number of its chip in the message's text (`[file 2]`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<u32>,
+    /// Its size in bytes when the file went to the node ahead of the
+    /// message, in parts ([`crate::cloud::UPLOAD_PART_PATH`]): `data` is
+    /// then empty, and the node takes the file it received under this
+    /// `upload_id` and `name`. Files have no size limit, and a message's
+    /// frame does, so only a small attachment travels in `data`. `None`
+    /// for one that does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
 }
 
 impl std::fmt::Debug for MessageAttachment {
@@ -224,6 +232,7 @@ impl std::fmt::Debug for MessageAttachment {
             .field("source_url", &self.source_url)
             .field("upload_id", &self.upload_id)
             .field("label", &self.label)
+            .field("bytes", &self.bytes)
             .finish()
     }
 }
