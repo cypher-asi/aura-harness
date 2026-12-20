@@ -34,9 +34,63 @@ pub struct ShippedHome {
     pub remote: Option<String>,
 }
 
+/// The name of the call a node makes for the newest commits of the
+/// project's merge queue target, which its workspace can't fetch: the
+/// hub fetches them from `origin` and uploads those the machine lacks
+/// to the node. Not a tool an agent sees: `git_ship` and
+/// `git_start_task` make it. A hub from before this call answers it as
+/// an unknown tool, and the node goes on from the commits it has.
+pub const TARGET_HOME_CALL: &str = "aura_target_home";
+
+/// How long the hub is given to answer a [`TARGET_HOME_CALL`], in
+/// seconds: a fetch from `origin` and an upload to the node.
+pub const TARGET_HOME_SECS: u64 = 2 * 60;
+
+/// The arguments of a [`TARGET_HOME_CALL`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetHome {
+    /// The merge queue's target branch (`main`)
+    pub target: String,
+    /// The newest commit of it the machine has: what its hub sent last,
+    /// else the commit it was seeded at
+    pub have: String,
+}
+
+/// The hub's answer to a [`TARGET_HOME_CALL`] it carried out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetSent {
+    /// The target's commit on `origin`
+    pub tip: String,
+    /// How many commits the hub uploaded to the node; `0` when the
+    /// machine had them all and nothing was sent
+    #[serde(default)]
+    pub commits: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_target_call_and_its_answer_round_trip() {
+        let call = TargetHome {
+            target: "main".to_string(),
+            have: "a".repeat(40),
+        };
+        let json = serde_json::to_value(&call).unwrap();
+        assert_eq!(serde_json::from_value::<TargetHome>(json).unwrap(), call);
+        let sent = TargetSent {
+            tip: "b".repeat(40),
+            commits: 3,
+        };
+        let json = serde_json::to_value(&sent).unwrap();
+        assert_eq!(serde_json::from_value::<TargetSent>(json).unwrap(), sent);
+        let bare = format!(r#"{{"tip":"{}"}}"#, "b".repeat(40));
+        assert_eq!(
+            serde_json::from_str::<TargetSent>(&bare).unwrap().commits,
+            0
+        );
+    }
 
     #[test]
     fn the_call_and_its_answer_round_trip() {

@@ -87,3 +87,32 @@ async fn a_ship_with_the_app_closed_fails_instead_of_queueing() {
     let relay = HubShipRelay::new(calls, AgentId::new([4; 32]));
     assert_eq!(relay.publish(BRANCH, HEAD).await, Err(NO_LINK.to_string()));
 }
+
+#[tokio::test]
+async fn the_newest_target_is_asked_of_the_hub_and_an_older_app_says_it_cannot() {
+    use aura_core_protocol::cloud::TARGET_HOME_CALL;
+    let calls = Arc::new(HubCalls::new());
+    let mut hub = linked(&calls);
+    let agent = AgentId::new([4; 32]);
+    let tip = "89abcdef0123456789abcdef0123456789abcdef";
+    for answer in [Ok(json!({"tip": tip, "commits": 2})), Err("unknown tool")] {
+        let relay = HubShipRelay::new(Arc::clone(&calls), agent);
+        let asked = tokio::spawn(async move { relay.latest_target("main", HEAD).await });
+        let Some(MeshFrame::IntegrationCall(call)) = hub.recv().await else {
+            panic!("expected the target's call");
+        };
+        assert_eq!(call.tool, TARGET_HOME_CALL);
+        assert_eq!(call.args, json!({"target": "main", "have": HEAD}));
+        let expected = match answer {
+            Ok(sent) => {
+                calls.answered(IntegrationResult::done(call.call_id, sent));
+                Ok(Some(tip.to_string()))
+            }
+            Err(said) => {
+                calls.answered(IntegrationResult::failed(call.call_id, said));
+                Err(said.to_string())
+            }
+        };
+        assert_eq!(asked.await.unwrap(), expected);
+    }
+}

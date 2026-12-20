@@ -3,14 +3,15 @@
 //!
 //! Such a workspace can't fetch the target, so nothing is merged before
 //! the ship and the check on `FETCH_HEAD` ([`super::check_preship`]) has
-//! nothing to read. The commit the hub seeded ([`SEEDED_REF`]) stands in
-//! for the target.
+//! nothing to read. The target as the hub last sent it
+//! ([`crate::git_tool::target_home`]) stands in for it once the branch
+//! holds it, else the commit the hub seeded ([`SEEDED_REF`]).
 //!
 //! # Invariants
 //!
-//! - The command is the one the seeded commit names, never the
+//! - The command is the one that base commit names, never the
 //!   branch's: a branch can't turn off the check that gates it.
-//! - It runs at the repository's top with [`BASE_ENV`] set to the seeded
+//! - It runs at the repository's top with [`BASE_ENV`] set to the base
 //!   commit, so it checks what the branch changed since.
 //! - Only the check's own verdict stops the ship. A check that could
 //!   not start, that the shell could not run ([`NOT_RUNNABLE`]: the
@@ -28,34 +29,33 @@ use tracing::{info, warn};
 
 use super::{first_line, rev_parse, skipped, turned_off, LOG_NAME, MIN_CHECK, PRESHIP_TIMEOUT};
 use crate::git_tool::executor::spawn_git;
+use crate::git_tool::target_home::{commit_of, short, target_ref, SEEDED_REF};
 use crate::git_tool::GitToolError;
 
-/// Where a seeded workspace keeps the commit its hub seeded it at.
-const SEEDED_REF: &str = "refs/aura/hub-head";
 /// What a shell exits with for a command it may not run, and for one it
 /// can't find: the check never ran.
 const NOT_RUNNABLE: [i32; 2] = [126, 127];
 /// How every answer of a check that gave no verdict ends.
 const ANYWAY: &str = "shipped anyway, the merge queue checks it";
 
-/// Run the pre-ship check the commit `workspace` was seeded at names,
-/// with `left` to finish: what it said when it passed or gave no
-/// verdict, `None` when the workspace was not seeded or names no check.
+/// Run the pre-ship check the base of the seeded `workspace` names
+/// ([`base_of`]), with `left` to finish: what it said when it passed or
+/// gave no verdict, `None` when the workspace was not seeded or names no
+/// check.
 ///
 /// # Errors
 /// [`GitToolError::PreshipFailed`] when the check ran and failed; a git
 /// error when the repository can't be read.
 pub(in crate::git_tool) async fn check_preship_seeded(
     workspace: &Path,
+    target: &str,
     timeout: Duration,
     left: Duration,
 ) -> Result<Option<String>, GitToolError> {
     if turned_off() {
         return Ok(None);
     }
-    let commit = format!("{SEEDED_REF}^{{commit}}");
-    let verify = ["-q", "--verify", commit.as_str()];
-    let Some(seeded) = shown(workspace, "rev-parse", &verify, timeout).await? else {
+    let Some((seeded, base)) = base_of(workspace, target, timeout).await? else {
         return Ok(None);
     };
     let config = format!("{seeded}:{CONFIG_PATH}");
@@ -74,20 +74,19 @@ pub(in crate::git_tool) async fn check_preship_seeded(
     let started = Instant::now();
     let ran = run_check_on(&top, &command, limit, &log, &env).await;
     let secs = started.elapsed().as_secs();
-    let at = seeded.get(..7).unwrap_or(&seeded);
+    let at = short(&seeded);
     match ran {
         Ok(()) => {
             info!(%command, secs, outcome = "passed", "pre-ship check on a seeded workspace");
             Ok(Some(format!(
-                "`{command}` passed in {secs}s on this machine, against the commit it was seeded \
-                 at ({at})"
+                "`{command}` passed in {secs}s on this machine, against {base} ({at})"
             )))
         }
         Err(failure) if gave_a_verdict(&failure) => {
             info!(%command, secs, outcome = "failed", "pre-ship check on a seeded workspace");
             Err(GitToolError::PreshipFailed {
                 command,
-                target: format!("the commit this machine was seeded at ({at})"),
+                target: format!("{base} ({at})"),
                 output: failure.reason,
             })
         }
@@ -97,6 +96,29 @@ pub(in crate::git_tool) async fn check_preship_seeded(
             Ok(Some(said))
         }
     }
+}
+
+/// The commit a seeded workspace's branch is checked against, and what
+/// to call it: `target` as the hub last sent it when `HEAD` holds that
+/// commit (the ship merged it), else the commit the machine was seeded
+/// at. `None` when the workspace was not seeded.
+async fn base_of(
+    workspace: &Path,
+    target: &str,
+    timeout: Duration,
+) -> Result<Option<(String, String)>, GitToolError> {
+    let Some(seeded) = commit_of(workspace, SEEDED_REF, timeout).await? else {
+        return Ok(None);
+    };
+    if let Some(sent) = commit_of(workspace, &target_ref(target), timeout).await? {
+        let args = ["--is-ancestor", sent.as_str(), "HEAD"];
+        let held = spawn_git(workspace, "merge-base", &args, timeout, "merge-base").await?;
+        if held.status.success() {
+            return Ok(Some((sent, format!("{target} as the hub sent it"))));
+        }
+    }
+    let seeded_at = "the commit this machine was seeded at".to_string();
+    Ok(Some((seeded, seeded_at)))
 }
 
 /// What `git <op> <args>` prints, trimmed; `None` when git ran and

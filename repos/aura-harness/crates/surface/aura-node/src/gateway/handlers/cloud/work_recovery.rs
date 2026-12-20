@@ -178,11 +178,17 @@ async fn verify_root(root: &Path) -> Result<()> {
 /// The refs whose history is known to exist off this machine: every
 /// remote-tracking ref, and the commit the checkout was seeded with. A
 /// seeded checkout has no remote, so without the seed ref nothing would be
-/// excluded and its whole history would read as unpushed.
+/// excluded and its whole history would read as unpushed. On such a
+/// checkout the hub stands in for the remote: the branches it published
+/// are noted at `refs/aura/published`, and the target's commits it sent
+/// are kept at `refs/aura/target` (`aura_engine_cloud::delta`), so those
+/// are excluded with the seed.
 ///
 /// A workspace with neither has no baseline to compare against: that is a
 /// failed inspection, never a clean one and never a list of everything.
 async fn saved_elsewhere(root: &Path) -> Result<Vec<&'static str>> {
+    const HUB_PUBLISHED: &str = "--glob=refs/aura/published";
+    const HUB_SENT: &str = "--glob=refs/aura/target";
     let seed = aura_engine_cloud::workspace::HUB_HEAD_REF;
     let known = git(
         root,
@@ -194,7 +200,7 @@ async fn saved_elsewhere(root: &Path) -> Result<Vec<&'static str>> {
         exclude.push("--remotes");
     }
     if known.lines().any(|name| name == seed) {
-        exclude.push(seed);
+        exclude.extend([seed, HUB_PUBLISHED, HUB_SENT]);
     }
     if exclude.is_empty() {
         return Err(UNREADABLE);

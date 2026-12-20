@@ -9,6 +9,7 @@ use super::branches::{agent_code, start_task_branch, task_branch};
 use super::checkout::{check_tool, Act};
 use super::push::current_branch;
 use super::sandbox::{opt_str, push_branch_for, str_arg, workspace_timeout};
+use super::target_home::latest_target;
 use crate::error::ToolError;
 use crate::tool::{Tool, ToolContext};
 
@@ -76,6 +77,12 @@ impl Tool for GitStartTaskTool {
             .to_string();
         let wanted = task_branch(task, &code);
         info!(op = "git_start_task", %wanted, %target, "git tool dispatched");
+        // A seeded workspace can't fetch: its hub sends the newest target,
+        // and the task starts from it. A hub that can't stops nothing.
+        let relay = ctx.ship_relay.as_deref();
+        latest_target(&workspace, &target, relay, timeout)
+            .await
+            .map_err(ToolError::from)?;
         match start_task_branch(&workspace, &wanted, &target, timeout).await {
             Ok(started) => Ok(ToolResult::success(
                 "git_start_task",

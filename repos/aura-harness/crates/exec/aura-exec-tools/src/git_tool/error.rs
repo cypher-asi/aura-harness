@@ -127,6 +127,21 @@ pub enum GitToolError {
     )]
     MergeConflict { target: String, files: Vec<String> },
 
+    /// `git_ship`'s merge of the target's commits, as the hub sent them
+    /// to a workspace without `origin`, conflicted; the merge was
+    /// aborted, so the branch is as it was.
+    #[error(
+        "merging {target} as the hub sent it into your branch conflicts in: {}. The merge was \
+         aborted and nothing was published. Run `git merge {reference}`, resolve the conflicts, \
+         commit, and call git_ship again",
+        files.join(", ")
+    )]
+    TargetConflict {
+        target: String,
+        reference: String,
+        files: Vec<String>,
+    },
+
     /// The branch edits a project's changelog
     /// (`repos/<project>/CHANGELOG.md`) in a repo that keeps that
     /// project's entries as fragments. Committed, not pushed.
@@ -235,6 +250,7 @@ impl From<GitToolError> for ToolError {
             | GitToolError::RemoteDiverged { .. }
             | GitToolError::NotPublished { .. }
             | GitToolError::MergeConflict { .. }
+            | GitToolError::TargetConflict { .. }
             | GitToolError::WorkLeftBehind(_)
             | GitToolError::ChangelogEdited { .. }
             | GitToolError::PreshipFailed { .. }

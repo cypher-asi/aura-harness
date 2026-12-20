@@ -38,7 +38,10 @@ pub use mesh::{
     MESH_PROCESS_AGENT, MESH_PROTOCOL,
 };
 pub use preview::{MeshPreview, PreviewRoute, PREVIEW_TOKEN_PARAM};
-pub use ship_home::{ShipHome, ShippedHome, SHIP_HOME_CALL, SHIP_HOME_SECS};
+pub use ship_home::{
+    ShipHome, ShippedHome, TargetHome, TargetSent, SHIP_HOME_CALL, SHIP_HOME_SECS,
+    TARGET_HOME_CALL, TARGET_HOME_SECS,
+};
 pub use skills::{SkillBundle, SkillFile, SkillFolder, SkillsSynced};
 pub use sync::{
     GitClaim, NodeClaim, NodeClaimed, NodeRole, PlanTemplate, RecordPage, SealResponse,

@@ -7,12 +7,20 @@
 //! ([`SHIP_HOME_CALL`]). The ship fails with what the hub answered, or
 //! with why it could not be asked: no link (the app is closed), or an
 //! app from before the call, which answers it as a tool it doesn't know.
+//!
+//! The workspace can't fetch the merge queue's target either. Before a
+//! ship and a new task, the git tools ask the hub for its newest commits
+//! the same way ([`TARGET_HOME_CALL`]); the hub uploads them to this
+//! node (`handlers/cloud/target.rs`) and answers the target's commit.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use aura_core_protocol::cloud::{ShipHome, ShippedHome, SHIP_HOME_CALL, SHIP_HOME_SECS};
+use aura_core_protocol::cloud::{
+    ShipHome, ShippedHome, TargetHome, TargetSent, SHIP_HOME_CALL, SHIP_HOME_SECS,
+    TARGET_HOME_CALL, TARGET_HOME_SECS,
+};
 use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::ShipRelay;
 
@@ -47,5 +55,21 @@ impl ShipRelay for HubShipRelay {
         let done: ShippedHome = serde_json::from_value(answer)
             .map_err(|_| "the app's answer to the ship could not be read".to_string())?;
         Ok(done.remote)
+    }
+
+    async fn latest_target(&self, target: &str, have: &str) -> Result<Option<String>, String> {
+        let asked = TargetHome {
+            target: target.to_string(),
+            have: have.to_string(),
+        };
+        let args = serde_json::to_value(asked).map_err(|err| err.to_string())?;
+        let limit = Duration::from_secs(TARGET_HOME_SECS);
+        let answer = self
+            .calls
+            .call(&self.agent.to_hex(), TARGET_HOME_CALL, args, limit)
+            .await?;
+        let sent: TargetSent = serde_json::from_value(answer)
+            .map_err(|_| "the app's answer about the target could not be read".to_string())?;
+        Ok(Some(sent.tip))
     }
 }

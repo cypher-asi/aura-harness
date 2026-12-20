@@ -14,6 +14,7 @@ use super::CloudHub;
 use crate::fleet::VmState;
 use crate::machine_env::WORKSPACE_DIR;
 use crate::work_recovery::{WorkReply, WorkRequest};
+use crate::delta::{PUBLISHED_REFS, TARGET_REFS};
 use crate::workspace::HUB_HEAD_REF;
 
 /// Lines kept of each list.
@@ -152,13 +153,16 @@ impl CloudHub {
 /// The shell that prints the uncommitted files, [`SPLIT`], then the commits
 /// that are neither on a remote nor in what the hub placed there
 /// ([`HUB_HEAD_REF`]). A checkout with no remote-tracking refs would
-/// otherwise list its whole history. The ref is named only when it exists,
-/// so a machine without it is still read.
+/// otherwise list its whole history. On such a checkout the hub stands in
+/// for the remote, so the branches it published ([`PUBLISHED_REFS`]) and
+/// the target's commits it sent ([`TARGET_REFS`]) are excluded too. Each
+/// ref is named only when it exists, so a machine without them is still
+/// read.
 fn probe_command() -> String {
     format!(
         "cd \"{WORKSPACE_DIR}\" && git status --porcelain && echo {SPLIT} && \
          git log --oneline -n {MAX_LINES} --branches --not --remotes \
-         $(git for-each-ref --format='%(refname)' {HUB_HEAD_REF})"
+         $(git for-each-ref --format='%(refname)' {HUB_HEAD_REF} {PUBLISHED_REFS} {TARGET_REFS})"
     )
 }
 

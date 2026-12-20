@@ -38,6 +38,7 @@ use tracing::{info, instrument};
 
 mod completion;
 mod handoff;
+mod merge;
 
 pub use handoff::{ShipHooks, ShipRelay};
 
@@ -422,72 +423,19 @@ async fn pull_branch(
     merge_fetched(workspace, target, request).await
 }
 
-/// Merge `FETCH_HEAD` into the current branch, as the ship's commit is
-/// made where git has no identity ([`super::identity`]). On failure,
-/// abort the merge and name the conflicted files.
+/// Merge `FETCH_HEAD` into the current branch ([`merge::merge_rev`]). On
+/// a conflict the merge is aborted and the conflicted files are named.
 async fn merge_fetched(
     workspace: &Path,
     target: &str,
     request: &ShipRequest<'_>,
 ) -> Result<String, GitToolError> {
-    let timeout = request.timeout;
-    let before = head_commit(workspace, timeout).await?;
-    let stand_in = super::identity::stand_in(workspace, request.credit, timeout).await?;
-    let env = super::identity::env(stand_in.as_ref());
-    let args = ["--no-edit", "FETCH_HEAD"];
-    let merged = spawn_git_env(workspace, "merge", &args, &env, timeout, "merge").await?;
-    if merged.status.success() {
-        // Files the branch added under a folder the target moved from the
-        // top follow it, as git's own rename detection can't do.
-        let mut how = String::new();
-        aura_exec_merge_queue::moved_roots::after_merge(workspace, timeout, &mut how)
-            .await
-            .map_err(|e| GitToolError::NonZeroExit {
-                op: "merge",
-                exit_code: -1,
-                stderr: e.to_string(),
-            })?;
-        let after = head_commit(workspace, timeout).await?;
-        return Ok(if after == before {
-            "up to date".to_string()
-        } else {
-            format!("merged origin/{target}")
-        });
+    match merge::merge_rev(workspace, "FETCH_HEAD", request).await? {
+        Ok(false) => Ok("up to date".to_string()),
+        Ok(true) => Ok(format!("merged origin/{target}")),
+        Err(files) => Err(GitToolError::MergeConflict {
+            target: target.to_string(),
+            files,
+        }),
     }
-
-    let files = abort_merge(workspace, timeout).await?;
-    if files.is_empty() {
-        return Err(GitToolError::NonZeroExit {
-            op: "merge",
-            exit_code: merged.status.code().unwrap_or(-1),
-            stderr: String::from_utf8_lossy(&merged.stderr).trim().to_string(),
-        });
-    }
-    Err(GitToolError::MergeConflict {
-        target: target.to_string(),
-        files,
-    })
-}
-
-/// Abort the merge a failed `git merge` left; returns the files it
-/// conflicted in.
-async fn abort_merge(workspace: &Path, timeout: Duration) -> Result<Vec<String>, GitToolError> {
-    let conflicts = spawn_git(
-        workspace,
-        "diff",
-        &["--name-only", "--diff-filter=U"],
-        timeout,
-        "diff --diff-filter=U",
-    )
-    .await?;
-    let files = String::from_utf8_lossy(&conflicts.stdout)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect();
-    // A merge that stopped before starting (nothing to abort) makes
-    // `--abort` fail; that is fine, the tree is as it was either way.
-    let _aborted = spawn_git(workspace, "merge", &["--abort"], timeout, "merge --abort").await?;
-    Ok(files)
 }

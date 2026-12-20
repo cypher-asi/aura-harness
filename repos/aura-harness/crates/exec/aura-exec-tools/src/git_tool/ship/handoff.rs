@@ -18,6 +18,12 @@
 //!   ([`check_preship_seeded`]), within what is left until the ship's
 //!   deadline after [`PUSH_RESERVE_MAX`], kept back for the hub's push.
 //!   A check that fails stops the ship with nothing published.
+//! - Before that check, the newest target the hub can send is merged
+//!   into the branch ([`crate::git_tool::target_home`]); a conflict
+//!   aborts the merge and stops the ship. A hub that can't send it
+//!   stops nothing.
+//! - A branch the hub published is noted in the workspace, so its
+//!   commits no longer read as unpushed there.
 
 use std::path::Path;
 
@@ -25,10 +31,12 @@ use async_trait::async_trait;
 use tokio::time::Instant;
 use tracing::info;
 
+use super::merge::merge_rev;
 use super::{
     head_commit, GitToolError, PreshipHook, ShipRequest, Shipped, NO_ORIGIN, PUSH_RESERVE_MAX,
 };
 use crate::git_tool::preship::check_preship_seeded;
+use crate::git_tool::target_home::{latest_target, note_published, short, target_ref, Latest};
 
 /// Publishes a branch shipped where there is no `origin`: on a cloud
 /// machine, its hub.
@@ -41,6 +49,18 @@ pub trait ShipRelay: Send + Sync {
     /// # Errors
     /// Why it was not published, for the agent to read.
     async fn publish(&self, branch: &str, head: &str) -> Result<Option<String>, String>;
+
+    /// Have the newest commits of `target`, the merge queue's target,
+    /// sent to this workspace, which has it up to commit `have`
+    /// ([`crate::git_tool::target_home`]). Returns the target's commit,
+    /// which is in the workspace by then, or `None` from a relay that
+    /// has no way to send it.
+    ///
+    /// # Errors
+    /// Why the target could not be sent.
+    async fn latest_target(&self, _target: &str, _have: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 /// What a ship runs through instead of doing it here.
@@ -62,15 +82,16 @@ pub(super) async fn ship_without_origin(
     relay: Option<&dyn ShipRelay>,
     deadline: Instant,
 ) -> Result<Shipped, GitToolError> {
+    let pulled = merge_latest_target(workspace, request, relay).await?;
     let left = deadline
         .saturating_duration_since(Instant::now())
         .saturating_sub(PUSH_RESERVE_MAX);
-    let preship = check_preship_seeded(workspace, request.timeout, left).await?;
+    let preship = check_preship_seeded(workspace, request.target, request.timeout, left).await?;
     let head = head_commit(workspace, request.timeout).await?;
     let mut shipped = Shipped {
         clean_noop: false,
         commit,
-        pulled: NO_ORIGIN.to_string(),
+        pulled: pulled.clone().unwrap_or_else(|| NO_ORIGIN.to_string()),
         branch,
         head,
         pushed: None,
@@ -84,8 +105,12 @@ pub(super) async fn ship_without_origin(
     match relay.publish(&shipped.branch, &shipped.head).await {
         Ok(remote) => {
             info!(branch = %shipped.branch, head = %shipped.head, ?remote, "no origin: the hub published the branch");
-            shipped.pulled =
-                "skipped: this workspace has no `origin`; the hub published the branch".to_string();
+            if pulled.is_none() {
+                shipped.pulled = "skipped: this workspace has no `origin`; the hub published the \
+                                  branch"
+                    .to_string();
+            }
+            note_published(workspace, &shipped.branch, &shipped.head, request.timeout).await;
             shipped.published = remote;
             Ok(shipped)
         }
@@ -93,6 +118,41 @@ pub(super) async fn ship_without_origin(
             branch: shipped.branch,
             head: shipped.head,
             why,
+        }),
+    }
+}
+
+/// Merge the newest target the hub sends into the current branch
+/// ([`latest_target`]): what the ship says it pulled, `None` when the
+/// hub was not asked.
+///
+/// # Errors
+/// [`GitToolError::TargetConflict`], with the merge aborted, when the
+/// target conflicts with the branch.
+async fn merge_latest_target(
+    workspace: &Path,
+    request: &ShipRequest<'_>,
+    relay: Option<&dyn ShipRelay>,
+) -> Result<Option<String>, GitToolError> {
+    let target = request.target;
+    let tip = match latest_target(workspace, target, relay, request.timeout).await? {
+        Latest::NotAsked => return Ok(None),
+        Latest::Unavailable(why) => {
+            return Ok(Some(format!(
+                "skipped: the hub did not send the newest `{target}` ({why}); shipped from what \
+                 this machine has"
+            )))
+        }
+        Latest::At(tip) => tip,
+    };
+    let at = short(&tip);
+    match merge_rev(workspace, &tip, request).await? {
+        Ok(true) => Ok(Some(format!("merged {target} as the hub sent it ({at})"))),
+        Ok(false) => Ok(Some(format!("up to date with {target} ({at})"))),
+        Err(files) => Err(GitToolError::TargetConflict {
+            target: target.to_string(),
+            reference: target_ref(target),
+            files,
         }),
     }
 }

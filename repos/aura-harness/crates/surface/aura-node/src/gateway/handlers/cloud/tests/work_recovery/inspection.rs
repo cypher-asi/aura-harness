@@ -139,3 +139,27 @@ async fn a_refused_checkpoint_of_an_unreadable_checkout_says_nothing_of_it() {
         Some(StatusCode::PRECONDITION_FAILED)
     );
 }
+
+/// The hub stands in for the remote a seeded checkout lacks: what it
+/// published and the target's commits it sent are saved off the machine.
+#[tokio::test]
+async fn a_published_branch_and_the_target_the_hub_sent_are_not_unpushed() {
+    let (_tmp, ws) = seeded();
+    commit(&ws, "shipped");
+    git(&ws, &["update-ref", "refs/aura/published/aura/member", "HEAD"]);
+    assert_eq!(inspect(&ws).await, Ok((Vec::new(), Vec::new())));
+
+    // The target moved on; the hub sent it and the ship merged it.
+    git(&ws, &["checkout", "-q", "-b", "elsewhere", HUB_HEAD_REF]);
+    commit(&ws, "landed");
+    git(&ws, &["update-ref", "refs/aura/target/main", "HEAD"]);
+    git(&ws, &["checkout", "-q", "aura/member"]);
+    git(&ws, &["branch", "-q", "-D", "elsewhere"]);
+    git(&ws, &["merge", "-q", "--no-edit", "refs/aura/target/main"]);
+    commit(&ws, "mine");
+    let (_, unpushed) = inspect(&ws).await.unwrap();
+    let listed = subjects(&unpushed);
+    assert!(listed.contains(&"mine"), "{listed:?}");
+    assert!(!listed.contains(&"landed"), "{listed:?}");
+    assert!(!listed.contains(&"shipped"), "{listed:?}");
+}
