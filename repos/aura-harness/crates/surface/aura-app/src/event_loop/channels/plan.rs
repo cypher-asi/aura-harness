@@ -7,7 +7,7 @@
 //! ([`crate::event_loop::factory::review`]).
 //!
 //! A bare `/plan`, or `/mode plan`, starts a planner instead: a coordinator
-//! can't read the code or write a plan, so a new member of its channel
+//! delegates plan writing, so a new member of its channel
 //! waits in plan mode, with its own chat on screen, for what to plan. Its
 //! request is a task like any member's (see [`crate::event_loop::factory`]):
 //! it plans it, then builds the plan and ships it on its own.

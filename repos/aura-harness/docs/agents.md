@@ -6,6 +6,20 @@ agents folder (`<data dir>/agents/`). A user who edits or deletes one keeps thei
 version: a built-in is never added back or overwritten. A coordinator picks members from
 these by their `description`.
 
+## Coordinator questions
+
+Answer from conversation first. A focused lookup uses the existing sandboxed `search_code`
+(result ceiling 500) and `read_file` (bounded line range and output bytes), not a shell or
+an explorer task. The coordinator sees its current project or channel workspace, not a
+member's private branch. Assign broader investigation, changes and verification; `/plan`
+still requests a member's plan for review. Leads retain their delegation-only role.
+
+The local dispatcher drops host access and extra paths even at `yolo`. The same role list
+sets the cloud turn's tool exclusions. Queue and checkout controls remain orchestration,
+not general file editing. To activate, deploy the updated app to the local or cloud hub
+and reload it. On load, an unchanged old coordinator seed upgrades automatically; reconcile
+any conflicting instructions in a customized `agents/coordinator.md` by hand.
+
 ## The 3D specialists
 
 | Agent | For | Skills |

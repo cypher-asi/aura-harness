@@ -170,10 +170,13 @@ fn seed_content(name: &str) -> &'static str {
 }
 
 #[test]
-fn coordinator_seed_lists_only_coordination_tools() {
+fn coordinator_seed_lists_focused_reads_and_coordination_tools() {
     let content = seed_content(COORDINATOR_DEFINITION);
     let def = AgentDefinition::parse(content, Path::new("coordinator.md")).unwrap();
     assert!(def.is_coordinator());
+    for name in ["read_file", "search_code"] {
+        assert!(def.tools.as_ref().unwrap().iter().any(|tool| tool == name));
+    }
     let listed = def.tools.unwrap();
     assert!(listed.iter().any(|tool| tool == ASSIGN_TOOL_NAME));
     assert!(

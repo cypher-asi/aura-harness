@@ -7,9 +7,10 @@ use aura_exec_tools::agents::send_to_agent::SEND_TO_AGENT_TOOL_NAME;
 use aura_exec_tools::todo::{ASSIGN_TOOL_NAME, TODO_WRITE_TOOL_NAME};
 
 /// The tools a coordinator's turns offer, whatever its definition lists:
-/// it hands work out, checks on it and keeps its members going, and does
-/// none of the work itself.
+/// focused sandboxed lookups for direct answers, plus orchestration.
 pub const COORDINATOR_TOOLS: &[&str] = &[
+    "read_file",
+    "search_code",
     ASSIGN_TOOL_NAME,
     QUEUE_STATUS_TOOL_NAME,
     CHANNEL_TASKS_TOOL_NAME,
