@@ -96,6 +96,7 @@ pub(super) async fn pump(
 pub(super) struct Intake {
     inbox: Arc<Inbox>,
     left: VecDeque<UiCommand>,
+    pub(super) applied: usize,
 }
 
 impl Intake {
@@ -103,12 +104,17 @@ impl Intake {
         Self {
             inbox,
             left: VecDeque::new(),
+            applied: 0,
         }
     }
 
     /// Apply commands to `shell` for up to [`COMMAND_BUDGET`].
     pub(super) fn apply(&mut self, shell: &mut Shell) {
         self.apply_for(shell, COMMAND_BUDGET);
+    }
+
+    pub(super) fn pending(&self) -> usize {
+        self.left.len()
     }
 
     /// Whether commands were left for want of time, for the loop to go on
@@ -135,11 +141,13 @@ impl Intake {
         let started = Instant::now();
         let mut first = true;
         let left = &mut self.left;
+        let before = left.len();
         shell.commands(std::iter::from_fn(|| {
             if !std::mem::take(&mut first) && started.elapsed() >= budget {
                 return None;
             }
             left.pop_front()
         }));
+        self.applied = before - left.len();
     }
 }

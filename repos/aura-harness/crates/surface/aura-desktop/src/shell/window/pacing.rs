@@ -15,6 +15,7 @@ pub(super) const LONGEST_HOLD: Duration = Duration::from_millis(50);
 
 pub(super) struct Pacer {
     intake: Intake,
+    drain: Duration,
     /// The frame on screen
     shown: Scene,
     /// Whether a frame was asked for and has not come
@@ -37,6 +38,7 @@ impl Pacer {
     pub(super) fn new(intake: Intake, pace: Duration) -> Self {
         Self {
             intake,
+            drain: Duration::ZERO,
             shown: Scene::default(),
             asked: false,
             drawn: None,
@@ -49,7 +51,7 @@ impl Pacer {
 
     /// Note `event` if it is input: a key or text typed or composed, a
     /// click or the wheel.
-    pub(super) fn heard(&mut self, event: &WindowEvent) {
+    pub(super) fn heard(&mut self, event: &WindowEvent) -> bool {
         let input = match event {
             WindowEvent::KeyboardInput {
                 event,
@@ -64,6 +66,7 @@ impl Pacer {
             _ => false,
         };
         self.input |= input;
+        input
     }
 
     /// Apply the commands waiting, a few milliseconds' worth, unless they
@@ -71,6 +74,7 @@ impl Pacer {
     /// the clock. Returns the time it was caught up to.
     pub(super) fn catch_up(&mut self, shell: &mut Shell) -> Instant {
         let now = Instant::now();
+        self.intake.applied = 0;
         if self.holds(shell, now) {
             self.held.get_or_insert(now);
         } else {
@@ -79,9 +83,14 @@ impl Pacer {
             self.held = None;
             self.intake.apply(shell);
         }
+        self.drain = now.elapsed();
         let now = Instant::now();
         shell.advance(now);
         now
+    }
+
+    pub(super) fn record_drain(&self, r: &super::stalls::Recorder) {
+        r.drain(self.drain, self.intake.applied, self.intake.pending());
     }
 
     /// Whether the session's commands wait for the frame due now, which
