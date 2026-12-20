@@ -166,7 +166,10 @@ impl CloudHub {
                 }
             }
             let node = self.node(&view.agent)?;
-            upload(&node, bundle, branch).await
+            upload(&node, bundle, branch).await?;
+            // The node runs the project's setup script on the checkout.
+            setup::await_setup(&node, boot).await;
+            Ok(())
         })
         .await?;
         boot.run(
@@ -177,6 +180,7 @@ impl CloudHub {
     }
 }
 
+mod setup;
 mod upload;
 use upload::upload;
 

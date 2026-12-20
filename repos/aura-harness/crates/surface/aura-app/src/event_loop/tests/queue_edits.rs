@@ -99,13 +99,16 @@ async fn remove_queued_drops_the_entry_and_reshows_the_queue() {
     fixture.gate.add_permits(1);
 }
 
-/// An attachment too large to stage, without depending on disk permissions.
+/// An attachment that can't be staged, without depending on disk
+/// permissions: an image over what the model takes, sent as an image. (A
+/// file's size is never a reason; the UI attaches such an image as one.)
 fn oversized_file() -> aura_ui::events::Attachment {
+    let over = usize::try_from(aura_core_types::attachments::MAX_IMAGE_BYTES).unwrap() + 1;
     aura_ui::events::Attachment {
-        kind: aura_ui::events::AttachmentKind::File,
-        name: "large.bin".to_string(),
-        media_type: "application/octet-stream".to_string(),
-        data: vec![0; 11 * 1024 * 1024].into(),
+        kind: aura_ui::events::AttachmentKind::Image,
+        name: "large.png".to_string(),
+        media_type: "image/png".to_string(),
+        data: vec![0; over].into(),
         label: 1,
     }
 }
@@ -129,7 +132,7 @@ async fn staging_failure_neither_starts_a_turn_nor_changes_a_queue_entry() {
     assert!(state.queued.is_empty());
     assert!(warnings_for(&mut commands, first)
         .iter()
-        .any(|w| w.contains("Message not sent") && w.contains("large.bin")));
+        .any(|w| w.contains("Message not sent") && w.contains("large.png")));
 
     busy_with_queue(&mut state, &links, first, &["original"]).await;
     let id = id_of(&state, first, "original");
@@ -144,7 +147,7 @@ async fn staging_failure_neither_starts_a_turn_nor_changes_a_queue_entry() {
     assert_eq!(id_of(&state, first, "original"), id);
     assert!(warnings_for(&mut commands, first)
         .iter()
-        .any(|w| w.contains("Queue edit not saved") && w.contains("large.bin")));
+        .any(|w| w.contains("Queue edit not saved") && w.contains("large.png")));
     fixture.gate.add_permits(2);
 }
 

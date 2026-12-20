@@ -7,12 +7,12 @@
 //! line ([`App::ask_attach_path`]). `/attach <path>` attaches at once.
 
 use super::paths::{media_type_of, read_picked, typed_path, PickedFile};
-use super::{chip_caption, PendingAttachment, MAX_IMAGE_BYTES};
+use super::{chip_caption, PendingAttachment};
 use crate::app::image_preview::ImagePreview;
 use crate::app::{App, AppState, NotificationType};
 use crate::events::{Attachment, AttachmentKind};
 use crate::terminal::KeyResult;
-use aura_core_types::attachments::{check_limits, format_size, AttachmentSize};
+use aura_core_types::attachments::{check_limits, image_kind, AttachmentSize};
 use crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use std::path::{Path, PathBuf};
 
@@ -29,28 +29,23 @@ pub(crate) struct AttachDraft {
 
 impl App {
     /// Attach image `bytes` to the message being typed and put its chip
-    /// at the cursor.
+    /// at the cursor. An image too large for the model to take is
+    /// attached as a file, never refused for its size.
     ///
     /// # Errors
     /// Returns why the image was refused: not a PNG, JPEG, GIF or WebP,
-    /// too large, or one too many.
+    /// or one too many.
     pub fn attach_image(&mut self, bytes: &[u8]) -> Result<(), String> {
         let media_type =
             media_type_of(bytes).ok_or("Only PNG, JPEG, GIF and WebP images can be attached")?;
-        if bytes.len() > MAX_IMAGE_BYTES {
-            return Err(format!(
-                "Image is {}; the limit is {}",
-                format_size(bytes.len() as u64),
-                format_size(MAX_IMAGE_BYTES as u64)
-            ));
-        }
+        let kind = image_kind(bytes.len() as u64);
         let extension = media_type.trim_start_matches("image/");
-        let label = self.next_label(AttachmentKind::Image);
+        let label = self.next_label(kind);
         self.attach_picked(PickedFile {
             name: format!("image-{label}.{extension}"),
-            kind: AttachmentKind::Image,
+            kind,
             media_type: media_type.to_string(),
-            data: bytes.to_vec(),
+            data: bytes.to_vec().into(),
         })
     }
 
@@ -58,7 +53,8 @@ impl App {
     /// else a file.
     ///
     /// # Errors
-    /// Why it was refused: unreadable, not a file, or over a limit.
+    /// Why it was refused: unreadable, not a file, or one too many. Never
+    /// its size.
     pub fn attach_path(&mut self, path: &Path) -> Result<(), String> {
         self.attach_picked(read_picked(path)?)
     }
@@ -93,13 +89,15 @@ impl App {
         self.prune_images();
         self.check_limits_with(&picked)?;
         let label = self.next_label(picked.kind);
-        let preview = (picked.kind == AttachmentKind::Image)
-            .then(|| ImagePreview::new(picked.data.clone(), &picked.media_type));
+        let image = (picked.kind == AttachmentKind::Image)
+            .then(|| picked.data.as_bytes())
+            .flatten();
+        let preview = image.map(|bytes| ImagePreview::new(bytes.to_vec(), &picked.media_type));
         let attachment = Attachment {
             kind: picked.kind,
             name: picked.name,
             media_type: picked.media_type,
-            data: picked.data.into(),
+            data: picked.data,
             label,
         };
         let chip = attachment.chip();
@@ -121,13 +119,13 @@ impl App {
             .map(|p| AttachmentSize {
                 kind: p.attachment.kind,
                 name: &p.attachment.name,
-                bytes: p.attachment.bytes() as u64,
+                bytes: p.attachment.bytes(),
             })
             .collect();
         sizes.push(AttachmentSize {
             kind: picked.kind,
             name: &picked.name,
-            bytes: picked.data.len() as u64,
+            bytes: picked.data.len(),
         });
         check_limits(&sizes).map_err(|e| e.to_string())
     }

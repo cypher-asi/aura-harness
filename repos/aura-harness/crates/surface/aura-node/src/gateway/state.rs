@@ -104,6 +104,8 @@ pub struct RouterState {
     pub(crate) cloud: Arc<crate::cloud_node::CloudNode>,
     /// A single workspace seed session shared by every connection.
     pub(super) seed: Arc<super::handlers::cloud::SeedSlot>,
+    /// The project's setup of this machine, run once after the seed.
+    pub(super) setup: Arc<super::handlers::cloud::SetupSlot>,
     /// The cloud node's half of the mesh.
     pub(crate) mesh: Arc<super::handlers::cloud::MeshNode>,
     /// Fixed at boot, shared by every clone of the router.
@@ -187,6 +189,7 @@ impl RouterState {
             chat_runs: Arc::new(DashMap::new()),
             agent_host,
             seed: Arc::default(),
+            setup: Arc::default(),
             cloud,
             mesh,
             managed_runner: super::handlers::cloud::ManagedMode::from_env(),
@@ -256,6 +259,7 @@ impl Clone for RouterState {
             chat_runs: self.chat_runs.clone(),
             agent_host: self.agent_host.clone(),
             seed: self.seed.clone(),
+            setup: self.setup.clone(),
             cloud: self.cloud.clone(),
             mesh: self.mesh.clone(),
             managed_runner: self.managed_runner.clone(),

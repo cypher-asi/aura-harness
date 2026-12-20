@@ -38,15 +38,31 @@ pub struct TurnAsk {
     /// The agent's skills, sent to its node before the turn when they
     /// changed; `system_prompt` then carries none of their text.
     pub skills: Option<TurnSkills>,
-    /// What the user attached to the prompt: the node writes each to the
-    /// agent's workspace and gives the images to the model.
+    /// What the prompt carries for the node, attachments included: the
+    /// node writes each to the agent's workspace and gives the images to
+    /// the model. The hub fills in the files of `uploads` as it sends
+    /// them.
     pub attachments: Vec<aura_core_protocol::MessageAttachment>,
+    /// The files the user attached, by where the hub keeps them: sent to
+    /// the node before the prompt, a part at a time, so a file of any
+    /// size goes ([`CloudHub::run_turn`](super::CloudHub::run_turn)).
+    pub uploads: Vec<TurnUpload>,
     /// Who the prompt is from, as the harness says: the node records it
     /// with this sender. `None` for a caller that doesn't say.
     pub origin: Option<aura_core_types::PromptOrigin>,
     /// Who gets credit for the commits the turn makes; the hub fills it
     /// in ([`CloudHub::run_turn`](super::CloudHub::run_turn)).
     pub commit_credit: Option<aura_core_types::commit_credit::CommitCredit>,
+}
+
+/// A file attached to a turn's prompt: what it is, and where the hub's
+/// copy is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnUpload {
+    /// The attachment, as the record keeps it
+    pub reference: aura_core_types::attachments::AttachmentRef,
+    /// The hub's copy of its bytes, in its upload store
+    pub path: std::path::PathBuf,
 }
 
 impl std::fmt::Debug for TurnAsk {
@@ -67,6 +83,23 @@ pub struct TurnSkills {
     /// The turn's system prompt with every skill's text in it, for a node
     /// that can't take the folders
     pub full_system_prompt: String,
+}
+
+impl super::CloudHub {
+    /// Fill in what the hub adds to `ask` before `agent`'s turn starts on
+    /// `node`: its skills sent ahead, the commit tools an outdated node
+    /// can't serve held back, and who its commits are credited to.
+    pub(super) async fn complete_ask(
+        &self,
+        node: &super::node_client::NodeClient,
+        agent: AgentId,
+        ask: &mut TurnAsk,
+    ) {
+        let hex = agent.to_hex();
+        self.deliver_skills(node, agent, ask).await;
+        self.hold_back_commit_tools(&hex, ask).await;
+        ask.commit_credit = self.turn_credit(&hex).await;
+    }
 }
 
 /// The chat run request for `ask`, a turn of `agent`.

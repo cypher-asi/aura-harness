@@ -1,7 +1,7 @@
 use super::*;
 use crate::event_loop::uploads::deliver_local;
 use aura_core_types::attachments::AttachmentKind;
-use aura_exec_tools::uploads::NewAttachment;
+use aura_exec_tools::uploads::{NewAttachment, UploadData};
 use std::process::Command;
 
 async fn stage(store: &UploadStore, bytes: &[u8]) -> Vec<AttachmentRef> {
@@ -13,7 +13,7 @@ async fn stage(store: &UploadStore, bytes: &[u8]) -> Vec<AttachmentRef> {
                 kind: AttachmentKind::File,
                 label: 1,
                 media_type: "application/zip",
-                data: bytes,
+                data: UploadData::Bytes(bytes),
             }],
         )
         .await

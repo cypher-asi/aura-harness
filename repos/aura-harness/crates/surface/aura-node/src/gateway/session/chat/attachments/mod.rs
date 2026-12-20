@@ -1,6 +1,7 @@
 //! Turning a [`UserMessage`] and its attachments into a model [`Message`].
 
 pub(crate) mod stored;
+pub(crate) use stored::received_uploads;
 #[cfg(test)]
 mod tests;
 
@@ -8,6 +9,7 @@ use crate::protocol::{ErrorMsg, MessageAttachment, UserMessage};
 use aura_core_types::attachments::{with_attachments_note, AttachmentRef};
 use aura_core_types::ErrorChain;
 use aura_exec_tools::net_guard;
+use aura_exec_tools::uploads::UploadStore;
 use aura_model::{ContentBlock, ImageSource, Message, Role};
 use base64::Engine;
 use std::path::Path;
@@ -22,20 +24,22 @@ pub(super) struct UserTurn {
 }
 
 /// Build the user `Message` for a turn, inlining usable attachments and
-/// writing those sent with an upload id to `workspace` (see [`stored`]).
+/// writing those sent with an upload id to `workspace` (see [`stored`]),
+/// the ones that came ahead of the message taken from `received`.
 ///
 /// # Errors
 /// When the stored attachments are refused (see [`stored::store_all`]).
 pub(super) async fn build_user_message(
     msg: &UserMessage,
     workspace: &Path,
+    received: &UploadStore,
 ) -> Result<UserTurn, ErrorMsg> {
     let attachments = msg.attachments.as_deref().unwrap_or_default();
     let (kept, inlined): (Vec<_>, Vec<_>) = attachments.iter().partition(|a| stored::is_stored(a));
     let stored = if kept.is_empty() {
         stored::Stored::default()
     } else {
-        stored::store_all(workspace, &kept).await?
+        stored::store_all(workspace, received, &kept).await?
     };
     let text = with_attachments_note(&msg.content, &stored.refs);
     let mut blocks = stored.images;

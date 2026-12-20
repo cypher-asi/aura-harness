@@ -20,6 +20,7 @@ fn a_turn_s_attachments_go_with_its_prompt() {
         source_url: None,
         upload_id: Some("1764590000000-3fa2c1".into()),
         label: Some(1),
+        bytes: None,
     };
     let json = sent(TurnAsk {
         prompt: "summarize [file 1]".into(),

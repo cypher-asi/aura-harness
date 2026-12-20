@@ -132,7 +132,7 @@ pub use self::persist::SyncStatus;
 pub use self::plan_push::{PlanResync, RESYNC_AT_ONCE};
 pub use self::reach::{MailDesk, Reach};
 pub use self::reconnect::{RECONNECTED, RECONNECTING, RECONNECTS_AT_ONCE, RECONNECT_DELAYS};
-pub use self::request::{cloud_policy, TurnAsk, TurnSkills};
+pub use self::request::{cloud_policy, TurnAsk, TurnSkills, TurnUpload};
 pub use self::saved::{saved_cloud_agents, saved_placements, SavedPlacement};
 pub use self::skills::SkillsDelivery;
 pub use self::turn::{RemoteEvent, WORKING};

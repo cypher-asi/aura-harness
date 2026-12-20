@@ -71,15 +71,24 @@ fn test_deleting_the_chip_drops_the_image() {
 }
 
 #[test]
-fn test_images_that_are_too_big_or_too_many_are_refused() {
+fn test_a_pasted_image_too_big_for_the_model_is_attached_as_a_file() {
     let mut app = App::new();
     let mut huge = PNG.to_vec();
-    huge.resize(images::MAX_IMAGE_BYTES + 1, 0);
+    huge.resize(
+        usize::try_from(aura_core_types::attachments::MAX_IMAGE_BYTES).unwrap() + 1,
+        0,
+    );
     app.paste_clipboard(Ok(crate::clipboard::Clipboard::Image(huge)));
-    assert!(app.input().is_empty());
-    let (problem, _) = app.notification().unwrap();
-    assert!(problem.contains("the limit is 3.75 MiB"), "{problem}");
+    assert_eq!(app.input(), "[file 1] ", "never refused for its size");
+    assert_eq!(app.attached_images(), 0);
+    assert!(app.notification().is_none());
+    let (_, _, caption) = app.pending_file_chips().remove(0);
+    assert!(caption.contains("image-1.png"), "{caption}");
+}
 
+#[test]
+fn test_images_that_are_no_images_or_too_many_are_refused() {
+    let mut app = App::new();
     app.paste_clipboard(Ok(crate::clipboard::Clipboard::Image(b"GIF8".to_vec())));
     assert!(app
         .notification()

@@ -135,19 +135,10 @@ pub(in crate::gateway) async fn seed_status(
     if id.digest.is_none() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let slot = state.seed.0.lock();
-    let mut offset = 0;
-    if let Some(session) = slot.as_ref() {
-        if *session.identity != id {
-            return Err(StatusCode::CONFLICT);
-        }
-        let progress = session.progress.lock();
-        if let Some(result) = progress.result {
-            result?;
-            return Ok(receipt(&id));
-        }
-        offset = progress.offset;
-    }
+    let Some(offset) = confirmed_offset(&state.seed, &id)? else {
+        start_setup(&state).await;
+        return Ok(receipt(&id));
+    };
     Ok((
         StatusCode::ACCEPTED,
         [
@@ -156,6 +147,32 @@ pub(in crate::gateway) async fn seed_status(
         ],
     )
         .into_response())
+}
+
+/// How many bytes of `id`'s transfer the node has; `None` once it is
+/// published.
+fn confirmed_offset(seed: &SeedSlot, id: &Identity) -> Result<Option<u64>> {
+    let slot = seed.0.lock();
+    let Some(session) = slot.as_ref() else {
+        return Ok(Some(0));
+    };
+    if *session.identity != *id {
+        return Err(StatusCode::CONFLICT);
+    }
+    let progress = session.progress.lock();
+    match progress.result {
+        Some(result) => result.map(|()| None),
+        None => Ok(Some(progress.offset)),
+    }
+}
+
+/// Start the project's setup of the machine, which follows its seed
+/// ([`super::setup`]): once, whichever answer confirms the seed first.
+async fn start_setup(state: &RouterState) {
+    if let Some(workspace) = state.cloud.workspace() {
+        let data = state.config.data_dir.clone();
+        state.setup.start(workspace.to_owned(), data).await;
+    }
 }
 
 impl SeedSlot {
@@ -235,5 +252,6 @@ pub(in crate::gateway) async fn workspace_seed_handler(
         },
     )?;
     result.await.map_err(|_| StatusCode::LOCKED)??;
+    start_setup(&state).await;
     Ok(receipt(&id))
 }

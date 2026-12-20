@@ -1,7 +1,9 @@
 //! Reading what the user names to attach: a path as typed or pasted, and
 //! the file it names, with its media type.
 
-use aura_core_types::attachments::{AttachmentKind, MAX_FILE_BYTES, MAX_IMAGE_BYTES};
+use crate::events::AttachmentData;
+use aura_core_types::attachments::{image_kind, AttachmentKind, MAX_IMAGE_BYTES};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 /// File extensions a pasted path must have to be read as an image.
@@ -91,39 +93,43 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A file read to attach.
+/// A file picked to attach: read when it is small, else named by its
+/// path.
 #[derive(Debug)]
 pub(super) struct PickedFile {
     pub name: String,
     pub kind: AttachmentKind,
     pub media_type: String,
-    pub data: Vec<u8>,
+    pub data: AttachmentData,
 }
 
-/// Read `path` to attach it: an image the model takes when its signature
-/// says so, else a file. The size is checked before reading.
+/// Pick `path` to attach. A file has no size limit (the user's decision;
+/// see `aura_core_types::attachments`), so its size is never a reason to
+/// refuse it, and a big one is never read here: this runs on the UI's
+/// thread, and the UI holds what it reads. Only a file of at most
+/// [`MAX_IMAGE_BYTES`] is read, to show it as an image when it is one the
+/// model takes; a larger one keeps its path and is copied from disk when
+/// its message is stored. An image too large for the model is a file.
 ///
 /// # Errors
-/// Why it can't be attached: not a file, too large, or unreadable.
+/// Why it can't be attached: not a file, or unreadable.
 pub(super) fn read_picked(path: &Path) -> Result<PickedFile, String> {
     let shown = path.display();
-    let meta = std::fs::metadata(path).map_err(|e| format!("Cannot read {shown}: {e}"))?;
+    let unreadable = |e: std::io::Error| format!("Cannot read {shown}: {e}");
+    let meta = std::fs::metadata(path).map_err(unreadable)?;
     if !meta.is_file() {
         return Err(format!("{shown} is not a file"));
     }
-    if meta.len() > MAX_FILE_BYTES.max(MAX_IMAGE_BYTES) {
-        let limits = aura_core_types::attachments::format_size(MAX_FILE_BYTES);
-        return Err(format!(
-            "{shown} is {}; the limit for a file is {limits}",
-            aura_core_types::attachments::format_size(meta.len())
-        ));
-    }
-    let data = std::fs::read(path).map_err(|e| format!("Cannot read {shown}: {e}"))?;
     let name = path
         .file_name()
         .map_or_else(|| "file".to_string(), |n| n.to_string_lossy().into_owned());
+    if meta.len() > MAX_IMAGE_BYTES {
+        return by_path(path, name, meta.len()).map_err(unreadable);
+    }
+    let data = std::fs::read(path).map_err(unreadable)?;
+    let size = data.len() as u64;
     let (kind, media_type) = match media_type_of(&data) {
-        Some(image) => (AttachmentKind::Image, image.to_string()),
+        Some(image) => (image_kind(size), image.to_string()),
         None => (
             AttachmentKind::File,
             media_type_by_extension(path).to_string(),
@@ -133,7 +139,32 @@ pub(super) fn read_picked(path: &Path) -> Result<PickedFile, String> {
         name,
         kind,
         media_type,
-        data,
+        data: data.into(),
+    })
+}
+
+/// The file at `path`, of `bytes` bytes, attached by its path: only its
+/// first bytes are read, to name its media type.
+fn by_path(path: &Path, name: String, bytes: u64) -> std::io::Result<PickedFile> {
+    let mut head = [0_u8; 16];
+    let mut read = 0;
+    let mut file = std::fs::File::open(path)?;
+    while read < head.len() {
+        match file.read(&mut head[read..])? {
+            0 => break,
+            n => read += n,
+        }
+    }
+    let media_type = media_type_of(&head[..read]).unwrap_or_else(|| media_type_by_extension(path));
+    Ok(PickedFile {
+        name,
+        kind: AttachmentKind::File,
+        media_type: media_type.to_string(),
+        data: AttachmentData::File {
+            // The app may not share the directory a relative path is from.
+            path: std::path::absolute(path)?,
+            bytes,
+        },
     })
 }
 

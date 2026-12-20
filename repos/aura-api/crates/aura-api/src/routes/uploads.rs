@@ -11,6 +11,7 @@ use crate::auth::Caller;
 use crate::blob::{BlobStore, Overwrite};
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::uploads::parts::{manifest_key, part_key};
 use crate::uploads::{key, FileName, UploadError, UploadId, UploadType};
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
@@ -77,21 +78,21 @@ pub(super) async fn get(
         .get(&key(&caller.user, &id, &name), state.file_limit)
         .await?
         .ok_or(ApiError::NotFound("no such upload"))?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::CACHE_CONTROL, "private, no-store"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CONTENT_DISPOSITION, "attachment"),
-        ],
-        bytes,
-    ))
+    Ok((DOWNLOAD_HEADERS, bytes))
 }
 
+/// Serve downloads as private, opaque attachments, irrespective of their contents.
+pub(super) const DOWNLOAD_HEADERS: [(header::HeaderName, &str); 4] = [
+    (header::CONTENT_TYPE, "application/octet-stream"),
+    (header::CACHE_CONTROL, "private, no-store"),
+    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (header::CONTENT_DISPOSITION, "attachment"),
+];
+
 /// Delete the caller's upload `upload_id`/`name`: 204 whether or not it
-/// was there, so a retry after a lost answer is safe. Only the caller's
-/// own key is ever named ([`key`]), so another user's upload with the
-/// same id and name is untouched.
+/// was there. Remove the manifest first, then the parts it names. Without
+/// a manifest the parts of an unfinished upload can't be listed. An interrupted
+/// delete likewise leaves any unprocessed parts without a manifest.
 pub(super) async fn delete(
     State(state): State<AppState>,
     caller: Caller,
@@ -99,6 +100,20 @@ pub(super) async fn delete(
 ) -> Result<impl IntoResponse, ApiError> {
     let (id, name) = parse_path(path)?;
     let store = store(&state)?;
+    if let Some(manifest) = super::upload_parts::manifest_of(&store, &caller, &id, &name).await? {
+        store
+            .delete(&[manifest_key(&caller.user, &id, &name)])
+            .await?;
+        // Bound memory and the Blob delete request, not the size of the file.
+        let mut keys = (0..manifest.parts).map(|part| part_key(&caller.user, &id, &name, part));
+        loop {
+            let batch: Vec<_> = keys.by_ref().take(100).collect();
+            if batch.is_empty() {
+                break;
+            }
+            store.delete(&batch).await?;
+        }
+    }
     store.delete(&[key(&caller.user, &id, &name)]).await?;
     tracing::info!(upload_id = %id, "upload deleted");
     Ok((
@@ -108,7 +123,7 @@ pub(super) async fn delete(
 }
 
 /// The upload id and file name of the path.
-fn parse_path(
+pub(super) fn parse_path(
     path: Result<Path<(String, String)>, PathRejection>,
 ) -> Result<(UploadId, FileName), UploadError> {
     let Path((id, name)) = path.map_err(|_| UploadError::BadPath)?;
@@ -116,7 +131,7 @@ fn parse_path(
 }
 
 /// The Blob store, or 503 when none is configured.
-fn store(state: &AppState) -> Result<Arc<BlobStore>, ApiError> {
+pub(super) fn store(state: &AppState) -> Result<Arc<BlobStore>, ApiError> {
     state
         .uploads
         .as_ref()

@@ -1488,6 +1488,12 @@ is checked with. `AURA_PRESHIP=0` in the agent's environment skips it.
 Each run is logged with its outcome and time, and its output kept in
 `aura-preship.log` in the checkout's git directory.
 
+A managed cloud machine's checkout has no `origin` to fetch the target
+from. There the check is the one the commit the machine was seeded at
+names, run against that commit, and one the machine can't run (exit 126
+or 127) doesn't block either (`managed-member-slots.md`, "The pre-ship
+check there").
+
 **On the runner first.** When the repo's merge runner is linked, the
 check runs there, not on the agent's computer. `git_ship` pushes the
 merged head to the scratch ref `refs/aura-preship/<branch>` (outside

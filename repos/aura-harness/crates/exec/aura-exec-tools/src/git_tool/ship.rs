@@ -15,7 +15,8 @@
 //! - Without `origin` nothing is fetched or pushed, and the local branch
 //!   is still queued (a marker with `remote: None`), unless the
 //!   workspace has a hub that publishes its branches ([`handoff`]): then
-//!   the ship is queued from the hub's remote, or fails.
+//!   the ship is queued from the hub's remote, or fails. A workspace a
+//!   hub seeded runs the seeded commit's pre-ship check first.
 //!
 //! Every git step runs with a timeout: the local ones with
 //! [`ShipRequest::timeout`], the fetch with the push policy's
@@ -238,7 +239,8 @@ pub(super) async fn git_ship_hooked(
         Err(err) => return Err(err),
     };
     if !has_origin {
-        return handoff::ship_without_origin(workspace, branch, commit, &request, hooks.relay)
+        let work = (branch, commit);
+        return handoff::ship_without_origin(workspace, work, &request, hooks.relay, deadline)
             .await;
     }
 

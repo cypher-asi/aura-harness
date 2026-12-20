@@ -6,9 +6,10 @@
 use super::{AttachmentKind, AttachmentRef};
 use std::fmt::Write as _;
 
-/// Bytes in a KiB and a MiB.
+/// Bytes in a KiB, a MiB and a GiB.
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * 1024;
+const GIB: u64 = 1024 * 1024 * 1024;
 
 /// The note listing `attachments` and their paths in the workspace; empty
 /// when there are none.
@@ -56,7 +57,7 @@ pub fn with_attachments_note(text: &str, attachments: &[AttachmentRef]) -> Strin
     }
 }
 
-/// A size for people: `512 B`, `120 KB`, `1.2 MiB`, `10 MiB`.
+/// A size for people: `512 B`, `120 KB`, `1.2 MiB`, `10 MiB`, `2.5 GiB`.
 #[must_use]
 pub fn format_size(bytes: u64) -> String {
     if bytes < KIB {
@@ -65,13 +66,21 @@ pub fn format_size(bytes: u64) -> String {
     if bytes < MIB {
         return format!("{} KB", bytes.div_ceil(KIB));
     }
-    // Hundredths of a MiB, rounded, without going through floats.
-    let hundredths = (u128::from(bytes) * 100 + u128::from(MIB) / 2) / u128::from(MIB);
+    if bytes < GIB {
+        return hundredths_of(bytes, MIB, "MiB");
+    }
+    hundredths_of(bytes, GIB, "GiB")
+}
+
+/// `bytes` in `unit`s to two decimals, trailing zeros dropped.
+fn hundredths_of(bytes: u64, unit: u64, name: &str) -> String {
+    // Hundredths of the unit, rounded, without going through floats.
+    let hundredths = (u128::from(bytes) * 100 + u128::from(unit) / 2) / u128::from(unit);
     let whole = hundredths / 100;
     let fraction = hundredths % 100;
     match fraction {
-        0 => format!("{whole} MiB"),
-        f if f % 10 == 0 => format!("{whole}.{} MiB", f / 10),
-        f => format!("{whole}.{f:02} MiB"),
+        0 => format!("{whole} {name}"),
+        f if f % 10 == 0 => format!("{whole}.{} {name}", f / 10),
+        f => format!("{whole}.{f:02} {name}"),
     }
 }

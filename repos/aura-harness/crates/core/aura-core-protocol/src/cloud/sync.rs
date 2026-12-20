@@ -351,6 +351,44 @@ pub const SHIP_TOOL: &str = "git_ship";
 /// `turn_in_progress`.
 pub const TURN_INPUT: &str = "turn_input";
 
+/// The [`NodeClaimed::features`] entry of a node that takes a message's
+/// files ahead of the message, in parts ([`UPLOAD_PART_PATH`]), so a file
+/// of any size reaches it. A node without it takes attachments only in
+/// the message's own frame.
+pub const UPLOAD_PARTS: &str = "upload_parts";
+
+/// The route a node takes one part of a file on (`PUT`, the raw bytes;
+/// the query is an [`UploadPart`]).
+pub const UPLOAD_PART_PATH: &str = "/v1/cloud/upload-part";
+
+/// The most bytes one part carries: 1 MiB, so a part passes a slow link
+/// well inside a node call's timeout.
+pub const UPLOAD_PART_BYTES: u64 = 1024 * 1024;
+
+/// Which part of which file a `PUT` to [`UPLOAD_PART_PATH`] carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadPart {
+    /// The upload the file belongs to
+    pub upload_id: String,
+    /// The file's sanitized name
+    pub name: String,
+    /// Where in the file the part starts; `0` starts the file over
+    pub offset: u64,
+    /// The whole file's size
+    pub size: u64,
+}
+
+/// How much of a file a node holds after a part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadProgress {
+    /// The bytes it holds, from the file's start. After a part it took,
+    /// that is the part's end; after one it did not (out of order), where
+    /// the next must start.
+    pub offset: u64,
+    /// Whether it holds the whole file
+    pub complete: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

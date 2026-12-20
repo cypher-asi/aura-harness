@@ -3,17 +3,27 @@
 //! queue file and the record carry only [`AttachmentRef`]s; then put in
 //! the agent's workspace when its turn starts, the images also given to
 //! the model as image input.
+//!
+//! A file has no size limit (the user's decision; see
+//! `aura_core_types::attachments`), so a file is moved by its path, from
+//! where the user picked it to the store and from the store to the
+//! workspace or the agent's cloud machine, a step at a time. Only an
+//! image the model sees is read into memory. A message that carries a
+//! file by its path is staged off the event loop ([`staging`]).
 
 use super::agent_events::AgentUi;
 use super::subagents::lock;
 use super::{AgentHub, LoopState};
-use aura_core_protocol::MessageAttachment;
 use aura_core_types::attachments::{with_attachments_note, AttachmentKind, AttachmentRef};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_exec_tools::uploads::{place_in_workspace, NewAttachment, UploadStore};
+use aura_engine_cloud::hub::TurnUpload;
+use aura_exec_tools::uploads::{
+    place_file_in_workspace, place_in_workspace, NewAttachment, UploadData, UploadError,
+    UploadStore,
+};
 use aura_model::{ContentBlock, ImageSource};
-use aura_ui::events::{Attachment, AttachmentView, UploadOutcome};
+use aura_ui::events::{Attachment, AttachmentData, AttachmentView, UploadOutcome};
 use aura_ui::UiCommand;
 use base64::Engine as _;
 use std::fmt::Write as _;
@@ -41,6 +51,8 @@ pub(crate) fn store_in(data_dir: &Path) -> UploadStore {
 
 /// Stage `attachments` of a message to `agent` in the upload store.
 /// Failure leaves the message unsent; the caller explains how to retry.
+/// On the event loop this is for attachments held in memory; ones
+/// carried by their path are staged off it ([`staging`]).
 pub(super) async fn stage(
     state: &LoopState<'_>,
     agent: AgentId,
@@ -49,15 +61,24 @@ pub(super) async fn stage(
     if attachments.is_empty() {
         return Ok(Vec::new());
     }
-    let store = store(&state.hub);
-    let staged = stage_in(&store, attachments).await;
     let ui = AgentUi::new(state.commands.clone(), agent);
-    for command in staged_commands(&store, attachments, &staged) {
+    stage_and_tell(&store(&state.hub), &ui, attachments).await
+}
+
+/// Stage `attachments` in `store`, tell their chat `ui` how it went and
+/// start their durable copies at aura-api.
+async fn stage_and_tell(
+    store: &UploadStore,
+    ui: &AgentUi,
+    attachments: &[Attachment],
+) -> Result<Vec<AttachmentRef>, String> {
+    let staged = stage_in(store, attachments).await;
+    for command in staged_commands(store, attachments, &staged) {
         ui.send(command).await;
     }
     if let Ok(refs) = &staged {
-        info!(%agent, count = refs.len(), "Staged attachments");
-        if let Some(warning) = api::copy(&store, refs, attachments).await {
+        info!(agent = %ui.agent_id(), count = refs.len(), "Staged attachments");
+        if let Some(warning) = api::copy(store, refs, attachments, ui).await {
             ui.send(UiCommand::ShowWarning(warning)).await;
         }
     }
@@ -121,14 +142,23 @@ pub(crate) async fn stage_in(
             media_type: &a.media_type,
             kind: a.kind,
             label: a.label,
-            data: &a.data,
+            data: match &a.data {
+                AttachmentData::Bytes(bytes) => UploadData::Bytes(bytes),
+                AttachmentData::File { path, bytes } => UploadData::File {
+                    path,
+                    bytes: *bytes,
+                },
+            },
         })
         .collect();
     let refs = store
         .stage_all(now_ms(), &new)
         .await
         .map_err(|e| e.to_string())?;
-    let data: Vec<&[u8]> = attachments.iter().map(|a| &*a.data).collect();
+    // An image is always in memory; a file by its path gets no thumbnail.
+    let data: Vec<&[u8]> = (attachments.iter())
+        .map(|a| a.data.as_bytes().map_or(&[][..], |bytes| &bytes[..]))
+        .collect();
     thumbnail::store_thumbnails(store, &refs, &data).await;
     Ok(refs)
 }
@@ -159,7 +189,8 @@ impl Delivered {
 }
 
 /// Put each of `refs` from `store` in `workspace`, reading the images
-/// for the model.
+/// for the model. A file is copied from the store by its path, whatever
+/// its size.
 pub(crate) async fn deliver_local(
     store: &UploadStore,
     workspace: &Path,
@@ -167,15 +198,9 @@ pub(crate) async fn deliver_local(
 ) -> Delivered {
     let mut delivered = Delivered::default();
     for reference in refs {
-        let placed = match store.read(reference).await {
-            Ok(data) => place_in_workspace(workspace, reference, &data)
-                .await
-                .map(|_| data),
-            Err(e) => Err(e),
-        };
-        match placed {
-            Ok(data) => {
-                if reference.kind == AttachmentKind::Image {
+        match place(store, workspace, reference).await {
+            Ok(image) => {
+                if let Some(data) = image {
                     delivered.images.push(image_block(reference, &data));
                 }
                 delivered.placed.push(reference.clone());
@@ -191,34 +216,46 @@ pub(crate) async fn deliver_local(
     delivered
 }
 
-/// `refs` read from `store` as a cloud agent's node takes them, and the
-/// ones that couldn't be read, each with why.
+/// Put `reference`'s file in `workspace` from `store` (from aura-api
+/// when the local copy is gone). Returns its bytes when it is an image
+/// the model is shown: the only attachment read into memory.
+async fn place(
+    store: &UploadStore,
+    workspace: &Path,
+    reference: &AttachmentRef,
+) -> Result<Option<Vec<u8>>, UploadError> {
+    if reference.kind == AttachmentKind::Image {
+        let data = store.read(reference).await?;
+        place_in_workspace(workspace, reference, &data).await?;
+        return Ok(Some(data));
+    }
+    let source = store.ensure_local(reference).await?;
+    place_file_in_workspace(workspace, reference, &source).await?;
+    Ok(None)
+}
+
+/// `refs` as a cloud agent's turn carries them: each with where its file
+/// is in `store`, for the hub to send to the node a part at a time; and
+/// the ones that aren't there, each with why. Nothing is read here. A
+/// local copy that is gone is fetched back from aura-api first, which
+/// for a large file takes a while on the loop; that is rare (the store
+/// was emptied since the message was sent).
 pub(crate) async fn for_node(
     store: &UploadStore,
     refs: &[AttachmentRef],
-) -> (Vec<MessageAttachment>, Vec<(String, String)>) {
-    let mut wire = Vec::with_capacity(refs.len());
+) -> (Vec<TurnUpload>, Vec<(String, String)>) {
+    let mut uploads = Vec::with_capacity(refs.len());
     let mut failed = Vec::new();
     for reference in refs {
-        match store.read(reference).await {
-            Ok(data) => wire.push(wire_attachment(reference, &data)),
+        match store.ensure_local(reference).await {
+            Ok(path) => uploads.push(TurnUpload {
+                reference: reference.clone(),
+                path,
+            }),
             Err(e) => failed.push((reference.name.clone(), e.to_string())),
         }
     }
-    (wire, failed)
-}
-
-/// `reference` with its `data`, as a node takes it.
-pub(crate) fn wire_attachment(reference: &AttachmentRef, data: &[u8]) -> MessageAttachment {
-    MessageAttachment {
-        type_: reference.kind.word().to_string(),
-        media_type: reference.media_type.clone(),
-        data: base64::engine::general_purpose::STANDARD.encode(data),
-        name: Some(reference.name.clone()),
-        source_url: None,
-        upload_id: Some(reference.upload_id.to_string()),
-        label: u32::try_from(reference.label).ok().filter(|l| *l > 0),
-    }
+    (uploads, failed)
 }
 
 /// The model's image block for `data`.
@@ -239,6 +276,7 @@ pub(crate) mod media;
 pub(crate) use grants::{authorize_delivery, forwarded};
 
 mod reload;
+pub(crate) mod staging;
 #[cfg(test)]
 mod tests;
 mod thumbnail;

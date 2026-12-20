@@ -5,13 +5,15 @@
 //! - An [`UploadId`] is 1 to 40 of `0-9`, `a-f` and `-`; a [`FileName`] is
 //!   one plain file name of 1 to 100 bytes. Neither can be `.` or `..` or
 //!   hold a `/`, so a [`key`] always has exactly four segments.
-//! - Every key starts with `uploads/<owner>/`, the owner being derived
-//!   from the signed-in zOS user id ([`owner`]), so one user can never
-//!   name another's object.
+//! - Whole objects use `uploads/<owner>/<upload_id>/<name>`. Multipart
+//!   objects use `upload-parts/<owner>/<upload_id>/<name>/` followed by
+//!   a part number or `manifest.json`. Both derive the [`owner`] from the
+//!   signed-in zOS user id, so one user cannot name another's object.
 //! - An image is at most [`IMAGE_LIMIT`] bytes and starts with its
-//!   format's signature; any other file is `application/octet-stream`, at
-//!   most the host's file limit: [`FILE_LIMIT`] for the server,
-//!   [`VERCEL_FILE_LIMIT`] as a Vercel Function. An image fits both.
+//!   format's signature. Other files are `application/octet-stream`;
+//!   those too large for one request are kept as [`parts`].
+
+pub mod parts;
 
 #[cfg(test)]
 mod tests;
@@ -22,17 +24,17 @@ use std::fmt;
 
 /// The largest image accepted: 3.75 MiB.
 pub const IMAGE_LIMIT: usize = 3_932_160;
-/// The largest file the server accepts, and the most it reads back from
-/// Blob: 10 MiB.
+/// Server limit for one file request body or one whole-object read: 10 MiB.
+/// User decision (2026-12-20): “remove limit of 10 mb for file uploads should be no limit”.
+/// Larger files are kept as [`parts`]; do not reintroduce a total file-size cap.
 pub const FILE_LIMIT: usize = 10 * 1024 * 1024;
-/// The largest file accepted as a Vercel Function: 4 MiB. Vercel turns
-/// away request bodies over 4.5 MB before the function runs, and caps a
-/// response that isn't streamed at the same, so the app's 10 MiB can't
-/// pass; 4 MiB leaves room under both and still takes every image.
+/// Vercel limit for one file request body or one part: 4 MiB, below the
+/// host's 4.5 MB request and non-streamed response limits. Like [`FILE_LIMIT`],
+/// this is not a total file-size cap: larger files use [`parts`].
 pub const VERCEL_FILE_LIMIT: usize = 4 * 1024 * 1024;
 
 // Vercel's 4.5 MB, read as 4,500,000 bytes (the stricter reading of 4.5
-// MiB), must hold a whole file; every image must fit too.
+// MiB), must hold a whole part; every image must fit too.
 const _: () = assert!(VERCEL_FILE_LIMIT < 4_500_000 && IMAGE_LIMIT < VERCEL_FILE_LIMIT);
 
 /// The longest upload id, in characters.
@@ -54,6 +56,15 @@ pub enum UploadError {
     /// The path couldn't be read as an id and a name.
     #[error("the path must be /v1/uploads/<upload_id>/<name> in UTF-8")]
     BadPath,
+    /// A part number is not a canonical decimal of at most nine digits.
+    #[error("the part must be 0 or up to nine decimal digits with no leading zero")]
+    BadPart,
+    /// The completion manifest broke a rule.
+    #[error("the manifest {0}")]
+    BadManifest(&'static str),
+    /// Completed uploads no longer accept parts or another manifest.
+    #[error("this upload is complete; send it under a new upload id")]
+    Complete,
     /// There is nothing to store.
     #[error("the body is empty")]
     Empty,

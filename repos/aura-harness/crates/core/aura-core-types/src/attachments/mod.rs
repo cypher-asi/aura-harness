@@ -14,6 +14,27 @@
 //!   one plain path component, never `.`, `..` or hidden.
 //! - The workspace path of an attachment is derived
 //!   ([`AttachmentRef::workspace_path`]), never stored as free text.
+//!
+//! ## No size limit on files
+//!
+//! A file a user attaches has no size limit, and neither do a message's
+//! attachments together. This is the user's decision of 2026-12-20
+//! ("remove limit of 10 mb for file uploads should be no limit"), and it
+//! overrides the repo rule about size limits on reads and writes for
+//! this path. `MAX_FILE_BYTES` and `MAX_TOTAL_BYTES` (10 MiB each) used
+//! to be here; do not add them, or any other cap on a file's size, back.
+//!
+//! What keeps that safe is how the bytes travel, not a cap: a file is
+//! never held whole in memory. It is copied from disk to disk in steps
+//! (`aura-exec-tools::uploads`), goes to a cloud member's machine in
+//! parts, and to aura-api in parts. Code that handles an attachment's
+//! bytes must keep to that: read a whole attachment into memory only when
+//! it is an image the model takes, which [`MAX_IMAGE_BYTES`] bounds.
+//!
+//! What remains are the counts ([`MAX_ATTACHMENTS`], [`MAX_IMAGES`]) and
+//! the size of an image the model sees ([`MAX_IMAGE_BYTES`], the
+//! provider's own); a larger image is attached as a file
+//! ([`image_kind`]).
 
 mod limits;
 mod names;
@@ -21,7 +42,7 @@ mod note;
 #[cfg(test)]
 mod tests;
 
-pub use limits::{check_limits, AttachmentLimitError, AttachmentSize};
+pub use limits::{check_limits, image_kind, AttachmentLimitError, AttachmentSize};
 pub use names::{dedupe_names, is_sanitized, sanitize_file_name, MAX_NAME_BYTES};
 pub use note::{attachments_note, format_size, with_attachments_note};
 
@@ -35,17 +56,15 @@ pub const MAX_ATTACHMENTS: usize = 10;
 /// provider's total size limit.
 pub const MAX_IMAGES: usize = 5;
 
-/// Largest image, in bytes: 3.75 MiB is 5 MiB once base64-encoded, the
-/// most Anthropic takes per image.
+/// Largest image the model is shown, in bytes: 3.75 MiB is 5 MiB once
+/// base64-encoded, the most Anthropic takes per image. A larger image is
+/// attached as a file ([`image_kind`]), never refused. It is also the
+/// most of an attachment that is ever held in memory: anything larger
+/// travels as a file on disk.
 pub const MAX_IMAGE_BYTES: u64 = 3 * 1024 * 1024 + 768 * 1024;
 
-/// Largest file that isn't an image, in bytes.
-pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
-
-/// Most bytes of all attachments on one message. Base64 grows 10 MiB to
-/// about 13.4 MiB, under the 16 MiB WebSocket frame a cloud agent's node
-/// takes by default.
-pub const MAX_TOTAL_BYTES: u64 = 10 * 1024 * 1024;
+// No `MAX_FILE_BYTES` and no `MAX_TOTAL_BYTES`: files have no size limit,
+// by the user's decision (see "No size limit on files" above).
 
 /// Folder in an agent's workspace that holds its uploads, one subfolder
 /// per message. It is ignored by git (a `.gitignore` of `*` in it).
