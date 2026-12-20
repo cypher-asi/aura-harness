@@ -279,6 +279,33 @@ async fn a_machine_whose_node_cannot_bundle_ships_from_its_object_files() {
     assert_eq!(tip(&at.origin, PIN).as_deref(), Some(next.as_str()));
 }
 
+/// The project can hold the machine's commit before the ship: under a
+/// ref made by hand, never pushed. The read then has no object to fetch,
+/// which is not a machine with nothing new.
+#[tokio::test]
+async fn a_commit_the_project_holds_under_another_ref_ships_from_object_files() {
+    let at = placed(true, Node::BeforeTheRoute).await;
+    let head = test_commit(&at.machine, "m.txt", "the member's commit");
+    let from = at.machine.display().to_string();
+    let spec = format!("refs/heads/{PIN}:refs/rus1030/original/first-task");
+    test_git(&at.project, &["fetch", "-q", "--no-tags", &from, &spec]);
+    assert!(delta::has_commit(&at.project, &head));
+    assert!(!delta::on_origin(&at.project, &head));
+
+    let queued = at.hub.ship_home(at.agent, &shipped(PIN, &head)).await;
+    assert_eq!(queued.expect("shipped").remote.as_deref(), Some("origin"));
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(head.as_str()));
+    assert_eq!(tip(&at.project, PIN), None, "no branch of the user's moved");
+
+    // A commit the machine has no file for is still refused, with why.
+    let local = test_commit(&at.project, "local.txt", "the user's unpushed commit");
+    let refused = at.hub.ship_home(at.agent, &shipped(PIN, &local)).await;
+    let why = refused.expect_err("refused").to_string();
+    assert!(why.contains("nothing new"), "{why}");
+    assert!(why.contains("could not be read from the machine"), "{why}");
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(head.as_str()));
+}
+
 #[tokio::test]
 async fn a_machine_that_packed_its_objects_and_cannot_bundle_says_so() {
     let at = placed(true, Node::BeforeTheRoute).await;
