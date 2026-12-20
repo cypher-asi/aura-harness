@@ -27,3 +27,7 @@ Each project's docs:
   the backend Aura API.
 - [`repos/aura-website/README.md`](../repos/aura-website/README.md): the
   aura.ai website's.
+
+The runner's release recovery, which is not active, is described in
+[`runner-release/`](runner-release/): the signing model and the offline
+check of a recovery pair.
