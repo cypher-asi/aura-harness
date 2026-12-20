@@ -492,6 +492,7 @@ mod queue;
 mod read;
 mod relay;
 mod unreachable;
+mod upload_part;
 pub use health::NodeHealth;
 pub(crate) use unreachable::failure_text;
 pub use unreachable::{is_unreachable, READY_TIMEOUT};

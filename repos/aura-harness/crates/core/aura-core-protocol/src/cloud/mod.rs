@@ -42,6 +42,7 @@ pub use ship_home::{ShipHome, ShippedHome, SHIP_HOME_CALL, SHIP_HOME_SECS};
 pub use skills::{SkillBundle, SkillFile, SkillFolder, SkillsSynced};
 pub use sync::{
     GitClaim, NodeClaim, NodeClaimed, NodeRole, PlanTemplate, RecordPage, SealResponse,
-    SessionSaved, SessionStarted, SyncImport, SyncImported, TracePage, VaultEnv, WorkspacePatch,
-    NODE_PROTOCOL, PLACEHOLDER_PREFIX, SHIP_TOOL, TURN_INPUT,
+    SessionSaved, SessionStarted, SyncImport, SyncImported, TracePage, UploadPart, UploadProgress,
+    VaultEnv, WorkspacePatch, NODE_PROTOCOL, PLACEHOLDER_PREFIX, SHIP_TOOL, TURN_INPUT,
+    UPLOAD_PARTS, UPLOAD_PART_BYTES, UPLOAD_PART_PATH,
 };

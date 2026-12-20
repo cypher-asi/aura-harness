@@ -171,25 +171,26 @@ async fn show_prompt(ui: &AgentUi, prompt: &Prompt, shown: bool) {
     }
 }
 
-/// `prompt`'s attachments read for `agent`'s node; the chat says which
-/// couldn't be.
-async fn node_attachments(
+/// `prompt`'s attachments as its turn carries them to `agent`'s node:
+/// where each file is in the upload store, which the hub sends from a
+/// part at a time. Nothing is read here; the chat says which isn't there.
+async fn node_uploads(
     state: &LoopState<'_>,
     agent: AgentId,
     prompt: &Prompt,
-) -> Result<Vec<aura_core_protocol::MessageAttachment>, String> {
+) -> Result<Vec<crate::cloud::hub::TurnUpload>, String> {
     if prompt.attachments.is_empty() {
         return Ok(Vec::new());
     }
     let store = crate::event_loop::uploads::store(&state.hub);
-    let (wire, failed) = crate::event_loop::uploads::for_node(&store, &prompt.attachments).await;
+    let (uploads, failed) = crate::event_loop::uploads::for_node(&store, &prompt.attachments).await;
     if let Some((name, why)) = failed.first() {
         return Err(format!(
             "Attachment {name} was not sent: {why}. Retry the message or reattach the original."
         ));
     }
     crate::event_loop::uploads::authorize_delivery(&store, agent, &prompt.attachments).await?;
-    Ok(wire)
+    Ok(uploads)
 }
 
 /// Send `prompt` to cloud agent `agent` as a turn, unless its model's plan
@@ -216,8 +217,8 @@ async fn run_prompt(
             return;
         }
     };
-    let attachments = match node_attachments(state, agent, &prompt).await {
-        Ok(wire) => wire,
+    let uploads = match node_uploads(state, agent, &prompt).await {
+        Ok(uploads) => uploads,
         Err(reason) => {
             refused(state, agent, reason).await;
             return;
@@ -235,7 +236,7 @@ async fn run_prompt(
         prompt,
         prompt::ReadyTurn {
             ask,
-            attachments,
+            uploads,
             linked,
         },
     )

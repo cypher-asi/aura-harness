@@ -4,7 +4,9 @@ use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::delivery::send_queued_now;
 use crate::event_loop::inbox::{self, REMOVED_BY_USER};
 use crate::event_loop::turns::Work;
+use crate::event_loop::uploads::staging::{Job, Then};
 use crate::event_loop::{hud, queue, uploads, LoopState};
+use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::AgentId;
 use aura_ui::events::Attachment;
 use aura_ui::{UiCommand, UiEvent};
@@ -78,18 +80,35 @@ async fn remove(state: &mut LoopState<'_>, agent_id: AgentId, id: u64) {
 }
 
 /// Give queued message `id` of `agent_id` the text `text` and the
-/// `attachments` added in the edit, staged first as a sent message's are.
-/// An edit that drops a request's marker drops the request, as a removal
-/// does.
+/// `attachments` added in the edit, staged first as a sent message's are
+/// (off the loop when one is a file carried by its path).
 async fn edit(
     state: &mut LoopState<'_>,
     agent_id: AgentId,
     id: u64,
     (text, attachments): (String, Vec<Attachment>),
 ) {
+    let job = Job {
+        agent: agent_id,
+        attachments,
+        then: Then::EditQueued { id, text },
+    };
+    uploads::staging::run(state, job).await;
+}
+
+/// Give queued message `id` of `agent_id` the text `text` and the
+/// attachments of the edit, staged as `added`. An edit that drops a
+/// request's marker drops the request, as a removal does.
+pub(in crate::event_loop) async fn edit_queued_staged(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    id: u64,
+    text: String,
+    added: Result<Vec<AttachmentRef>, String>,
+) {
     let before = state.queued.text_of(agent_id, id).unwrap_or_default();
     let after = text.clone();
-    let added = match uploads::stage(state, agent_id, &attachments).await {
+    let added = match added {
         Ok(added) => added,
         Err(problem) => {
             hud::send_queued(state, agent_id).await;

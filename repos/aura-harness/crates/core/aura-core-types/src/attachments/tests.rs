@@ -86,24 +86,27 @@ fn image(bytes: u64) -> AttachmentSize<'static> {
 }
 
 #[test]
-fn limits_on_one_attachment() {
-    assert_eq!(check_limits(&[file(MAX_FILE_BYTES)]), Ok(()));
-    assert_eq!(check_limits(&[file(MAX_FILE_BYTES - 1)]), Ok(()));
-    assert_eq!(
-        check_limits(&[file(MAX_FILE_BYTES + 1)]),
-        Err(AttachmentLimitError::FileTooLarge {
-            name: "big.bin".into(),
-            bytes: MAX_FILE_BYTES + 1,
-            max: MAX_FILE_BYTES,
-        })
-    );
+fn a_file_of_any_size_passes_and_only_a_model_image_is_bounded() {
+    // The user's decision: no size limit on files. 10 MiB was the limit.
+    let ten_mib = 10 * 1024 * 1024;
+    for bytes in [ten_mib, ten_mib + 1, 300 * 1024 * 1024, u64::MAX] {
+        assert_eq!(check_limits(&[file(bytes)]), Ok(()), "{bytes} bytes");
+    }
     assert_eq!(check_limits(&[image(MAX_IMAGE_BYTES)]), Ok(()));
     let err = check_limits(&[image(MAX_IMAGE_BYTES + 1)]).unwrap_err();
     assert!(matches!(err, AttachmentLimitError::ImageTooLarge { .. }));
     assert_eq!(
         err.to_string(),
-        "shot.png is 3.75 MiB; the limit for an image is 3.75 MiB"
+        "shot.png is 3.75 MiB; the model takes an image of at most 3.75 MiB"
     );
+}
+
+#[test]
+fn an_image_the_model_cannot_take_is_a_file() {
+    assert_eq!(image_kind(0), AttachmentKind::Image);
+    assert_eq!(image_kind(MAX_IMAGE_BYTES), AttachmentKind::Image);
+    assert_eq!(image_kind(MAX_IMAGE_BYTES + 1), AttachmentKind::File);
+    assert_eq!(image_kind(u64::MAX), AttachmentKind::File);
 }
 
 #[test]
@@ -127,19 +130,12 @@ fn limits_on_counts() {
 }
 
 #[test]
-fn limits_on_the_total() {
-    let half = MAX_TOTAL_BYTES / 2;
-    assert_eq!(check_limits(&[file(half), file(half)]), Ok(()));
-    let err = check_limits(&[file(half), file(half), file(1)]).unwrap_err();
-    assert_eq!(
-        err,
-        AttachmentLimitError::TotalTooLarge {
-            name: "big.bin".into(),
-            bytes: MAX_TOTAL_BYTES + 1,
-            max: MAX_TOTAL_BYTES,
-        }
-    );
-    assert!(err.to_string().contains("a message holds at most 10 MiB"));
+fn the_total_of_a_message_has_no_limit() {
+    let big = 4 * 1024 * 1024 * 1024;
+    let many: Vec<_> = (0..MAX_ATTACHMENTS).map(|_| file(big)).collect();
+    assert_eq!(check_limits(&many), Ok(()));
+    // Sizes that overflow when added are still no reason to refuse.
+    assert_eq!(check_limits(&[file(u64::MAX), file(u64::MAX)]), Ok(()));
 }
 
 #[test]
@@ -221,7 +217,11 @@ fn format_size_table() {
         (1024 * 1024, "1 MiB"),
         (1024 * 1024 + 205 * 1024, "1.2 MiB"),
         (MAX_IMAGE_BYTES, "3.75 MiB"),
-        (MAX_FILE_BYTES, "10 MiB"),
+        (10 * 1024 * 1024, "10 MiB"),
+        (300 * 1024 * 1024, "300 MiB"),
+        (1024 * 1024 * 1024 - 1, "1024 MiB"),
+        (1024 * 1024 * 1024, "1 GiB"),
+        (5 * 1024 * 1024 * 1024 / 2, "2.5 GiB"),
     ];
     for (bytes, want) in cases {
         assert_eq!(format_size(bytes), want, "{bytes} bytes");

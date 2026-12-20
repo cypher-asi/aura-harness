@@ -71,8 +71,10 @@ pub enum UploadError {
         /// The name as received
         name: String,
     },
-    /// A stored file is bigger than any attachment may be
-    #[error("{} is larger than an attachment may be", path.display())]
+    /// A stored file too big to load into memory. Never shown for an
+    /// upload's size as such: uploads have no size limit, and a file this
+    /// big is moved as a file instead.
+    #[error("{} is too large to load into memory", path.display())]
     TooLarge {
         /// The file
         path: PathBuf,

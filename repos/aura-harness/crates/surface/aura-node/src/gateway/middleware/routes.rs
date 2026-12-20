@@ -377,18 +377,30 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
             aura_engine_cloud::delta::SEED_PATH,
             post(cloud::workspace_seed_handler).get(cloud::seed_status),
         )
-        .route(
-            aura_engine_cloud::hub::node_client::ASSET_PATH,
-            post(cloud::asset_handler).route_layer(DefaultBodyLimit::max(
-                aura_engine_cloud::hub::node_client::ASSET_JSON_LIMIT,
-            )),
-        )
+        .merge(hub_file_routes())
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
         .merge(queue_routes(mode))
         .route(
             "/v1/builds/{build}/packed",
             get(cloud::builds_packed_handler),
+        )
+}
+
+/// Files the hub moves to and from a cloud node a bounded piece at a
+/// time: private assets, and the parts of a user's attached files.
+fn hub_file_routes() -> Router<RouterState> {
+    Router::new()
+        .route(
+            aura_engine_cloud::hub::node_client::ASSET_PATH,
+            post(cloud::asset_handler).route_layer(DefaultBodyLimit::max(
+                aura_engine_cloud::hub::node_client::ASSET_JSON_LIMIT,
+            )),
+        )
+        .route(
+            aura_core_protocol::cloud::UPLOAD_PART_PATH,
+            put(cloud::upload_part_handler)
+                .route_layer(DefaultBodyLimit::max(cloud::PART_BODY_LIMIT)),
         )
 }
 

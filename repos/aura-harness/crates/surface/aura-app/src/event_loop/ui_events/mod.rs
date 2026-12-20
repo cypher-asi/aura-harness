@@ -12,6 +12,8 @@ mod session;
 pub(super) mod todos;
 mod views;
 
+pub(super) use queue::edit_queued_staged;
+
 use super::approvals::Answer;
 use super::power_stop::LoopEnd;
 use super::{auth, policies, LoopState};

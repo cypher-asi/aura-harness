@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
-use aura_ui::events::{TerminalRequest, TerminalUpdate};
+use aura_ui::events::{Attachment, AttachmentView, TerminalRequest, TerminalUpdate, UploadOutcome};
 use aura_ui::{UiCommand, UiEvent};
 use aura_ui_wire::{
     decode, encode, refused_on_hub, ClientFrame, HubFrame, WIRE_PATH, WIRE_VERSION,
@@ -226,7 +226,7 @@ impl Link {
                         self.refuse(event, why).await;
                         continue;
                     }
-                    if !send_event(&mut socket, event).await { return false; }
+                    if !send_event(&mut socket, event, &self.to_ui).await { return false; }
                 }
                 _ = refresh.tick() => {
                     if !self.refresh(&mut socket).await { return false; }
@@ -288,14 +288,134 @@ impl Link {
     }
 }
 
-/// Send `event` to the hub; a local-only event is dropped. False when
+/// What the chat says when a message's attachments can't go to the hub.
+///
+/// Files have no size limit on a hub's own computer (the user's
+/// decision; see `aura_core_types::attachments`). This is the one place
+/// a message is still turned away for what it carries: attaching through
+/// a hub elsewhere isn't built yet (a frame of the wire holds 1 MiB, and
+/// a file's path names nothing on the hub). It used to be dropped
+/// without a word.
+const ATTACHMENTS_STAY: &str = "Message not sent: attachments this large can't be sent to a hub \
+     on another machine yet. Send it without them, or from the app on the hub's own machine.";
+
+/// The agent whose chat `event` was sent from and what it attached, when
+/// it is a message that carries attachments.
+fn attached(event: &UiEvent) -> Option<(&str, &[Attachment])> {
+    let (UiEvent::UserMessage {
+        agent_id,
+        attachments,
+        ..
+    }
+    | UiEvent::EditQueued {
+        agent_id,
+        attachments,
+        ..
+    }
+    | UiEvent::PlanInChannel {
+        agent_id,
+        attachments,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    (!attachments.is_empty()).then_some((agent_id.as_str(), attachments.as_slice()))
+}
+
+/// What tells the chat that `attachments` of a message from `agent_id`'s
+/// chat were not sent: their chips stop showing them as sending.
+fn not_sent(agent_id: &str, attachments: &[Attachment]) -> UiCommand {
+    let failed = UiCommand::Uploads(UploadOutcome::Failed {
+        attachments: (attachments.iter())
+            .map(|attachment| AttachmentView {
+                preview: None,
+                ..AttachmentView::unsent(attachment)
+            })
+            .collect(),
+        reason: ATTACHMENTS_STAY.to_string(),
+    });
+    if agent_id.is_empty() {
+        return failed;
+    }
+    UiCommand::ForAgent {
+        agent_id: agent_id.to_string(),
+        command: Box::new(failed),
+    }
+}
+
+/// Send `event` to the hub. An event that can't be encoded isn't sent:
+/// one that stays on this device by design is dropped, and a message
+/// whose attachments the wire can't carry says so on `to_ui`. False when
 /// the link dropped.
-async fn send_event(socket: &mut Socket, event: UiEvent) -> bool {
+async fn send_event(socket: &mut Socket, event: UiEvent, to_ui: &mpsc::Sender<UiCommand>) -> bool {
+    let unsent = attached(&event).map(|(agent_id, attachments)| not_sent(agent_id, attachments));
     match encode(&ClientFrame::Event { event }) {
         Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
         Err(error) => {
-            tracing::info!(%error, "An event that stays on this device wasn't sent to the hub");
+            if let Some(unsent) = unsent {
+                tracing::warn!(%error, "A message's attachments can't cross to the hub; it was not sent");
+                let _ = to_ui.send(unsent).await;
+                let warning = UiCommand::ShowWarning(ATTACHMENTS_STAY.to_string());
+                let _ = to_ui.send(warning).await;
+            } else {
+                tracing::info!(%error, "An event that stays on this device wasn't sent to the hub");
+            }
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_ui::events::{AttachmentData, AttachmentKind};
+
+    fn message(data: AttachmentData) -> UiEvent {
+        UiEvent::UserMessage {
+            agent_id: "ab12".into(),
+            text: "see [file 1]".into(),
+            shown: true,
+            attachments: vec![Attachment {
+                kind: AttachmentKind::File,
+                name: "disk.img".into(),
+                media_type: "application/octet-stream".into(),
+                data,
+                label: 1,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_message_whose_attachments_cannot_cross_is_named_as_not_sent() {
+        let by_path = message(AttachmentData::File {
+            path: "/home/user/disk.img".into(),
+            bytes: 300 * 1024 * 1024,
+        });
+        let (agent_id, attachments) = attached(&by_path).expect("it carries a file");
+        let UiCommand::ForAgent { agent_id, command } = not_sent(agent_id, attachments) else {
+            panic!("addressed to its chat");
+        };
+        assert_eq!(agent_id, "ab12");
+        let UiCommand::Uploads(UploadOutcome::Failed {
+            attachments,
+            reason,
+        }) = *command
+        else {
+            panic!("its chips are told it failed");
+        };
+        assert_eq!(attachments[0].name, "disk.img");
+        assert!(reason.starts_with("Message not sent"), "{reason}");
+        // Nothing the user reads names the old limit.
+        assert!(!ATTACHMENTS_STAY.contains("10 M"));
+        // The path makes it fail to encode, which is what sends the above.
+        assert!(encode(&ClientFrame::Event { event: by_path }).is_err());
+        // Other events, and messages without attachments, say nothing.
+        assert!(attached(&UiEvent::Whoami).is_none());
+        let mut plain = message(Vec::new().into());
+        if let UiEvent::UserMessage { attachments, .. } = &mut plain {
+            attachments.clear();
+        }
+        assert!(attached(&plain).is_none());
     }
 }

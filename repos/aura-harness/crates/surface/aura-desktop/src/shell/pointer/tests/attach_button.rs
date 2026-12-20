@@ -133,8 +133,11 @@ fn a_picked_file_waits_under_attached_and_is_sent_with_the_message() {
         panic!("one attachment: {attachments:?}");
     };
     assert_eq!(
-        (file.name.as_str(), &*file.data),
-        ("notes.txt", &b"hello"[..])
+        (
+            file.name.as_str(),
+            file.data.as_bytes().map(|bytes| &bytes[..])
+        ),
+        ("notes.txt", Some(&b"hello"[..]))
     );
 }
 

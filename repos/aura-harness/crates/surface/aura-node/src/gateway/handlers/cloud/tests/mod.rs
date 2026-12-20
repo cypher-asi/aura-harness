@@ -15,6 +15,7 @@ mod seed_deadline;
 mod session;
 mod support;
 mod sync;
+mod uploads;
 mod watch;
 
 mod work_recovery;

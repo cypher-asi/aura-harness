@@ -365,7 +365,7 @@ async fn assignment_and_forward_only_carry_granted_files() {
                 media_type: "text/plain",
                 kind: AttachmentKind::File,
                 label: 1,
-                data: b"private brief",
+                data: aura_exec_tools::uploads::UploadData::Bytes(b"private brief"),
             }],
         )
         .await

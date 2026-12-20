@@ -27,8 +27,9 @@ pub(crate) const SAVE_EVERY: Duration = Duration::from_millis(200);
 
 /// What the hub keeps for the event loop's own work: its timings, the
 /// pacing of the agent lists and of its inbox saves, the windows that
-/// gather a coordinator's messages into one turn, and the new channels'
-/// repo set-ups it runs off itself.
+/// gather a coordinator's messages into one turn, and what it runs off
+/// itself: the new channels' repo set-ups and the staging of messages'
+/// files.
 #[derive(Default)]
 pub(crate) struct LoopWork {
     /// Where agents' picker tools reach the running loop; `None` until
@@ -39,6 +40,9 @@ pub(crate) struct LoopWork {
     pub(crate) saves: Pacing,
     pub(crate) gather: super::gather::Gathering,
     pub(crate) repo_setups: super::channels::RepoSetups,
+    /// Messages whose files are staged off the loop, and what waits
+    /// behind them
+    pub(crate) staging: super::uploads::staging::Staging,
 }
 
 impl LoopWork {
@@ -53,6 +57,7 @@ impl LoopWork {
             saves: Pacing::every(paced(SAVE_EVERY)),
             gather: super::gather::Gathering::every(paced(super::gather::GATHER)),
             repo_setups: super::channels::RepoSetups::default(),
+            staging: super::uploads::staging::Staging::default(),
         }
     }
 }

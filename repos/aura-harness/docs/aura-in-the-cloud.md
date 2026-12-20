@@ -664,6 +664,9 @@ them over WSS:
   scroll) stay on it; several driving desktops come in P13.
 - **Limits.** Frames up to 1 MiB (attachments go through aura-api's
   uploads, as now), at most 4 client connections per hub, a 30 s ping.
+  A message whose attachments can't cross is not sent, and its chat says
+  so (`docs/attachments.md`, Limits): files have no size limit on the
+  hub's own machine, and attaching through a hub elsewhere isn't built.
 
 ### Desktop
 

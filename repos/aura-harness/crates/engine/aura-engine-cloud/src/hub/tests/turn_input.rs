@@ -10,7 +10,9 @@ use aura_core_types::PromptOrigin;
 use tokio_tungstenite::tungstenite::Message;
 
 /// A hub with an agent on a machine whose node, claimed, named `features`.
-async fn claimed_naming(features: &[&str]) -> (Arc<CloudHub>, tempfile::TempDir, AgentId) {
+pub(super) async fn claimed_naming(
+    features: &[&str],
+) -> (Arc<CloudHub>, tempfile::TempDir, AgentId) {
     let (hub, fake, dir) = hub();
     let features: Vec<String> = features.iter().map(|name| (*name).to_string()).collect();
     fake.on_exec(Arc::new(move |_, command, stdin| {

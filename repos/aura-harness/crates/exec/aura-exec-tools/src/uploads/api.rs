@@ -20,7 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// Longest one call to aura-api may take, a 10 MiB upload included.
+/// Longest one call to aura-api may take: one request of at most 4 MiB
+/// (a small upload, or one part of a large one).
 pub const API_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Longest connecting to aura-api may take.
@@ -205,6 +206,11 @@ impl UploadApi {
     }
 
     fn object_url(&self, reference: &AttachmentRef) -> Result<Url, UploadError> {
+        self.upload_url(reference, &[])
+    }
+
+    /// `/v1/uploads/<upload id>/<name>`, followed by `tail`'s segments.
+    fn upload_url(&self, reference: &AttachmentRef, tail: &[&str]) -> Result<Url, UploadError> {
         let mut url = self.0.origin.clone();
         url.path_segments_mut()
             .map_err(|_| UploadError::Api("invalid aura-api URL"))?
@@ -214,7 +220,8 @@ impl UploadApi {
                 "uploads",
                 reference.upload_id.as_str(),
                 &reference.name,
-            ]);
+            ])
+            .extend(tail);
         Ok(url)
     }
 
@@ -426,6 +433,7 @@ fn validate(reference: &AttachmentRef) -> Result<(), UploadError> {
 }
 
 mod media;
+mod parts;
 
 pub use media::{PublishedMedia, MAX_MEDIA_BYTES, PART_BYTES};
 

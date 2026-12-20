@@ -26,6 +26,7 @@ mod turn;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use attachments::received_uploads;
 pub(super) use tools::populate_tool_definitions;
 
 #[cfg(doc)]
