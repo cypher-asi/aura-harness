@@ -189,20 +189,6 @@ impl NodeClient {
         .await
     }
 
-    /// Seal `agent` on the node.
-    ///
-    /// # Errors
-    ///
-    /// When the call fails.
-    pub async fn seal(&self, agent: AgentId) -> CloudResult<SealResponse> {
-        self.read(
-            "seal",
-            self.http
-                .post(format!("{}/v1/sync/seal/{}", self.base, agent.to_hex())),
-        )
-        .await
-    }
-
     /// Make `checkpoint` `agent`'s current session on the node, so its
     /// next run there continues it.
     ///
@@ -492,6 +478,7 @@ mod health;
 mod over_exec;
 mod queue;
 mod read;
+mod recall;
 mod relay;
 mod unreachable;
 mod upload_part;

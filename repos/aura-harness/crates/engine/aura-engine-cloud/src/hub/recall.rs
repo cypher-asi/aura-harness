@@ -38,6 +38,9 @@ impl CloudHub {
         boot.fact("machine", placed.machine.clone());
         boot.fact("project folder", placed.project_dir.display().to_string());
         if let Some(refused) = self.machine_to_recall(agent, &placed, boot).await? {
+            if self.managed_fleet() {
+                return Err(refused);
+            }
             drop(transfer);
             return self.recall_refused(agent, &placed, &refused, boot).await;
         }
@@ -47,30 +50,7 @@ impl CloudHub {
             BootStage::PullChanges,
             BootStage::Destroy,
         ]);
-        let (node, sealed) = boot
-            .run(BootStage::Seal, self.seal_reaching(agent, &placed, boot))
-            .await?;
-        boot.fact("sealed at", format!("entry {}", sealed.head_seq));
-        boot.run(
-            BootStage::CopyRecord,
-            self.copy_rest(&node, agent, sealed.head_seq, boot),
-        )
-        .await?;
-        let outcome = boot
-            .run(
-                BootStage::PullChanges,
-                self.pull_back(&node, &hex, &placed, boot),
-            )
-            .await?;
-        record_placement(
-            &self.ledger,
-            &names::machine_ledger(&placed.zns),
-            &PlacementPayload::new(
-                Placement::Cloud,
-                Placement::Local,
-                Some(placed.machine.clone()),
-            ),
-        )?;
+        let outcome = self.copy_sealed(agent, &placed, boot).await?;
         // Keep local execution fenced until the source machine's end is
         // acknowledged. A failed or interrupted destroy must not publish
         // the member as local on the next boot.
@@ -78,6 +58,56 @@ impl CloudHub {
             .await?;
         self.forget_placement(&hex, &placed.project)?;
         Ok(outcome)
+    }
+
+    /// Until teardown starts the cloud placement is authoritative. Undo
+    /// only our own seal while the transfer guard still fences local runs.
+    async fn copy_sealed(
+        &self,
+        agent: AgentId,
+        placed: &PlacedAgent,
+        boot: &BootReporter,
+    ) -> CloudResult<PullOutcome> {
+        let id = uuid::Uuid::new_v4();
+        let (node, sealed) = boot
+            .run(BootStage::Seal, self.seal_reaching(agent, placed, id, boot))
+            .await?;
+        let copy = async {
+            boot.fact("sealed at", format!("entry {}", sealed.head_seq));
+            boot.run(
+                BootStage::CopyRecord,
+                self.copy_rest(&node, agent, sealed.head_seq, boot),
+            )
+            .await?;
+            let outcome = boot
+                .run(
+                    BootStage::PullChanges,
+                    self.pull_back(&node, &agent.to_hex(), placed, boot),
+                )
+                .await?;
+            record_placement(
+                &self.ledger,
+                &names::machine_ledger(&placed.zns),
+                &PlacementPayload::new(
+                    Placement::Cloud,
+                    Placement::Local,
+                    Some(placed.machine.clone()),
+                ),
+            )?;
+            Ok(outcome)
+        }
+        .await;
+        if let Err(err) = &copy {
+            if let Err(rollback) = node.release_recall(agent, id).await {
+                return Err(CloudError::io(
+                    "recall rollback",
+                    std::io::Error::other(format!(
+                        "{err}; could not release the cloud writer: {rollback}"
+                    )),
+                ));
+            }
+        }
+        copy
     }
 
     /// Take back `agent`'s machine to recall it from. Returns the
@@ -202,7 +232,11 @@ impl CloudHub {
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
         let changes = node.patch().await?;
-        let commits = self.fetch_commits(hex, placed).await;
+        let commits = if self.managed_fleet() {
+            self.recall_managed_commits(hex, placed, node).await?
+        } else {
+            self.fetch_commits(hex, placed).await
+        };
         if commits.kept_any() {
             return Err(CloudError::io(
                 "recall commits",

@@ -38,6 +38,7 @@ impl CloudHub {
         &self,
         agent: AgentId,
         placed: &PlacedAgent,
+        transfer: uuid::Uuid,
         boot: &BootReporter,
     ) -> CloudResult<(NodeClient, SealResponse)> {
         let hex = agent.to_hex();
@@ -45,7 +46,7 @@ impl CloudHub {
             Ok(node) => node,
             Err(err) => return Err(self.unreachable(agent, placed, &err.to_string())),
         };
-        let proxied = match node.seal(agent).await {
+        let proxied = match node.seal(agent, transfer).await {
             Ok(sealed) => return Ok((node, sealed)),
             Err(err @ CloudError::Node { .. }) => err,
             Err(other) => return Err(other),
@@ -61,7 +62,7 @@ impl CloudHub {
             let why = format!("{proxied}; its node doesn't answer on the machine either");
             return Err(self.unreachable(agent, placed, &why));
         }
-        match direct.seal(agent).await {
+        match direct.seal(agent, transfer).await {
             Ok(sealed) => {
                 boot.fact("route", "boxd exec (the proxy can't reach the node)");
                 Ok((direct, sealed))

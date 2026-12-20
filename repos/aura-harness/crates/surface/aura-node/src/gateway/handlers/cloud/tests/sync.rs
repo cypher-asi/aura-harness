@@ -115,3 +115,39 @@ async fn other_nodes_do_not_serve_cloud_routes() {
     let (status, _) = call(&state, "GET", "/v1/host", None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn recall_release_is_scoped_and_cannot_remove_a_permanent_seal() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let agent = AgentId::new([4; 32]);
+    let id = uuid::Uuid::new_v4();
+    let route = |action: &str, transfer| format!("/v1/sync/{action}/{}/{transfer}", agent.to_hex());
+    let seal = route("seal", id);
+    let release = route("release", id);
+    let other = route("release", uuid::Uuid::new_v4());
+    for (path, expected) in [
+        (&seal, StatusCode::OK),
+        (&other, StatusCode::CONFLICT),
+        (&release, StatusCode::OK),
+    ] {
+        assert_eq!(
+            call(&state, "POST", path, Some(NODE_TOKEN), None).await.0,
+            expected
+        );
+        assert_eq!(state.cloud.is_sealed(&agent), path != &release);
+    }
+    assert_eq!(
+        call(&state, "POST", &seal, Some(NODE_TOKEN), None).await.0,
+        StatusCode::OK
+    );
+    state.cloud.seal(agent);
+    assert_eq!(
+        call(&state, "POST", &release, Some(NODE_TOKEN), None)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert!(state.cloud.is_sealed(&agent));
+}

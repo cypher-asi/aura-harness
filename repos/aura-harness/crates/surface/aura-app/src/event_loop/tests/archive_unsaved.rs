@@ -1,5 +1,5 @@
 //! Archiving a member whose work can't be saved never waits for the
-//! user: one ask archives it, its machine goes even when it can't be
+//! user: one ask archives it, managed machines remain when they cannot be
 //! copied home, and what that left unsaved is said in its chat, in its
 //! channel and to its coordinator.
 
@@ -39,7 +39,7 @@ async fn one_archive_of_a_member_on_an_unreachable_machine_archives_it_and_keeps
     archive_on_an_unreachable_machine(true).await;
 }
 
-/// A provider that can't set a machine aside, as a managed slot can't:
+/// An unmanaged provider that cannot set a machine aside:
 /// the machine is destroyed, and the loss is said, not hidden.
 #[tokio::test]
 async fn an_unreachable_machine_that_cant_be_kept_is_destroyed_and_its_loss_is_told() {
@@ -141,5 +141,37 @@ async fn assert_loss_is_told(
             !said.contains(asks) && !told.prompt.contains(asks),
             "{asks}"
         );
+    }
+}
+
+#[tokio::test]
+async fn recall_keeps_unreachable_managed_archives_even_when_asleep() {
+    use aura_engine_cloud::MachineStatus;
+    for status in [MachineStatus::Running, MachineStatus::Hibernated] {
+        let (fixture, _commands) = fixture();
+        let coordinator = channel_with_member(&fixture).await;
+        let member = fixture.second;
+        let mut notices = fixture.hub.take_notices();
+        let mut b = borrowed(&fixture);
+        let dir = TempDir::new().unwrap();
+        let mut state = loop_state(&fixture, &mut b);
+        let (hub, fake) =
+            super::cancelled_starts::placed_fixture(member, dir.path(), Some(status)).await;
+        state.cloud = cloud::CloudState::with_hub(Arc::clone(&hub));
+        crate::event_loop::checkpoints::attach_cloud(&fixture.hub, &hub);
+        let mut ended = state.cloud.take_ended();
+        cloud::on_archive(&state, &[member]);
+        let recalled = tokio::time::timeout(Duration::from_secs(120), ended.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        cloud::handle_ended(&mut state, recalled).await;
+        assert!(hub.is_placed(member));
+        assert!(fake.calls_matching("Destroy(").is_empty());
+        assert!(fake.calls_matching("RenameVm(").is_empty());
+        assert_eq!(fake.machine_names().len(), 1);
+        post_with(&state, member, &[MACHINE, "retained for recovery"]).await;
+        assert!(std::iter::from_fn(|| notices.try_recv().ok())
+            .any(|n| n.to == coordinator && n.prompt.contains("retained for recovery")));
     }
 }

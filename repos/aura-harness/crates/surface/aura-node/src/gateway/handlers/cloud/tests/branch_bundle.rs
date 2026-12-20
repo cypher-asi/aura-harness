@@ -185,3 +185,31 @@ async fn other_nodes_serve_no_branch_bundle() {
     let (status, _, _) = get(&state, BRANCH, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn recall_lists_task_tips_beyond_the_seed_and_refuses_detached_commits() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, ws, _) = seeded(dir.path());
+    let state = cloud_state_in(dir.path(), Some(ws.clone()));
+    claim(&state);
+    let list = || {
+        super::support::call(
+            &state,
+            "GET",
+            "/v1/workspace/recall-branches",
+            Some(NODE_TOKEN),
+            None,
+        )
+    };
+    assert_eq!(list().await, (StatusCode::OK, serde_json::json!([])));
+    git_in(&ws, &["checkout", "-qb", "aura/task"]);
+    let tip = commit(&ws, "change", "draft");
+    git_in(&ws, &["checkout", "-q", BRANCH]);
+    assert_eq!(
+        list().await,
+        (StatusCode::OK, serde_json::json!([["aura/task", tip]]))
+    );
+    git_in(&ws, &["checkout", "--detach"]);
+    commit(&ws, "other", "detached");
+    assert_eq!(list().await.0, StatusCode::CONFLICT);
+}

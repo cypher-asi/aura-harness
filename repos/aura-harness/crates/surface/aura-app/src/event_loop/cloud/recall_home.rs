@@ -3,15 +3,9 @@
 //!
 //! # Invariant
 //!
-//! An archive never leaves its machine waiting for a person. When the
-//! copy home fails, the machine ends anyway, as `/cloud destroy` ends one
-//! ([`move_anyway::destroy_reported`]): kept, hibernated, for its
-//! project's recovery window when no confirmed checkpoint covers its
-//! work and the provider can keep it, destroyed otherwise. What that
-//! lost is said in the agent's chat, in its channel and to its
-//! coordinator, and written to its app log. `/local` keeps its warning
-//! and `/local force`: there the user is moving the agent, not letting
-//! it go.
+//! A failed managed copy never authorizes ending the machine: a slot
+//! cannot be renamed for recovery. Unmanaged archives retain their usual
+//! recovery window. Explicit force and destroy remain separate actions.
 
 use super::*;
 use crate::event_loop::checkpoints::{self, unsaved, Transition, Why};
@@ -69,7 +63,7 @@ pub(super) fn recall(
         drop(boot);
         let _ = shown.await;
         // A console that never showed leaves a loss for the chat to say.
-        if !console.end(came.ok, came.note.clone()).await && came.lost {
+        if !console.end(came.ok, came.note.clone()).await && came.warn_chat {
             unsaved::say(&agents, agent, &came.note).await;
         }
         drop(mark);
@@ -82,8 +76,8 @@ struct Came {
     ok: bool,
     /// What its console says
     note: String,
-    /// Whether its machine ended with work nothing else holds
-    lost: bool,
+    /// Whether to surface work at risk if the console was hidden
+    warn_chat: bool,
 }
 
 /// One agent's recall, off the event loop.
@@ -108,6 +102,7 @@ impl Recalling {
         };
         match self.recall {
             Recall::Move => self.stays(&err),
+            Recall::Archive if self.hub.managed_fleet() => self.retain_managed(&err).await,
             Recall::Archive => self.end_without_copy(&err, saved, boot).await,
         }
     }
@@ -129,7 +124,7 @@ impl Recalling {
         Came {
             ok: true,
             note,
-            lost: false,
+            warn_chat: false,
         }
     }
 
@@ -144,13 +139,33 @@ impl Recalling {
                 note
             }
             None => {
-                format!("Could not bring the agent back (it keeps running in the cloud): {err}")
+                format!(
+                    "Could not bring the agent back (its placement remains in the cloud): {err}"
+                )
             }
         };
         Came {
             ok: false,
             note,
-            lost: false,
+            warn_chat: false,
+        }
+    }
+
+    /// Even a successful checkpoint need not include every task branch.
+    async fn retain_managed(&self, err: &CloudError) -> Came {
+        let machine = self
+            .hub
+            .loss_without_copy(self.agent)
+            .map_or_else(|| "(unknown)".to_owned(), |(name, _)| name);
+        let note = format!(
+            "Archived, but managed machine {machine} couldn't be copied home: {err}. \
+             The cloud placement was retained for recovery. Check the machine and save its work before retrying."
+        );
+        unsaved::tell_coordinator(&self.agents, self.agent, &note).await;
+        Came {
+            ok: false,
+            note,
+            warn_chat: true,
         }
     }
 
@@ -203,7 +218,7 @@ impl Recalling {
         Came {
             ok: ended.is_ok(),
             note,
-            lost,
+            warn_chat: lost,
         }
     }
 }

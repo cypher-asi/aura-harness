@@ -78,7 +78,7 @@ pub struct CloudNode {
     pub(crate) recovery_seed: std::sync::OnceLock<serde_json::Value>,
     /// The claim's git settings, without the placeholder.
     git: RwLock<Option<GitClaim>>,
-    sealed: RwLock<HashSet<AgentId>>,
+    sealed: RwLock<HashMap<AgentId, Option<uuid::Uuid>>>,
     /// Agents this node took a record or a run for since it started.
     hosted: RwLock<HashSet<AgentId>>,
     workspace: Option<PathBuf>,
@@ -123,7 +123,7 @@ impl CloudNode {
             claim: RwLock::new(None),
             recovery_seed: std::sync::OnceLock::new(),
             git: RwLock::new(None),
-            sealed: RwLock::new(HashSet::new()),
+            sealed: RwLock::new(HashMap::new()),
             hosted: RwLock::new(HashSet::new()),
             workspace,
             home: config.cloud_node.then(dirs::home_dir).flatten(),
@@ -263,7 +263,7 @@ impl CloudNode {
             for hex in &claim.seal {
                 match AgentId::from_hex(hex) {
                     Ok(agent) => {
-                        if set.insert(agent) {
+                        if set.insert(agent, None).is_none() {
                             sealed += 1;
                         }
                     }
@@ -311,7 +311,7 @@ impl CloudNode {
         self.sealed
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .contains(agent)
+            .contains_key(agent)
     }
 
     /// Seal `agent`: this node never runs or appends for it again.
@@ -319,7 +319,24 @@ impl CloudNode {
         self.sealed
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(agent);
+            .insert(agent, None);
+    }
+
+    /// A retry through another route may repeat the same transfer, but
+    /// cannot take over another transfer or a permanent fork seal.
+    pub(crate) fn seal_for(&self, agent: AgentId, transfer: uuid::Uuid) -> bool {
+        let mut seals = self.sealed.write().unwrap_or_else(PoisonError::into_inner);
+        *seals.entry(agent).or_insert(Some(transfer)) == Some(transfer)
+    }
+
+    /// A subsequent permanent seal always wins over a delayed rollback.
+    pub(crate) fn release_seal(&self, agent: AgentId, transfer: uuid::Uuid) -> bool {
+        let mut seals = self.sealed.write().unwrap_or_else(PoisonError::into_inner);
+        if seals.get(&agent) != Some(&Some(transfer)) {
+            return false;
+        }
+        seals.remove(&agent);
+        true
     }
 
     /// Note that this node holds `agent`'s record: the hub hears when it
@@ -344,7 +361,7 @@ impl CloudNode {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|agent| !sealed.contains(agent))
+            .filter(|agent| !sealed.contains_key(agent))
             .copied()
             .collect()
     }
