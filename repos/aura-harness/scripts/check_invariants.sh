@@ -169,6 +169,10 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     fast-forward only, or, for a branch a machine without `origin`
 #     shipped, into the hub's own `refs/aura-cloud/shipped/*`
 #     (`delta/shipped.rs`, through `delta.rs`'s runner);
+#     `delta/loose.rs` keeps objects read from a machine's object files
+#     in a scratch bare repository (`init --bare`, `cat-file
+#     --batch-check`, `hash-object -w`, `rev-list`, `update-ref` there;
+#     the project is only read);
 #     `crates/engine/aura-engine-cloud/src/hub/pull.rs` runs `git apply --3way`
 #     of a cloud agent's patch into its own project;
 #     `crates/surface/aura-node/src/gateway/handlers/cloud/patch.rs` diffs the

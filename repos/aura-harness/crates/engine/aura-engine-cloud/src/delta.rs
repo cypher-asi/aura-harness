@@ -32,6 +32,7 @@ use crate::error::{CloudError, CloudResult};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
+pub mod loose;
 mod request;
 mod secrets;
 mod seed;

@@ -20,8 +20,7 @@ const BUNDLE_TIMEOUT: Duration = Duration::from_secs(150);
 /// What a node without the route answers with: it is older than this
 /// hub, and a managed machine's node is only replaced with its machine.
 pub const NO_BUNDLE_ROUTE: &str = "the machine's node is older than this app and can't hand a \
-     branch to the hub; place the agent on a new machine (its unshipped commits don't move \
-     with it, so get them off first)";
+     branch to the hub as a bundle";
 
 /// A branch's commits past what the hub seeded its machine with.
 #[derive(Clone, PartialEq, Eq)]
