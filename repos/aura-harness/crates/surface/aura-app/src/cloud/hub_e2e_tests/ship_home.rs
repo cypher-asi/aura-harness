@@ -202,3 +202,20 @@ async fn the_entry_of_a_cloud_ship_brought_home_lands_on_origins_target() {
         "the commit is on main"
     );
 }
+
+/// What the hub's fallback for a node without the bundle route rests on:
+/// a node serves the workspace's git object files as it serves any file.
+#[tokio::test]
+async fn a_node_serves_its_workspaces_git_object_files() {
+    let p = placed(CloudConfig::defaults()).await;
+    let (_project, _origin, ws) = seeded(&p);
+    let head = commit(&ws, "fix.rs", "the member's fix");
+    let (fan, rest) = head.split_at(2);
+    let file = format!(".git/objects/{fan}/{rest}");
+    let on_disk = std::fs::read(ws.join(&file)).expect("a loose object");
+    let asked = Path::new(WORKSPACE_DIR).join(&file);
+    let part = p.hub.read_file_part(p.agent, &asked, 0, 1 << 20).await;
+    let part = part.expect("the node serves it");
+    assert_eq!(part.file_size, on_disk.len() as u64);
+    assert_eq!(part.bytes, on_disk);
+}

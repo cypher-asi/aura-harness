@@ -31,6 +31,7 @@ use aura_core_types::AgentId;
 use aura_exec_merge_queue::{QueuedPush, RepoPaths};
 use aura_exec_tools::git_tool::{allowed_by_pin, publish_branch, PushPolicy};
 
+use super::super::node_client::NO_BUNDLE_ROUTE;
 use super::super::{CloudHub, PlacedAgent, LOCAL_GIT_TIMEOUT};
 use crate::{delta, workspace, BootReporter, CloudError, CloudResult};
 
@@ -50,7 +51,7 @@ fn refused(project: &Path, message: impl Into<String>) -> CloudError {
 }
 
 /// Run blocking git work on the project, within [`LOCAL_GIT_TIMEOUT`].
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     what: &'static str,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> CloudResult<T> {
@@ -74,8 +75,9 @@ impl CloudHub {
     /// # Errors
     ///
     /// When `agent` is not placed, the branch is not its own, its node
-    /// can't be asked or is too old to bundle a branch, the commit is not
-    /// on the branch, or `origin` refuses the push.
+    /// can't be asked, the branch can be read neither as a bundle nor
+    /// from the machine's object files ([`super::loose`]), the commit is
+    /// not on the branch, or `origin` refuses the push.
     pub async fn ship_home(&self, agent: AgentId, push: &QueuedPush) -> CloudResult<QueuedPush> {
         let hex = agent.to_hex();
         let placed = self.placements.lock().agents.get(&hex).cloned();
@@ -85,8 +87,14 @@ impl CloudHub {
         })?;
         check_is_the_agents(&placed, push)?;
         let node = self.awake_node(&hex, &BootReporter::none()).await?;
-        let bundle = node.branch_bundle(&push.branch).await?;
-        let has_origin = self.take_in(&hex, &placed, push, bundle).await?;
+        let has_origin = match node.branch_bundle(&push.branch).await {
+            Ok(bundle) => self.take_in(&hex, &placed, push, bundle).await?,
+            // A node from before the bundle route: its object files.
+            Err(err) if lacks_bundle_route(&err) => {
+                super::loose::take_loose(&node, &placed.project_dir, push).await?
+            }
+            Err(err) => return Err(err),
+        };
         if !has_origin {
             tracing::info!(agent = %hex, branch = %push.branch, head = %push.head, "kept a shipped branch in a project without origin");
             return Ok(push.clone());
@@ -174,10 +182,15 @@ impl CloudHub {
     }
 }
 
+/// Whether `err` is a node saying it has no bundle route.
+fn lacks_bundle_route(err: &CloudError) -> bool {
+    matches!(err, CloudError::Node { message, .. } if message == NO_BUNDLE_ROUTE)
+}
+
 /// With nothing new on the machine's `branch`: whether `project` has an
 /// `origin`, once `head` is known to be in the project and, when there
 /// is an `origin`, on it. Blocking.
-fn already_there(project: &Path, branch: &str, head: &str) -> CloudResult<bool> {
+pub(super) fn already_there(project: &Path, branch: &str, head: &str) -> CloudResult<bool> {
     let has_origin = delta::origin_url(project).is_some();
     if delta::has_commit(project, head) && (!has_origin || delta::on_origin(project, head)) {
         return Ok(has_origin);

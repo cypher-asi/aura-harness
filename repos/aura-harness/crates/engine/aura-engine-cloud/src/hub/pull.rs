@@ -17,6 +17,7 @@ use super::{
     LOCAL_GIT_TIMEOUT,
 };
 
+mod loose;
 mod ship_home;
 
 impl CloudHub {

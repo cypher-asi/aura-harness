@@ -5,7 +5,6 @@
 use super::reconnects::answer_claims;
 use super::*;
 use crate::delta::{self, BRANCH_BUNDLE_PATH, BRANCH_COUNT_HEADER, BRANCH_TIP_HEADER};
-use crate::hub::node_client::NO_BUNDLE_ROUTE;
 use crate::hub::CommitsOutcome;
 use aura_exec_merge_queue::QueuedPush;
 use axum::extract::Query;
@@ -52,11 +51,33 @@ fn bundled(workspace: &Path, branch: &str) -> Response {
         .into_response()
 }
 
-/// A node at a local address: one that bundles `workspace`'s branches,
-/// or, without one, a node from before the route.
-async fn node(workspace: Option<PathBuf>) -> String {
+/// A part of file `path` under `workspace`, as a node's
+/// `/api/read-file-part` answers: the bytes and the file's whole size.
+fn file_part(workspace: &Path, query: &HashMap<String, String>) -> Response {
+    let number = |key: &str| query.get(key).and_then(|n| n.parse::<usize>().ok());
+    let path = query.get("path").map_or("", String::as_str);
+    let Ok(bytes) = std::fs::read(workspace.join(path)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let from = number("offset").unwrap_or(0).min(bytes.len());
+    let to = (from + number("len").unwrap_or(usize::MAX).min(bytes.len())).min(bytes.len());
+    let size = bytes.len().to_string();
+    ([("x-file-size", size)], bytes[from..to].to_vec()).into_response()
+}
+
+/// A node at a local address over `workspace`: a current one bundles its
+/// branches, one from before that route serves only its files.
+async fn node(workspace: PathBuf, build: Node) -> String {
     let mut app = axum::Router::new().route("/health", get(|| async { "ok" }));
-    if let Some(workspace) = workspace {
+    let files = workspace.clone();
+    app = app.route(
+        "/api/read-file-part",
+        get(move |Query(query): Query<HashMap<String, String>>| {
+            let files = files.clone();
+            async move { file_part(&files, &query) }
+        }),
+    );
+    if build == Node::Current {
         let serve = move |Query(query): Query<HashMap<String, String>>| {
             let workspace = workspace.clone();
             async move { bundled(&workspace, query.get("branch").map_or("", String::as_str)) }
@@ -107,8 +128,7 @@ async fn placed(with_origin: bool, node_build: Node) -> Placed {
     test_git(&machine, &["remote", "remove", "origin"]);
     test_git(&machine, &["update-ref", workspace::HUB_HEAD_REF, "HEAD"]);
     test_git(&machine, &["checkout", "-q", "-B", PIN]);
-    let serves = (node_build == Node::Current).then(|| machine.clone());
-    let base = node(serves).await;
+    let base = node(machine.clone(), node_build).await;
     answer_claims(&fake, false);
     let agent = AgentId::new([1; 32]);
     adopt_machine_at(&hub, &fake, (agent, &project, Some(PIN)), &base).await;
@@ -226,13 +246,50 @@ async fn a_machine_with_nothing_new_ships_only_what_origin_has() {
 }
 
 #[tokio::test]
-async fn a_node_from_before_the_route_says_the_machine_must_be_replaced() {
+async fn a_machine_whose_node_cannot_bundle_ships_from_its_object_files() {
+    let at = placed(true, Node::BeforeTheRoute).await;
+    std::fs::create_dir(at.machine.join("src")).expect("mkdir");
+    let head = test_commit(&at.machine, "src/new.rs", "the member's commit");
+    assert!(!delta::has_commit(&at.project, &head));
+
+    let queued = at.hub.ship_home(at.agent, &shipped(PIN, &head)).await;
+    assert_eq!(queued.expect("shipped").remote.as_deref(), Some("origin"));
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(head.as_str()));
+    assert_eq!(
+        test_git(&at.origin, &["show", &format!("{head}:src/new.rs")]),
+        "the member's commit",
+        "the same commit, file for file"
+    );
+    assert_eq!(test_git(&at.project, &["status", "--porcelain"]), "");
+    assert_eq!(tip(&at.project, PIN), None, "no branch of the user's moved");
+
+    // The next commit goes the same way, on top of the first.
+    let next = test_commit(&at.machine, "src/new.rs", "a second commit");
+    let again = at.hub.ship_home(at.agent, &shipped(PIN, &next)).await;
+    assert_eq!(again.expect("shipped").remote.as_deref(), Some("origin"));
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(next.as_str()));
+
+    // The same rules hold as for a bundle.
+    let refused = at.hub.ship_home(at.agent, &shipped(OTHERS, &next)).await;
+    assert!(refused.is_err());
+    let local = test_commit(&at.project, "local.txt", "the user's unpushed commit");
+    let refused = at.hub.ship_home(at.agent, &shipped(PIN, &local)).await;
+    let why = refused.expect_err("refused").to_string();
+    assert!(why.contains("nothing new"), "{why}");
+    assert_eq!(tip(&at.origin, PIN).as_deref(), Some(next.as_str()));
+}
+
+#[tokio::test]
+async fn a_machine_that_packed_its_objects_and_cannot_bundle_says_so() {
     let at = placed(true, Node::BeforeTheRoute).await;
     let head = test_commit(&at.machine, "m.txt", "the member's commit");
+    test_git(&at.machine, &["gc", "-q", "--prune=now"]);
     let refused = at.hub.ship_home(at.agent, &shipped(PIN, &head)).await;
-    let why = refused.expect_err("an old node").to_string();
-    assert!(why.contains(NO_BUNDLE_ROUTE), "{why}");
+    let why = refused.expect_err("unreadable").to_string();
+    assert!(why.contains("packed its objects"), "{why}");
+    assert!(why.contains("new machine"), "{why}");
     assert_eq!(tip(&at.origin, PIN), None);
+    assert!(!delta::has_commit(&at.project, &head));
 }
 
 #[tokio::test]
