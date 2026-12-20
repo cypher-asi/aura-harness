@@ -119,6 +119,14 @@ fn account_machine_commands_need_no_agent_and_a_bare_destroy_sends_nothing() {
         rx.try_recv(),
         Ok(UiEvent::CloudMachines(CloudMachinesRequest::Destroy { name })) if name == "aura-vm-x"
     ));
+    assert!(
+        app.notifications.current().is_some_and(|(text, kind)| {
+            *kind == NotificationType::Success
+                && text.starts_with("Asking aura-api to destroy cloud machine aura-vm-x")
+        }),
+        "says at once that it asked: {:?}",
+        app.notifications.current()
+    );
     app.handle_command("/cloud destroy-machine");
     assert!(rx.try_recv().is_err(), "no name: only a warning");
     app.handle_command("/cloud destroy");

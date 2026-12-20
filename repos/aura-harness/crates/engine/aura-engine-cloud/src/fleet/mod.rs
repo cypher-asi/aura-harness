@@ -48,6 +48,7 @@ mod keep;
 mod machine_claim;
 mod managed_probe;
 mod managed_start;
+mod node_reach;
 mod node_token;
 mod provision;
 mod revive;
