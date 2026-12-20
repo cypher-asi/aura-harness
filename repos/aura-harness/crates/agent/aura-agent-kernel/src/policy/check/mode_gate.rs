@@ -46,8 +46,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
     let class = match tool {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
         | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
-        | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
-        | "published_ports" | "list_models" => C::Read,
+        | "queue_status" | "queue_lease" | "channel_tasks" | "cloud_status" | "member_log"
+        | "unsaved_work" | "published_ports" | "list_models" => C::Read,
 
         // The Notes sidekick reading the user's notes.
         "read_note" | "search_notes" => C::Read,
@@ -89,7 +89,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
 
         "spawn_agent" | "task" | "assign" | "delegate_task" | "send_to_agent"
         | "queue_requeue" | "queue_cancel" | "queue_prioritize" | "queue_unpark"
-        | "queue_hold" | "queue_resume" | "queue_runner" | "cloud_replace" | "manage_members"
+        | "queue_hold" | "queue_resume" | "queue_release_lease" | "queue_runner" | "cloud_replace"
+        | "manage_members"
         | "refresh_sign_in" | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
         | "stop_dev_loop" => C::Spawn,
 

@@ -94,8 +94,8 @@ pub(super) fn target_row(queue: &MergeQueueView, pen: Pen<'_>, row: Rect) -> Opt
 }
 
 /// The item the row lays out: the failed dot when the target is broken,
-/// `Merges into <target>`, and who held the queue and why the target is
-/// broken as its detail.
+/// `Merges into <target>`, and who held the queue, the last release of
+/// the landing lease by hand and why the target is broken as its detail.
 fn target_item(queue: &MergeQueueView, target: &str, theme: &Theme) -> ListItem {
     let icon = if broken_reason(queue).is_some() {
         let dot = StatusDot::Failed;
@@ -104,8 +104,15 @@ fn target_item(queue: &MergeQueueView, target: &str, theme: &Theme) -> ListItem 
         StatusIcon::new("", theme.colors.muted)
     };
     let held = queue.paused.as_deref().map(|who| format!("held by {who}"));
+    let released = queue
+        .lease_released
+        .as_deref()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned);
     let detail: Vec<String> = held
         .into_iter()
+        .chain(released)
         .chain(broken_reason(queue).map(str::to_owned))
         .collect();
     let mut item = ListItem::new(
