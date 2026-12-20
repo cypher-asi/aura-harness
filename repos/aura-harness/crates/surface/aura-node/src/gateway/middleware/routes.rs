@@ -352,6 +352,7 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
             "/v1/sync/import",
             post(cloud::sync_import_handler).route_layer(import_limit),
         )
+        .merge(recall_routes())
         .route("/v1/sync/seal/{agent_id}", post(cloud::sync_seal_handler))
         .route(
             "/v1/sync/session/{agent_id}",
@@ -450,4 +451,20 @@ fn queue_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
         .route("/v1/queue/act", post(cloud::queue_act_handler))
         .route("/v1/queue/live", get(cloud::queue_live_handler))
         .route("/v1/queue/log", post(cloud::queue_log_handler))
+}
+
+fn recall_routes() -> Router<RouterState> {
+    Router::new()
+        .route(
+            "/v1/sync/seal/{agent_id}/{transfer}",
+            post(cloud::recall_seal_handler),
+        )
+        .route(
+            "/v1/sync/release/{agent_id}/{transfer}",
+            post(cloud::recall_release_handler),
+        )
+        .route(
+            "/v1/workspace/recall-branches",
+            get(cloud::recall_branches_handler),
+        )
 }

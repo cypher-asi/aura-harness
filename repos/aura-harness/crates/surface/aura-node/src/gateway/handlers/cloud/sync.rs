@@ -63,6 +63,45 @@ pub(in crate::gateway) async fn sync_seal_handler(
     }
     let agent = parse_agent(&agent_hex)?;
     state.cloud.seal(agent);
+    final_head(&state, agent).await
+}
+
+/// Scoped seals have a separate route so older nodes fail closed rather
+/// than silently installing a permanent seal.
+pub(in crate::gateway) async fn recall_seal_handler(
+    State(state): State<RouterState>,
+    AxumPath((hex, transfer)): AxumPath<(String, uuid::Uuid)>,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let agent = parse_agent(&hex)?;
+    if !state.cloud.seal_for(agent, transfer) {
+        return Err(sealed(agent));
+    }
+    let result = final_head(&state, agent).await;
+    if result.is_err() {
+        state.cloud.release_seal(agent, transfer);
+    }
+    result
+}
+
+/// Only the transfer that stopped the writer can restart it.
+pub(in crate::gateway) async fn recall_release_handler(
+    State(state): State<RouterState>,
+    AxumPath((hex, transfer)): AxumPath<(String, uuid::Uuid)>,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let agent = parse_agent(&hex)?;
+    if !state.cloud.release_seal(agent, transfer) {
+        return Err((StatusCode::CONFLICT, "recall seal not owned".into()));
+    }
+    Ok(Json(()))
+}
+
+async fn final_head(state: &RouterState, agent: AgentId) -> ApiResult<Json<SealResponse>> {
     // New turns are refused from now on by the sealed check on `/v1/run`
     // and `/tx`. Stop what is already running: the agent's spawned
     // children, and every chat run (a cloud node only runs its hub's
@@ -70,15 +109,15 @@ pub(in crate::gateway) async fn sync_seal_handler(
     let _ = state
         .agent_host
         .lifecycle(agent, aura_engine::agents::LifecycleAction::Stop);
-    end_chat_runs(&state).await;
+    end_chat_runs(state).await;
     // A turn the scheduler runs (mail) holds the agent's claim; waiting
     // for it means no write is in flight when the head is read.
-    let claim = hold_claim(&state, agent).await?;
+    let claim = hold_claim(state, agent).await?;
     let head_seq = state.store.get_head_seq(agent).map_err(|e| storage(&e))?;
     drop(claim);
     // Its run is complete now; finishing it gives the hub's last copy
     // the scorecard.
-    end_trace(&state, agent).await;
+    end_trace(state, agent).await;
     Ok(Json(SealResponse { head_seq }))
 }
 

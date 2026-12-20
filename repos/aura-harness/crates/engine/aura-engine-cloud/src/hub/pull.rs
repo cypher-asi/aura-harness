@@ -24,6 +24,45 @@ pub(super) use loose::read_work;
 pub(super) use ship_home::blocking;
 
 impl CloudHub {
+    /// Require a bundle for every tip beyond the seed. Neither a saved
+    /// patch nor the last fetched pin proves coverage of task branches.
+    pub(super) async fn recall_managed_commits(
+        &self,
+        hex: &str,
+        placed: &PlacedAgent,
+        node: &super::node_client::NodeClient,
+    ) -> CloudResult<CommitsOutcome> {
+        let refused = |why| node.fail("recall commits", why);
+        if self.fleet.view(hex).is_none() {
+            return Err(refused("missing machine view"));
+        }
+        let mut outcomes = Vec::new();
+        for (branch, tip) in node.recall_branches().await? {
+            if !branch.starts_with("aura/")
+                || !workspace::is_branch_name(&branch)
+                || !workspace::is_object_id(&tip)
+            {
+                return Err(refused("invalid managed branch"));
+            }
+            let bundle = node
+                .branch_bundle(&branch)
+                .await?
+                .filter(|bundle| bundle.tip == tip)
+                .ok_or_else(|| refused("missing or changed branch bundle"))?;
+            let fetched = self
+                .fetch_bundle(hex, placed, &branch, bundle.bytes)
+                .await?;
+            if !matches!(&fetched, BranchFetch::Updated { tip: actual } if *actual == tip) {
+                return Err(refused(
+                    "could not update the local branch to the managed tip",
+                ));
+            }
+            let pinned = placed.branch.as_deref() == Some(&branch);
+            outcomes.push(self.branch_outcome(hex, (branch, pinned), bundle.commits, fetched));
+        }
+        Ok(CommitsOutcome::combined(outcomes))
+    }
+
     /// Pull `agent`'s work into the project without moving the agent:
     /// its working tree's changes into the project folder, its commits
     /// onto the project's branch of the same name.
@@ -101,7 +140,10 @@ impl CloudHub {
             return CommitsOutcome::None;
         };
         let Some(view) = self.fleet.view(hex) else {
-            return CommitsOutcome::None;
+            return CommitsOutcome::Kept {
+                branch: pin,
+                reason: "missing machine view".into(),
+            };
         };
         let branches = self.agent_branches(&view, &pin).await;
         let mut outcomes = Vec::with_capacity(branches.len());

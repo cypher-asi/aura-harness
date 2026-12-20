@@ -89,7 +89,7 @@ mod work_recovery;
 
 pub(in crate::gateway) use work_recovery::work_handler;
 
-pub(in crate::gateway) use branch_bundle::branch_bundle_handler;
+pub(in crate::gateway) use branch_bundle::{branch_bundle_handler, recall_branches_handler};
 
 pub(in crate::gateway) use builds::{
     builds_packed_handler, opens_build, publish_builds, BuildCacheSlot,
@@ -112,8 +112,9 @@ pub(in crate::gateway) use setup::{workspace_setup_handler, SetupSlot};
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;
 pub(in crate::gateway) use sync::{
-    host_handler, sync_import_handler, sync_seal_handler, sync_session_get_handler,
-    sync_session_new_handler, sync_session_put_handler, sync_traces_handler,
+    host_handler, recall_release_handler, recall_seal_handler, sync_import_handler,
+    sync_seal_handler, sync_session_get_handler, sync_session_new_handler,
+    sync_session_put_handler, sync_traces_handler,
 };
 pub(in crate::gateway) use uploads::{upload_part_handler, PART_BODY_LIMIT};
 pub(in crate::gateway) use watch::processes_handler;

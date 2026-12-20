@@ -357,24 +357,40 @@ pub(super) async fn hub_placing(
     agent: AgentId,
     dir: &std::path::Path,
 ) -> (Arc<CloudHub>, FakeProvider) {
+    placed_fixture(agent, dir, None).await
+}
+
+pub(super) async fn placed_fixture(
+    agent: AgentId,
+    dir: &std::path::Path,
+    managed: Option<MachineStatus>,
+) -> (Arc<CloudHub>, FakeProvider) {
     let store: Arc<dyn aura_store_db::Store> =
         Arc::new(RocksStore::open(dir.join("db"), false).unwrap());
     let fake = FakeProvider::new();
-    let hub = CloudHub::new(
-        aura_config::CloudConfig::defaults(),
-        store,
-        dir.join("cloud"),
-        Arc::new(fake.clone()),
-        aura_engine_cloud::snapshots::AuraBinary::Installed,
-    )
-    .unwrap();
+    let hub = if managed.is_some() {
+        hooks::managed_work_hub(dir, store, fake.clone()).unwrap()
+    } else {
+        CloudHub::new(
+            aura_config::CloudConfig::defaults(),
+            store,
+            dir.join("cloud"),
+            Arc::new(fake.clone()),
+            aura_engine_cloud::snapshots::AuraBinary::Installed,
+        )
+        .unwrap()
+    };
     // The node refuses connections: letting go moves it without a copy.
     fake.on_exec(Arc::new(|_, _, _| ExecOutput {
         exit_code: 7,
         stdout: Vec::new(),
         stderr: b"Connection refused (os error 111)".to_vec(),
     }));
-    fake.insert_machine(machine());
+    let mut info = machine();
+    if let Some(status) = managed {
+        info.status = status;
+    }
+    fake.insert_machine(info);
     let hex = agent.to_hex();
     let project = dir.join("project");
     std::fs::create_dir_all(&project).unwrap();

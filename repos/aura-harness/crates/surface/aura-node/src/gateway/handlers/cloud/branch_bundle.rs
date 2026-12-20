@@ -189,3 +189,69 @@ pub(in crate::gateway) async fn branch_bundle_handler(
     )
         .into_response())
 }
+
+/// Managed workspaces have no remote. Return every branch not already
+/// covered by the seed, refusing detached work that no bundle can carry.
+pub(in crate::gateway) async fn recall_branches_handler(
+    State(state): State<RouterState>,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let dir = state
+        .cloud
+        .workspace()
+        .ok_or_else(|| refused(StatusCode::CONFLICT, "missing workspace"))?;
+    let detached = git_ok(
+        dir,
+        &[
+            "rev-list",
+            "-1",
+            "HEAD",
+            "--not",
+            "--branches",
+            HUB_HEAD_REF,
+        ],
+    )
+    .await?;
+    if !detached.is_empty() {
+        return Err(refused(
+            StatusCode::CONFLICT,
+            "put detached commits on an agent branch before recalling",
+        ));
+    }
+    let refs = git_ok(
+        dir,
+        &[
+            "for-each-ref",
+            "--count=257",
+            "--format=%(refname:strip=2) %(objectname)",
+            "--no-merged",
+            HUB_HEAD_REF,
+            "refs/heads/",
+        ],
+    )
+    .await?;
+    Ok(axum::Json(parse_branches(&refs)?))
+}
+
+fn parse_branches(refs: &str) -> ApiResult<Vec<(String, String)>> {
+    let mut branches = Vec::new();
+    for line in refs.lines() {
+        let (branch, tip) = line
+            .split_once(' ')
+            .ok_or_else(|| refused(StatusCode::CONFLICT, "invalid branch record"))?;
+        if branches.len() >= 256
+            || !branch.starts_with("aura/")
+            || !is_branch_name(branch)
+            || !is_object_id(tip)
+        {
+            return Err(refused(
+                StatusCode::CONFLICT,
+                "not all branches can be copied",
+            ));
+        }
+        branches.push((branch.to_owned(), tip.to_owned()));
+    }
+    Ok(branches)
+}

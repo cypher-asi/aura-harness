@@ -88,6 +88,7 @@ async fn node(workspace: PathBuf, build: Node) -> (String, Arc<Mutex<Vec<String>
     type Asked = Query<HashMap<String, String>>;
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (files, tree, inspected) = (workspace.clone(), workspace.clone(), workspace.clone());
+    let inspected_for_recall = workspace.clone();
     let seen = Arc::clone(&asked);
     let mut app = axum::Router::new()
         .route("/health", get(|| async { "ok" }))
@@ -123,6 +124,7 @@ async fn node(workspace: PathBuf, build: Node) -> (String, Arc<Mutex<Vec<String>
             }),
         );
     }
+    let app = recall::routes(app, inspected_for_recall, Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -405,3 +407,5 @@ async fn a_machine_that_cannot_restore_is_told_what_its_checkpoint_is_to_it() {
     assert!(lacking.message.contains(&saved.sha), "{}", lacking.message);
     at.assert_project_untouched();
 }
+
+mod recall;
