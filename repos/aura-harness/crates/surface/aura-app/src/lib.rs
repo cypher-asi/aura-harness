@@ -20,6 +20,9 @@
 pub use aura_engine_registry::definitions as agent_definitions;
 /// The agent registry, moved to `aura-engine-registry`.
 pub use aura_engine_registry::registry as agent_registry;
+/// How many builds started here run at once; the app turns the cap on
+/// as it starts (`build_slots::enable_from_env`).
+pub use aura_exec_tools::build_slots;
 
 pub mod api_server;
 pub mod app_log;

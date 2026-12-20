@@ -3,6 +3,7 @@
 
 use super::args::RunArgs;
 use super::background::run_in_background;
+use super::build_slot;
 use super::pty;
 use super::wait::{cmd_run_shell_script, run_program};
 use super::ProcessTags;
@@ -14,7 +15,9 @@ use aura_core_types::ToolResult;
 use aura_exec_traits::RunScratch;
 
 /// Spawn the actual process via `spawn_blocking_tool`, dispatching to
-/// either the shell-script or direct-execution path.
+/// either the shell-script or direct-execution path. A Cargo build
+/// first takes a build slot ([`build_slot`]) and keeps it until it ends:
+/// here until the call returns, since the slot outlives every way out.
 ///
 /// Precondition: `enforce_command_policy(&args, ctx)` returned `Ok`.
 /// The defensive `ok_or_else` for `program` covers a future refactor
@@ -24,24 +27,21 @@ pub(super) async fn execute_run_command(
     args: RunArgs,
     ctx: &ToolContext,
 ) -> Result<ToolResult, ToolError> {
-    let tags = ProcessTags::for_context(ctx);
+    let mut tags = ProcessTags::for_context(ctx);
+    let slot = build_slot::take(&args, crate::build_slots::enabled()).await;
+    tags.build_slot = slot.is_some();
     if args.background {
-        return run_in_background(
-            ctx,
-            args.shell_script.as_deref(),
-            args.program.as_deref(),
-            &args.cmd_args,
-            args.cwd.as_deref(),
-        );
+        return run_in_background(ctx, &args, &tags, slot);
     }
 
     if let Some(cols) = args.tty_cols {
         if let Some(result) = run_in_terminal(&args, ctx, tags.clone(), cols).await? {
-            return result;
+            return result.map(|result| build_slot::annotate(result, slot.as_ref()));
         }
     }
 
-    run_over_pipes(args, ctx, tags).await
+    let result = run_over_pipes(args, ctx, tags).await?;
+    Ok(build_slot::annotate(result, slot.as_ref()))
 }
 
 /// Run the shell script or program on a blocking thread with piped

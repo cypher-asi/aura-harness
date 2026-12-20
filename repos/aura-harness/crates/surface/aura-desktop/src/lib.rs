@@ -163,6 +163,9 @@ fn run_window(args: DesktopOptions, mode: Option<AgentMode>) -> anyhow::Result<O
     aura_app::app_log::watchdog::starting();
     let launched = Instant::now();
     init_tracing(args.verbose);
+    // Before any agent, queue or cloud build starts: the builds this app
+    // runs take a slot each (`AURA_BUILD_SLOTS`, two at a time).
+    aura_app::build_slots::enable_from_env();
     if let Some(workspace) = &args.workspace {
         std::env::set_current_dir(workspace)
             .with_context(|| format!("opening workspace {}", workspace.display()))?;

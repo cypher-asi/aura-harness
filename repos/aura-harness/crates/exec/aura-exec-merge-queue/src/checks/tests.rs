@@ -292,3 +292,62 @@ async fn a_silence_cut_off_kills_what_the_check_started_too() {
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     assert!(!marker.exists(), "the check's child outlived its cut-off");
 }
+
+/// `command` as a check under `slots`, without a jail.
+async fn slotted(dir: &Path, command: &str, slots: &BuildSlots) -> Result<(), CheckFailure> {
+    let log = dir.join("check.log");
+    let limits = CheckLimits::from(Duration::from_secs(30));
+    run_check_slotted(
+        dir,
+        (command, limits),
+        (&log, &[]),
+        (None, None),
+        Some(slots),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_check_holds_a_build_slot_while_it_runs_and_says_so_to_what_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let slots = BuildSlots::new(dir.path().join("slots"), 1);
+    let (seen, go) = (dir.path().join("seen.txt"), dir.path().join("go"));
+    let command = format!(
+        "echo \"$AURA_BUILD_SLOT\" > '{}'; while [ ! -e '{}' ]; do sleep 0.05; done",
+        seen.display(),
+        go.display()
+    );
+    let watching = async {
+        while !seen.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let free = slots.try_acquire().unwrap().is_some();
+        std::fs::write(&go, b"").unwrap();
+        free
+    };
+    let (ran, free_meanwhile) = tokio::join!(slotted(dir.path(), &command, &slots), watching);
+    assert_eq!(ran, Ok(()));
+    assert!(!free_meanwhile, "the running check holds the only slot");
+    assert_eq!(std::fs::read_to_string(seen).unwrap().trim(), "1");
+    assert!(
+        slots.try_acquire().unwrap().is_some(),
+        "freed with the check"
+    );
+}
+
+#[tokio::test]
+async fn a_check_waits_for_a_build_slot_before_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let slots = BuildSlots::new(dir.path().join("slots"), 1);
+    let marker = dir.path().join("started");
+    let command = format!("touch '{}'", marker.display());
+    let held = slots.try_acquire().unwrap().unwrap();
+    let check = slotted(dir.path(), &command, &slots);
+    tokio::pin!(check);
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut check).await;
+    assert!(early.is_err(), "still waiting for the slot");
+    assert!(!marker.exists(), "not started without a slot");
+    drop(held);
+    assert_eq!(check.await, Ok(()));
+    assert!(marker.exists());
+}

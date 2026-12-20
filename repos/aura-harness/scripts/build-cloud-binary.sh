@@ -21,6 +21,14 @@
 #              where the release profile takes about 3 minutes.
 #
 # Override the install location with AURA_CLOUD_BINARY_OUT=/path/to/aura.
+#
+# Next to the binary it writes <binary>.source, the commit it built from,
+# when the repository had nothing uncommitted before and after the build.
+# The hub reads it at startup and does not rebuild a binary made from the
+# commit the source tree is still at (snapshots/built_from.rs).
+#
+# The build takes one of this computer's build slots (scripts/build-slot.sh),
+# unless whoever started it holds one already.
 set -euo pipefail
 
 MAX_GLIBC_MINOR=39
@@ -49,6 +57,15 @@ for arg in "$@"; do
     *) echo "usage: $0 [--docker] [--release]" >&2; exit 2 ;;
   esac
 done
+
+# The commit the whole repository is clean at; nothing when it has
+# uncommitted changes (untracked files included) or is no repository.
+clean_head() {
+  local top
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [ -z "$(git -C "$top" status --porcelain 2>/dev/null)" ] || return 0
+  git -C "$top" rev-parse HEAD 2>/dev/null || true
+}
 
 # Highest GLIBC_2.<minor> the binary asks for (0 when none).
 glibc_minor() {
@@ -94,6 +111,11 @@ build_docker() {
   echo "$ROOT/target/cloud-docker/$PROFILE/aura"
 }
 
+# shellcheck source=scripts/build-slot.sh
+. "$ROOT/scripts/build-slot.sh"
+take_build_slot
+BUILT_FROM="$(clean_head)"
+
 BIN=""
 if [ "$FORCE_DOCKER" = 0 ]; then
   BIN="$(build_native)"
@@ -110,4 +132,10 @@ fi
 mkdir -p "$(dirname "$OUT")"
 install -m 0755 "$BIN" "$OUT.tmp"
 mv -f "$OUT.tmp" "$OUT"
+# After the binary, so the stamp is never the older of the two.
+if [ -n "$BUILT_FROM" ] && [ "$(clean_head)" = "$BUILT_FROM" ]; then
+  printf '%s\n' "$BUILT_FROM" > "$OUT.source"
+else
+  rm -f "$OUT.source"
+fi
 echo "installed $OUT"

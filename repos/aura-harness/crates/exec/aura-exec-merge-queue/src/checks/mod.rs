@@ -22,6 +22,7 @@
 //! test running past 60 s), so a working check is never silent that long.
 
 use crate::live::CheckWatch;
+use aura_exec_traits::build_slots::{self, BuildSlots};
 use std::io::SeekFrom;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -141,16 +142,51 @@ pub async fn run_check_in(
 }
 
 /// [`run_check_on`], telling `watch` the process group the check leads
-/// once it started, for the run's heartbeat ([`crate::live`]).
+/// once it started, for the run's heartbeat ([`crate::live`]). A check
+/// run here rather than in a jail is one of this computer's builds: it
+/// first takes a build slot ([`aura_exec_traits::build_slots`]) when the
+/// app caps them, before its limits start counting.
 ///
 /// # Errors
 /// As [`run_check_on`].
 pub(crate) async fn run_check_watched(
     dir: &Path,
-    (command, limits): (&str, CheckLimits),
-    (log, env): (&Path, &[(String, String)]),
+    check: (&str, CheckLimits),
+    out: (&Path, &[(String, String)]),
     watch: Option<&CheckWatch>,
     jail: Option<&CheckJail>,
+) -> Result<(), CheckFailure> {
+    let slots = build_slots::enabled().filter(|_| jail.is_none());
+    run_check_slotted(dir, check, out, (watch, jail), slots).await
+}
+
+/// [`run_check_watched`], under one of `slots` when given: the slot is
+/// held until the check ended, and the check is told it runs under one.
+async fn run_check_slotted(
+    dir: &Path,
+    check: (&str, CheckLimits),
+    (log, env): (&Path, &[(String, String)]),
+    watching: (Option<&CheckWatch>, Option<&CheckJail>),
+    slots: Option<&BuildSlots>,
+) -> Result<(), CheckFailure> {
+    let Some(slots) = slots else {
+        return run_check_now(dir, check, (log, env), watching).await;
+    };
+    let _slot = slots
+        .acquire(build_slots::MAX_WAIT, tokio::time::sleep)
+        .await;
+    let mut env = env.to_vec();
+    env.push((build_slots::HELD_ENV.to_string(), "1".to_string()));
+    run_check_now(dir, check, (log, &env), watching).await
+}
+
+/// Start the check and wait for it: [`run_check_watched`] once it has
+/// its build slot, if it takes one.
+async fn run_check_now(
+    dir: &Path,
+    (command, limits): (&str, CheckLimits),
+    (log, env): (&Path, &[(String, String)]),
+    (watch, jail): (Option<&CheckWatch>, Option<&CheckJail>),
 ) -> Result<(), CheckFailure> {
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),

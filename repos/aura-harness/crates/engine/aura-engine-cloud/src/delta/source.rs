@@ -348,3 +348,19 @@ fn fetch_origin(project: &Path, refspec: &str) -> Result<(), String> {
         said.chars().take(200).collect()
     })
 }
+
+/// The commit `HEAD` of the repository holding `project` points at, when
+/// nothing anywhere in that repository is uncommitted (untracked files
+/// included); `None` when something is.
+///
+/// # Errors
+///
+/// When `project` is not in a git repository with a commit.
+pub fn clean_repo_head(project: &Path) -> CloudResult<Option<String>> {
+    let top = git(project, &["rev-parse", "--show-toplevel"])?;
+    let top = Path::new(top.trim());
+    if !git(top, &["status", "--porcelain"])?.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(git(top, &["rev-parse", "HEAD"])?.trim().to_string()))
+}

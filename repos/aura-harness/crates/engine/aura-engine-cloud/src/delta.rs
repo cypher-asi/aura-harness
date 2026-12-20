@@ -38,8 +38,8 @@ pub use request::{request_source, RequestSource};
 pub use secrets::is_secret_name;
 pub use seed::{SEED_IDLE, SEED_LIMIT, SEED_PATH};
 pub use source::{
-    build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,
-    start_commit, BuildSource,
+    build_source, bundle_source, bundle_start, clean_repo_head, dirs_at, fetch_commit, file_at,
+    resolve_commit, start_commit, BuildSource,
 };
 
 /// Largest delta archive or history bundle uploaded to a machine.

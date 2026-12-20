@@ -53,6 +53,7 @@ mod adopt;
 mod binary;
 mod build;
 mod build_watch;
+mod built_from;
 mod cloud_build;
 pub(crate) use cloud_build::source_script;
 mod ensure;
@@ -318,6 +319,8 @@ mod base_key_tests;
 mod build_once_tests;
 #[cfg(test)]
 mod choice_tests;
+#[cfg(test)]
+mod cloud_build_cap_tests;
 #[cfg(test)]
 mod last_tests;
 #[cfg(test)]

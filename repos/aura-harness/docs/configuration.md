@@ -113,6 +113,17 @@ The terminal and desktop apps keep the UI ahead of everything else for the CPU. 
 | `AURA_AGENT_NICE` | `10` | How many nice levels (0 to 19) below the UI the commands agents run start. `0` lowers nothing, the app's own work included. |
 | `AURA_RUNTIME_NICE` | `3` | How many nice levels (0 to 19) below the UI the app's own work runs. Never more than `AURA_AGENT_NICE`. Hooks and MCP servers start at this level too. |
 
+## Builds at once
+
+The desktop app runs at most two builds at a time on your computer, counted across everything it starts: the `cargo` builds, checks, tests and clippy runs of every agent's `run_command`, the merge queue's checks that run here, and its own rebuild of the cloud binary. Each build already uses half the CPUs, so two fill the machine and a third waits for a slot. `scripts/build-cloud-binary.sh` and `scripts/cloud-boot-smoke.sh` take a slot too when you run them yourself. A build that has waited 10 minutes runs anyway, so nothing hangs on a stuck build, and the wait is not part of a command's timeout. The slots are lock files shared by every Aura app you run. Cloud machines, the merge queue runner's jailed checks, the terminal app and `aura -p` are not capped.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AURA_BUILD_SLOTS` | `2` | How many builds run at once. `0` turns the cap off. |
+| `AURA_BUILD_SLOTS_DIR` | `~/.aura/build-slots` | The folder of the slots' lock files. |
+
+At startup the app also no longer rebuilds the cloud binary just because the app itself was rebuilt: `scripts/build-cloud-binary.sh` records the commit it built from next to the binary (`aura.source`), and a binary built from the commit your source tree is still at, with nothing uncommitted, is kept.
+
 ## `aura -p` runs
 
 [`aura -p`](cli.md#aura--p-one-prompt-without-the-terminal) reads the variables above too. There, `AURA_TUI_TURN_TIMEOUT` and `AURA_TUI_MAX_TURN_COST_USD` are the defaults for `--max-time` and `--max-cost-usd` and limit the whole run rather than each turn.

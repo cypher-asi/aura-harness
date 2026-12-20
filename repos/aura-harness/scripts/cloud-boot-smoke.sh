@@ -30,6 +30,10 @@ if [[ -n "${AURA_SMOKE_HOME:-}" ]]; then
   export AURA_SMOKE_HOME="$home"
 fi
 
+# The example is built first: one of this computer's builds.
+# shellcheck source=scripts/build-slot.sh
+. "$(dirname "${BASH_SOURCE[0]}")/build-slot.sh"
+
 if [[ "${1:-}" == "--sign-in" ]]; then
   if [[ -z "${AURA_SMOKE_HOME:-}" ]]; then
     echo "refused: --sign-in is only for a dedicated AURA_SMOKE_HOME; otherwise sign in in the Aura app" >&2
@@ -39,7 +43,9 @@ if [[ "${1:-}" == "--sign-in" ]]; then
   read -r -s -p "Password: " AURA_SMOKE_PASSWORD
   echo
   export AURA_SMOKE_EMAIL AURA_SMOKE_PASSWORD
+  take_build_slot
   exec cargo run --quiet -p aura-engine-cloud --example cloud_boot_smoke -- --sign-in
 fi
 
+take_build_slot
 exec cargo run --quiet -p aura-engine-cloud --example cloud_boot_smoke

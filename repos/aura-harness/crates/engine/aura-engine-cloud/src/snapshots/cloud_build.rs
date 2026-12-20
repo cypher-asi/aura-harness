@@ -28,6 +28,12 @@
 //!   Any miss builds here as before. A rebuild after a base build refused
 //!   the build never adopts, so a refused cached build isn't taken again.
 //!   A build made here removes the sidecar.
+//! - A stale build the script already made from the source tree as it is
+//!   now is not built again (`built_from`): only the hub's executable
+//!   changed. A build a base build refused is rebuilt all the same.
+//! - A local build is one of this computer's builds: it first takes a
+//!   build slot when the app caps them (`aura_exec_tools::build_slots`),
+//!   before its time limit starts.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,7 +42,10 @@ use std::time::{Duration, SystemTime};
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
+use aura_exec_tools::build_slots::{self, BuildSlots};
+
 use super::adopt::Adopter;
+use super::built_from;
 use crate::build_cache::sidecar_path;
 
 /// How long a rebuild may take: the release profile takes minutes, a
@@ -168,7 +177,7 @@ impl CloudBuild {
             );
             return false;
         }
-        self.start(path, hub, self.adopter.clone())
+        self.start(path, hub, self.adopter.clone(), true)
     }
 
     /// Rebuild the cloud build at `path` in the background, however old
@@ -176,12 +185,20 @@ impl CloudBuild {
     /// one runs, once one was tried for this hub executable, or when
     /// `path` is that executable.
     pub(super) fn rebuild(&self, path: &Path) -> bool {
-        hub_modified().is_some_and(|hub| self.start(path, hub, None))
+        hub_modified().is_some_and(|hub| self.start(path, hub, None, false))
     }
 
     /// Start a rebuild for the hub executable last changed at `hub`,
-    /// adopting the runner's build with `adopter` first when given.
-    fn start(&self, path: &Path, hub: SystemTime, adopter: Option<Adopter>) -> bool {
+    /// adopting the runner's build with `adopter` first when given. With
+    /// `unless_current`, nothing is built when the build was made from
+    /// the source tree as it is ([`built_from::up_to_date`]).
+    fn start(
+        &self,
+        path: &Path,
+        hub: SystemTime,
+        adopter: Option<Adopter>,
+        unless_current: bool,
+    ) -> bool {
         let Some(script) = self.script.clone() else {
             return false;
         };
@@ -195,7 +212,7 @@ impl CloudBuild {
             if *state != Refresh::Idle {
                 return false;
             }
-            *state = if adopter.is_some() {
+            *state = if adopter.is_some() || unless_current {
                 Refresh::Adopting
             } else {
                 Refresh::Local
@@ -207,30 +224,49 @@ impl CloudBuild {
         let running = Arc::clone(&self.running);
         let out = path.to_path_buf();
         tokio::spawn(async move {
-            if let Some(adopter) = adopter {
-                if adopted(&adopter, &script, &out).await {
-                    running.send_replace(Refresh::Idle);
-                    return;
-                }
-                running.send_replace(Refresh::Local);
-            }
-            match run_script(&script, &out, REBUILD_TIMEOUT).await {
-                Ok(()) => {
-                    let _ = tokio::fs::remove_file(sidecar_path(&out)).await;
-                    tracing::info!(
-                        path = %out.display(),
-                        "rebuilt the cloud build; machines update before their next turn"
-                    );
-                }
-                Err(why) => tracing::warn!(
+            if unless_current && built_from::up_to_date(&script, &out).await {
+                tracing::info!(
                     path = %out.display(),
-                    %why,
-                    "could not rebuild the cloud build; rebuild it with {SCRIPT}"
-                ),
+                    "the cloud build was made from this source tree; not rebuilding it"
+                );
+            } else {
+                refresh(&script, &out, adopter, &running).await;
             }
             running.send_replace(Refresh::Idle);
         });
         true
+    }
+}
+
+/// Make the cloud build at `out` anew: adopted with `adopter` when
+/// given and it can, else built here with `script`.
+async fn refresh(
+    script: &Path,
+    out: &Path,
+    adopter: Option<Adopter>,
+    running: &watch::Sender<Refresh>,
+) {
+    if let Some(adopter) = adopter {
+        if adopted(&adopter, script, out).await {
+            // The runner's build is not the one the stamp names.
+            let _ = tokio::fs::remove_file(built_from::stamp_path(out)).await;
+            return;
+        }
+    }
+    running.send_replace(Refresh::Local);
+    match run_script(script, out, REBUILD_TIMEOUT, build_slots::enabled()).await {
+        Ok(()) => {
+            let _ = tokio::fs::remove_file(sidecar_path(out)).await;
+            tracing::info!(
+                path = %out.display(),
+                "rebuilt the cloud build; machines update before their next turn"
+            );
+        }
+        Err(why) => tracing::warn!(
+            path = %out.display(),
+            %why,
+            "could not rebuild the cloud build; rebuild it with {SCRIPT}"
+        ),
     }
 }
 
@@ -256,11 +292,26 @@ async fn adopted(adopter: &Adopter, script: &Path, out: &Path) -> bool {
 }
 
 /// Run `script` to build and install the cloud build at `out`, within
-/// `timeout`, its output in [`log_path`].
+/// `timeout`, its output in [`log_path`]. With `slots`, it first waits
+/// for a build slot, holds it until the script ended and tells the
+/// script so.
 ///
 /// # Errors
 /// The script couldn't start, failed, or took longer than `timeout`.
-pub(super) async fn run_script(script: &Path, out: &Path, timeout: Duration) -> Result<(), String> {
+pub(super) async fn run_script(
+    script: &Path,
+    out: &Path,
+    timeout: Duration,
+    slots: Option<&BuildSlots>,
+) -> Result<(), String> {
+    let _slot = match slots {
+        Some(slots) => Some(
+            slots
+                .acquire(build_slots::MAX_WAIT, tokio::time::sleep)
+                .await,
+        ),
+        None => None,
+    };
     let log_path = log_path(out);
     if let Some(dir) = log_path.parent() {
         tokio::fs::create_dir_all(dir)
@@ -273,7 +324,11 @@ pub(super) async fn run_script(script: &Path, out: &Path, timeout: Duration) -> 
         .try_clone()
         .map_err(|e| format!("opening {}: {e}", log_path.display()))?;
     tracing::info!(script = %script.display(), log = %log_path.display(), "rebuilding the cloud build");
-    let mut child = tokio::process::Command::new("bash")
+    let mut command = tokio::process::Command::new("bash");
+    if slots.is_some() {
+        command.env(build_slots::HELD_ENV, "1");
+    }
+    let mut child = command
         .arg(script)
         .env("AURA_CLOUD_BINARY_OUT", out)
         .stdin(std::process::Stdio::null())
@@ -325,7 +380,7 @@ mod tests {
         std::fs::write(&script, "printf new > \"$AURA_CLOUD_BINARY_OUT\"\n")
             .unwrap_or_else(|e| panic!("{e}"));
         let out = dir.path().join("bin/aura");
-        let ran = run_script(&script, &out, Duration::from_secs(30)).await;
+        let ran = run_script(&script, &out, Duration::from_secs(30), None).await;
         assert_eq!(ran, Ok(()));
         assert_eq!(std::fs::read_to_string(&out).ok().as_deref(), Some("new"));
     }
@@ -337,7 +392,7 @@ mod tests {
         std::fs::write(&script, "echo 'error: linker failed'\nexit 3\n")
             .unwrap_or_else(|e| panic!("{e}"));
         let out = dir.path().join("aura");
-        let ran = run_script(&script, &out, Duration::from_secs(30)).await;
+        let ran = run_script(&script, &out, Duration::from_secs(30), None).await;
         assert!(
             ran.as_ref().is_err_and(|why| why.contains("linker failed")),
             "{ran:?}"
@@ -354,6 +409,7 @@ mod tests {
             &script,
             &dir.path().join("aura"),
             Duration::from_millis(200),
+            None,
         )
         .await;
         assert!(ran.is_err_and(|why| why.contains("longer than")));

@@ -27,6 +27,9 @@ pub struct ProcessTags {
     pub scratch: Option<RunScratch>,
     /// Where the command's output goes while it runs.
     pub output: LiveOutput,
+    /// The command runs under a build slot ([`crate::build_slots`]), so
+    /// what it starts takes none of its own.
+    pub build_slot: bool,
 }
 
 impl ProcessTags {
@@ -42,11 +45,12 @@ impl ProcessTags {
             tool_use_id: ctx.current_tool_use_id.clone(),
             scratch: ctx.run_scratch.clone(),
             output,
+            build_slot: false,
         }
     }
 
-    /// The variables to set: the scratch folders, plus the agent tags
-    /// when there is an agent.
+    /// The variables to set: the scratch folders, the build slot's mark,
+    /// plus the agent tags when there is an agent.
     #[must_use]
     pub fn vars(&self) -> Vec<(&'static str, OsString)> {
         let mut vars: Vec<(&'static str, OsString)> = self
@@ -55,6 +59,9 @@ impl ProcessTags {
             .flat_map(RunScratch::vars)
             .map(|(key, dir)| (key, dir.into_os_string()))
             .collect();
+        if self.build_slot {
+            vars.push((crate::build_slots::HELD_ENV, "1".into()));
+        }
         let Some(agent_id) = &self.agent_id else {
             return vars;
         };

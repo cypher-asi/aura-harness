@@ -6,6 +6,7 @@ use aura_core_types::{Capability, ToolDefinition};
 
 mod args;
 mod background;
+mod build_slot;
 mod live;
 mod machine_terminal;
 mod output;

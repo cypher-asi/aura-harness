@@ -1,9 +1,12 @@
 //! `run_command` with `background: true`: output to a log file and the
 //! process handed to the context's background hook.
 
+use super::args::RunArgs;
+use super::build_slot;
 use super::run::confined_if;
 use super::spawn::{program_command, shell_script_command};
 use super::ProcessTags;
+use crate::build_slots::BuildSlot;
 use crate::error::ToolError;
 use crate::tool::ToolContext;
 use aura_core_types::{ProcessId, ToolResult};
@@ -12,12 +15,13 @@ use std::path::{Path, PathBuf};
 
 /// Start the command with its output going to a log file and hand it to
 /// the context's [`BackgroundProcessHook`](crate::BackgroundProcessHook).
+/// A build's `slot` stays held while its process runs
+/// ([`build_slot::hold_while_running`]).
 pub(super) fn run_in_background(
     ctx: &ToolContext,
-    shell_script: Option<&str>,
-    program: Option<&str>,
-    cmd_args: &[String],
-    cwd: Option<&str>,
+    args: &RunArgs,
+    tags: &ProcessTags,
+    slot: Option<BuildSlot>,
 ) -> Result<ToolResult, ToolError> {
     use std::process::Stdio;
 
@@ -29,14 +33,19 @@ pub(super) fn run_in_background(
     let agent_id = ctx.caller_agent_id.ok_or_else(|| {
         ToolError::InvalidArguments("background commands need a calling agent".into())
     })?;
-    let (mut cmd, command, working_dir) =
-        background_command(ctx, shell_script, program, cmd_args, cwd)?;
+    let (mut cmd, command, working_dir) = background_command(
+        ctx,
+        args.shell_script.as_deref(),
+        args.program.as_deref(),
+        &args.cmd_args,
+        args.cwd.as_deref(),
+    )?;
 
     let process_id = aura_core_types::ProcessId::generate();
     let log_dir = hook.log_dir();
     let log_path = log_dir.join(format!("{}.log", process_id.to_hex()));
     let (log, stderr_log) = open_log(&log_dir, &log_path)?;
-    ProcessTags::for_context(ctx).apply(&mut cmd);
+    tags.apply(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(stderr_log));
@@ -50,6 +59,7 @@ pub(super) fn run_in_background(
         },
     )?;
     let pid = child.id();
+    build_slot::hold_while_running(slot, pid);
 
     hook.adopt(
         agent_id,
