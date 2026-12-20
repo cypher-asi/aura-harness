@@ -27,6 +27,8 @@ pub enum Caller {
 pub(super) struct Claim {
     pub(super) node_id: String,
     pub(super) owner: Option<String>,
+    /// Highest model-only revision accepted for this node and owner.
+    pub(super) model_revision: u64,
     pub(super) node_token: Zeroizing<String>,
     pub(super) public_url: Option<String>,
     /// The routes the node token opens; every one from a hub before roles.

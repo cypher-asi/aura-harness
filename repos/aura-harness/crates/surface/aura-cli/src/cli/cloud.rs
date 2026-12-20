@@ -70,6 +70,9 @@ pub enum NodeSubcommand {
         /// Read the claim from stdin (the only way it is accepted).
         #[arg(long)]
         stdin: bool,
+        /// Replace only the current claim's model plans, at a newer revision.
+        #[arg(long, requires = "stdin")]
+        model_only: bool,
     },
     /// Print the node protocol this build speaks; the hub refuses to put
     /// a build older than itself on its machines.

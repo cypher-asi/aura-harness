@@ -114,10 +114,10 @@ fn applied_reply_never_substitutes_for_an_exact_readback() -> Result<(), BoxdErr
         spec: after.spec.clone(),
         ..Default::default()
     };
-    assert!(verify_update(&before, &after, &reply, NAME).is_err());
+    assert!(verify_update(&before, &after, &reply, Some(NAME), None).is_err());
     reply.applied = true;
-    assert!(verify_update(&before, &after, &reply, NAME).is_ok());
-    assert!(verify_update(&before, &before, &reply, NAME).is_err());
+    assert!(verify_update(&before, &after, &reply, Some(NAME), None).is_ok());
+    assert!(verify_update(&before, &before, &reply, Some(NAME), None).is_err());
     for field in ["replacement", "shared", "extra", "wrong", "connection"] {
         let mut changed = after.clone();
         let spec = changed.spec.as_mut().ok_or_else(refused)?;
@@ -131,8 +131,128 @@ fn applied_reply_never_substitutes_for_an_exact_readback() -> Result<(), BoxdErr
             }
             _ => unreachable!(),
         }
-        assert!(verify_update(&before, &changed, &reply, NAME).is_err());
+        assert!(verify_update(&before, &changed, &reply, Some(NAME), None).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn claimed_switch_cas_removes_labels_and_checks_readback() -> Result<(), BoxdError> {
+    let before = claimed_restore()?;
+    let expected: Labels = before.labels.clone().into_iter().collect();
+    let mut labels = expected.clone();
+    labels.remove("aura.plan");
+    labels.insert("aura.model_revision".into(), "2".into());
+    let request = switch_request(&before, ID, &expected, &labels, Some(NAME), None)?;
+    assert_eq!(request.vm, ID);
+    assert!(!request.reboot && !request.retry_packages && !request.dry_run);
+    assert_eq!(
+        request.patch,
+        serde_json::json!({
+            "labels": {"aura.plan": null, "aura.model_revision": "2"}, "secrets": []
+        })
+        .to_string()
+    );
+    assert_eq!(
+        request.expected_spec,
+        serde_json::json!({
+            "version": 1, "isolated": true, "size": "2x8", "labels": expected,
+            "base": {"snapshot":"pin"}, "egress": [], "secrets": [NAME]
+        })
+        .to_string()
+    );
+    assert!(switch_request(&before, ID, &labels, &labels, Some(NAME), None).is_err());
+    assert!(switch_request(&before, ID, &expected, &labels, None, None).is_err());
+    let mut wrong = labels.clone();
+    wrong.remove("role");
+    assert!(switch_request(&before, ID, &expected, &wrong, Some(NAME), None).is_err());
+
+    let mut after = before.clone();
+    after.labels = labels.clone().into_iter().collect();
+    let spec = after.spec.as_mut().ok_or_else(refused)?;
+    spec.labels.clone_from(&after.labels);
+    spec.secrets.clear();
+    let mut reply = proto::UpdateMachineSpecResponse {
+        applied: true,
+        spec: after.spec.clone(),
+        ..Default::default()
+    };
+    verify_update(&before, &after, &reply, None, Some(&labels))?;
+    reply.reboot_required = true;
+    assert!(verify_update(&before, &after, &reply, None, Some(&labels)).is_err());
+    reply.reboot_required = false;
+    after.labels.clear();
+    assert!(verify_update(&before, &after, &reply, None, Some(&labels)).is_err());
+    after.labels = labels.clone().into_iter().collect();
+    after.networks.push("other".into());
+    assert!(verify_update(&before, &after, &reply, None, Some(&labels)).is_err());
+    assert!(switch_request(&after, ID, &labels, &expected, None, Some(NAME)).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn fake_switch_is_atomic_and_model_claim_echoes_only_revision() -> Result<(), BoxdError> {
+    let fake = FakeBoxd::new();
+    let vm = NewHubVm {
+        name: "node".into(),
+        size: "2x8".into(),
+        labels: Labels::from([("aura.user".into(), "owner".into())]),
+    };
+    let (_, publisher) = fake.build_machine(&vm, None).await?;
+    let pin = fake.capture(&publisher, &vm.name).await?;
+    let (machine, id) = fake
+        .build_machine(
+            &NewHubVm {
+                name: "restore".into(),
+                ..vm
+            },
+            Some(&pin),
+        )
+        .await?;
+    for name in [NAME, "NEXT"] {
+        fake.set_plan_secret(ManagedPlan::Claude, name, VALUE)
+            .await?;
+    }
+    let initial = &machine.labels;
+    let mut labels = initial.clone();
+    labels.insert("aura.plan_binding".into(), "binding".into());
+    labels.insert("aura.model_nonce".into(), "nonce".into());
+    assert!(fake
+        .switch_plan(&id, initial, &labels, None, Some(NAME))
+        .await
+        .is_err());
+    fake.attach_plan_secret(&id, NAME).await?;
+    fake.retain_claimed(&id).await?;
+    assert!(fake
+        .switch_plan(&id, initial, &labels, None, Some("NEXT"))
+        .await
+        .is_err());
+    fake.switch_plan(&id, initial, &labels, Some(NAME), Some("NEXT"))
+        .await?;
+    assert!(fake
+        .switch_plan(&id, initial, initial, Some("NEXT"), None)
+        .await
+        .is_err());
+    assert_eq!(fake.get(&id).await?.ok_or_else(refused)?.labels, labels);
+    fake.switch_plan(&id, &labels, initial, Some("NEXT"), None)
+        .await?;
+    fake.switch_plan(&id, initial, &labels, None, Some(NAME))
+        .await?;
+    assert!(fake.attach_plan_secret(&id, NAME).await.is_err());
+    check_model_echo(&fake, &id).await
+}
+
+async fn check_model_echo(fake: &FakeBoxd, id: &str) -> Result<(), BoxdError> {
+    let out = fake
+        .exec(
+            id,
+            "aura node claim --stdin --model-only",
+            Some(br#"{"revision":42,"plans":[]}"#.to_vec()),
+            CALL_TIMEOUT,
+        )
+        .await?;
+    assert_eq!(out.exit_code, 0);
+    assert_eq!(out.stdout, br#"{"revision":42}"#);
     Ok(())
 }
 
@@ -191,4 +311,14 @@ async fn fake_discards_provider_errors_even_on_readback_and_cleanup() {
         assert!(!format!("{result:?}").contains(VALUE));
     }
     assert!(!fake.calls().join("\n").contains(VALUE));
+}
+
+fn claimed_restore() -> Result<proto::GetVmResponse, BoxdError> {
+    let mut before = restore();
+    before.delete_at_ms = 0;
+    let spec = before.spec.as_mut().ok_or_else(refused)?;
+    spec.secrets.push(NAME.into());
+    spec.labels.insert("aura.plan".into(), "claude".into());
+    before.labels.clone_from(&spec.labels);
+    Ok(before)
 }
