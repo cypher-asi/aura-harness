@@ -110,7 +110,7 @@ async fn capabilities_answer_the_protocol_without_a_sign_in() {
         .await;
     assert_eq!(
         (status, body),
-        (StatusCode::OK, json!({"launch_protocol": 1}))
+        (StatusCode::OK, json!({"launch_protocol": 1, "claim": true}))
     );
 }
 
@@ -255,4 +255,58 @@ async fn a_wrong_token_an_unknown_launch_and_a_store_failure_are_told_apart() {
         (status, failure(body).code.as_str()),
         (StatusCode::SERVICE_UNAVAILABLE, "SERVICE_NOT_READY")
     );
+}
+
+/// A client that restarted holds neither the launch's id nor its token:
+/// it claims the node again by the member, with a token of its own.
+#[tokio::test]
+async fn a_ready_machines_node_is_claimed_again_by_its_member() {
+    let api = Api::new();
+    let started = api.start().await;
+    for _ in 0..20 {
+        let (status, body) = api.advance(&started).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let view: LaunchView = serde_json::from_value(body).unwrap();
+        if view.state == LaunchState::ReadyServer {
+            break;
+        }
+        api.backend
+            .clock
+            .advance_secs(view.retry_after.unwrap_or(1));
+    }
+    let fresh = NodeToken::from_bytes([8; 32]);
+    let claim =
+        |agent: String| json!({"protocol": 1, "agent": agent, "node_token": fresh.reveal()});
+    let path = "/v1/cloud/launches/claim";
+
+    let (status, _, _) = api
+        .call(Method::POST, path, Some(claim("a".repeat(64))), false)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "only a signed-in owner");
+    let (status, _, body) = api
+        .call(Method::POST, path, Some(claim("b".repeat(64))), true)
+        .await;
+    assert_eq!(
+        (status, failure(body).code.as_str()),
+        (StatusCode::NOT_FOUND, "LAUNCH_NOT_FOUND"),
+        "a member with no launch"
+    );
+    let (status, _, body) = api
+        .call(Method::POST, path, Some(claim("nope".into())), true)
+        .await;
+    assert_eq!(failure(body).code.as_str(), "REQUEST_INVALID", "{status}");
+    assert_eq!(api.backend.node.script().claims.len(), 1);
+
+    let (status, _, body) = api
+        .call(Method::POST, path, Some(claim("a".repeat(64))), true)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.to_string().contains(&fresh.reveal()), "never echoed");
+    let view: LaunchView = serde_json::from_value(body).unwrap();
+    assert_eq!(view.id, started.id);
+    let machine = view.machine.expect("the launch's machine");
+    assert!(machine.node.is_some() && machine.domain.is_some());
+    let claims = api.backend.node.script().claims.clone();
+    assert_eq!(claims.len(), 2);
+    assert_eq!(claims[1], (machine.name, fresh.hash().to_hex()));
 }

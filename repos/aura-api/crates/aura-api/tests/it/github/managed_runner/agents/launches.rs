@@ -56,7 +56,10 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
     let capabilities = world
         .send("GET", &format!("{LAUNCHES}/capabilities"), false, None)
         .await;
-    assert_eq!(capabilities.json(), json!({"launch_protocol": 1}));
+    assert_eq!(
+        capabilities.json(),
+        json!({"launch_protocol": 1, "claim": true})
+    );
     let token = NodeToken::from_bytes([9; 32]);
     let started = world
         .post_json(LAUNCHES, &start_body('a', "key-1", &token))
@@ -87,6 +90,37 @@ async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
         .cloned();
     let claim: Value = serde_json::from_slice(&claim.unwrap().1).unwrap();
     assert_eq!(claim["node_token"], token.reveal());
+    assert_eq!(
+        claim["expires_in_secs"], 86_400,
+        "the day the app counts on"
+    );
+    // An app that restarted holds neither the launch's id nor its token:
+    // it has the node claimed again by the member, with a token of its own.
+    let fresh = NodeToken::from_bytes([5; 32]);
+    let again = json!({"protocol": 1, "agent": "a".repeat(64), "node_token": fresh.reveal()});
+    let claimed = world.post_json(&format!("{LAUNCHES}/claim"), &again).await;
+    assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.text);
+    assert_eq!(claimed.json()["id"].as_str(), Some(id.as_str()));
+    assert!(!claimed.text.contains(&fresh.reveal()), "never echoed");
+    let stdins = boxd.state().stdins.clone();
+    let claims: Vec<Value> = stdins
+        .iter()
+        .filter(|(command, _)| command.ends_with("node claim --stdin"))
+        .map(|(_, stdin)| serde_json::from_slice(stdin).unwrap())
+        .collect();
+    assert_eq!(claims.len(), 2);
+    let last = &claims[1];
+    assert_eq!(last["node_token"], fresh.reveal());
+    assert_eq!(
+        (&last["node_id"], &last["owner"]),
+        (&claim["node_id"], &claim["owner"])
+    );
+    assert_eq!(last["expires_in_secs"], 86_400);
+    let stranger = json!({"protocol": 1, "agent": "c".repeat(64), "node_token": fresh.reveal()});
+    let refused = world
+        .post_json(&format!("{LAUNCHES}/claim"), &stranger)
+        .await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND, "{}", refused.text);
     let gone = world
         .send("DELETE", &format!("{LAUNCHES}/{id}"), true, None)
         .await;

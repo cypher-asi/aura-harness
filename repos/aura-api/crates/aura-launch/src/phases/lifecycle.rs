@@ -1,5 +1,6 @@
-//! Sleep and wake of a launched machine (`phases.md`, sleep and wake), and
-//! closing a launch whose reservation is gone.
+//! Sleep and wake of a launched machine (`phases.md`, sleep and wake),
+//! claiming its node again, and closing a launch whose reservation is
+//! gone.
 //!
 //! Both only ever act on the instance the launch recorded, carrying its
 //! generation. Neither fails into cleanup: a machine that will not sleep
@@ -7,10 +8,12 @@
 //! reported.
 
 use super::{done, provider_failure, timed, vm_ident, Env, Failed, Step, LEASE_MS, RETRY_SECS};
-use crate::provider::VmStatus;
+use crate::provider::{NodeClaim, Vm, VmStatus};
 use crate::record::Launch;
-use crate::wire::messages::{self, ProviderOp};
-use crate::wire::{LaunchState, LaunchView, LifecycleRequest, Phase};
+use crate::wire::messages::{self, ClaimField, ProviderOp};
+use crate::wire::{
+    ClaimRequest, LaunchState, LaunchView, LifecycleRequest, NodeToken, NodeView, Phase,
+};
 use uuid::Uuid;
 
 /// How long a woken machine may take for its node to answer.
@@ -116,6 +119,88 @@ pub async fn wake(
     outcome
 }
 
+/// Claim the node of `request.agent`'s launched machine again, with the
+/// token the request brings. The launch is the member's open one. Its
+/// machine must be the one the launch made and be running: a launch
+/// recorded asleep is claimed too when its machine is up, since a client
+/// that restarted wakes a machine without its launch. The node's answer
+/// is checked as at the launch's own claim, and the record keeps it. The
+/// token is handed to the node and never recorded: the hash the launch
+/// started with stays, since advances of a wake still carry that token.
+///
+/// # Errors
+/// [`Failed::NotFound`] when the member has no launch with a machine;
+/// `SLOT_CONFLICT` for a machine that is not the launch's;
+/// `NODE_UNREACHABLE` when the machine is not running or its node did not
+/// answer; `CLAIM_REJECTED` for an answer that is not this node's;
+/// `RECORD_UNAVAILABLE` while another request holds the launch. The
+/// machine and the record are as they were.
+pub async fn reclaim(
+    env: Env<'_>,
+    request: &ClaimRequest,
+    owner: &str,
+) -> Result<LaunchView, Failed> {
+    request.validate().map_err(messages::request_invalid)?;
+    // No key is empty, so this finds the member's open launch.
+    let found = env.store.find("", &request.agent).await?;
+    let launch = found.ok_or(Failed::NotFound)?;
+    let id = launch.id;
+    let made = [
+        LaunchState::Ready,
+        LaunchState::ReadyServer,
+        LaunchState::Sleeping,
+    ];
+    if !made.contains(&launch.state) {
+        // Still being made, or being undone: no node to claim.
+        return Err(Failed::NotFound);
+    }
+    let Some(held) = hold(env, id, owner, &made).await? else {
+        // Another request holds it. Nothing was claimed, so the caller's
+        // token opens nothing yet: it asks again.
+        let busy = messages::record_unavailable(Phase::Claim);
+        return Err(busy.for_launch(id).into());
+    };
+    let outcome = match claimed_again(env, &held, &request.node_token).await {
+        Ok(node) => {
+            let mut next = held.clone();
+            next.body.claimed = Some(node);
+            record(env, &held, &next, owner).await
+        }
+        Err(failure) => Err(failure.for_launch(id).into()),
+    };
+    release(env, id, owner).await;
+    outcome
+}
+
+/// Hand `token` to the node of `launch`'s machine and check its answer.
+async fn claimed_again(
+    env: Env<'_>,
+    launch: &Launch,
+    token: &NodeToken,
+) -> Result<NodeView, crate::wire::LaunchFailure> {
+    let vm = vm_ident(launch);
+    let unreachable = || messages::node_unreachable(Phase::Claim, &vm);
+    let instance = running(env, launch).await?.ok_or_else(unreachable)?;
+    let domain = launch.body.domain.as_deref();
+    let domain = domain.ok_or_else(|| messages::slot_conflict(Phase::Claim, &vm))?;
+    let claim = NodeClaim {
+        node_id: launch.machine.clone(),
+        node_token: token.clone(),
+        mesh_token: hex::encode(env.entropy.bytes32()),
+        owner: launch.body.owner.clone(),
+        public_url: format!("https://{domain}"),
+        plans: launch.body.plan_templates.clone(),
+    };
+    let asked = env.provider.claim(&instance, &claim);
+    match timed(ProviderOp::Exec, super::claim::CLAIM_SECS, asked).await {
+        Ok(Some(answer)) => super::claim::checked(&answer, launch)
+            .map_err(|field| messages::claim_rejected(&vm, field)),
+        Ok(None) => Err(messages::claim_rejected(&vm, ClaimField::Receipt)),
+        Err(error) if error.is_unanswered() => Err(unreachable()),
+        Err(error) => Err(provider_failure(Phase::Claim, error, &vm)),
+    }
+}
+
 /// The `wake` phase, run by an advance: done when the machine runs and its
 /// node answers; waits otherwise, until the deadline.
 pub(crate) async fn woken(env: Env<'_>, launch: Launch) -> Step {
@@ -161,23 +246,33 @@ pub(crate) async fn woken(env: Env<'_>, launch: Launch) -> Step {
 /// The recorded instance, if the provider still has it under the launch's
 /// name with its generation.
 async fn ours(env: Env<'_>, launch: &Launch) -> Result<String, crate::wire::LaunchFailure> {
+    Ok(found(env, launch).await?.instance)
+}
+
+/// [`ours`], and `None` when that machine is not running.
+async fn running(
+    env: Env<'_>,
+    launch: &Launch,
+) -> Result<Option<String>, crate::wire::LaunchFailure> {
+    let vm = found(env, launch).await?;
+    Ok((vm.status == VmStatus::Running).then_some(vm.instance))
+}
+
+/// The provider's machine of the launch's name, if it is the recorded
+/// instance with the launch's generation.
+async fn found(env: Env<'_>, launch: &Launch) -> Result<Vm, crate::wire::LaunchFailure> {
     let vm = vm_ident(launch);
     let phase = launch.phase;
     let instance = launch
         .instance
-        .clone()
+        .as_deref()
         .ok_or_else(|| messages::slot_conflict(phase, &vm))?;
-    match timed(
-        ProviderOp::GetVm,
-        CALL_SECS,
-        env.provider.get(&launch.machine),
-    )
-    .await
-    {
+    let asked = env.provider.get(&launch.machine);
+    match timed(ProviderOp::GetVm, CALL_SECS, asked).await {
         Ok(Some(found))
             if found.instance == instance && found.is_generation(&launch.generation) =>
         {
-            Ok(instance)
+            Ok(found)
         }
         Ok(_) => Err(messages::slot_conflict(phase, &vm)),
         Err(error) => Err(provider_failure(phase, error, &vm)),

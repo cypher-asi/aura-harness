@@ -67,9 +67,17 @@ impl CloudHub {
     /// it, and the hub has a cloud build to give it. Returns whether the
     /// node was restarted. A failure is logged and shown, and the old
     /// node keeps working.
+    /// A managed slot's node is never updated from here.
     pub(super) async fn update_outdated_node(&self, agent: &str, boot: &BootReporter) -> bool {
         let lock = Arc::clone(self.updates.lock().entry(agent.to_string()).or_default());
         let _one_at_a_time = lock.lock().await;
+        if self.managed.is_some() {
+            // A managed slot runs the release the Aura API pinned at its
+            // launch and takes no build from a hub: there is nothing to
+            // bring it up to, and so no update to fail.
+            self.record_update(agent, Outcome::Done);
+            return false;
+        }
         let hub_build = self.hub_build().await;
         if !self.fleet.needs_update(agent, hub_build.as_deref()) {
             // Current: an earlier failure no longer holds.

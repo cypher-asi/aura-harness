@@ -132,6 +132,14 @@ impl ManagedBootstrap for ManagedProvider {
         self.gateway(machine).await
     }
 
+    async fn reclaim(
+        &self,
+        machine: &MachineInfo,
+        agent: &str,
+    ) -> CloudResult<(BoxdToken, NodeClaimed)> {
+        self.reclaim_launched(machine, agent).await
+    }
+
     async fn bootstrap(
         &self,
         name: &str,

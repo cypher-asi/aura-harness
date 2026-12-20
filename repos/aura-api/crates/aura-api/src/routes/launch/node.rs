@@ -16,6 +16,12 @@ const RELEASE_MISMATCH: i32 = 97;
 /// The longest claim answer read.
 const MAX_ANSWER: usize = 16 * 1024;
 
+/// How long a claimed node takes its token: the day the app's fleet counts
+/// on (`NODE_TOKEN_LIFE` in aura-engine-cloud), which renews it after
+/// twenty hours through `POST /v1/cloud/launches/claim`. An hour, as it
+/// was, cut every machine off from its app an hour after launch.
+const CLAIM_LIFE_SECS: u64 = 24 * 60 * 60;
+
 const HEALTH: &str = "curl -q -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null";
 const CLAIM: &str = "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin";
 
@@ -74,7 +80,7 @@ pub(super) async fn claim(
         "owner": claim.owner,
         "public_url": claim.public_url,
         "role": "agent",
-        "expires_in_secs": 3600,
+        "expires_in_secs": CLAIM_LIFE_SECS,
     });
     if !claim.plans.is_empty() {
         input["plans"] = serde_json::Value::Array(claim.plans.clone());
