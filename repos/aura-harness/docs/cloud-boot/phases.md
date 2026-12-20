@@ -355,6 +355,34 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   `/v1/cloud/vms` as today, and so does a launched machine the client did
   not launch in this run of the app; both paths share the reservation.
 
+### 13a. claim again
+
+- **Owner:** `phases/lifecycle.rs::reclaim`, served as `POST
+  /v1/cloud/launches/claim` with `{protocol, agent, node_token}`.
+- **Why:** the app keeps a node's token in memory only, and a managed slot
+  gives it no shell to run the node's claim command. Without this, an app
+  that restarted, or whose claim ran out, holds no token the node takes and
+  never reaches the member again. The app asks when it has no token for a
+  machine, and again after twenty hours.
+- **Inputs:** the member (the launch is its open one, so a restarted app
+  needs neither the launch id nor the first token) and a token the app
+  draws. The token goes to the node and is never recorded; the hash the
+  launch started with stays, since a wake's advance still carries that
+  token.
+- **Checks:** the provider has the recorded instance under the launch's
+  name with its generation, and it is running. A launch recorded `sleeping`
+  whose machine is up is claimed too: a restarted app wakes a machine
+  through `/v1/cloud/vms`, which leaves the launch as it was. The node's
+  answer is checked as in phase 8 and replaces the recorded one.
+- **On failure:** nothing is destroyed or changed. `LAUNCH_NOT_FOUND` for a
+  member with no launched machine, `SLOT_CONFLICT` for a machine that is
+  not the launch's, `NODE_UNREACHABLE` when it is not running or its node
+  did not answer, `CLAIM_REJECTED` for an answer that is not this node's.
+- **Life of a claim:** one day, at launch and here (`CLAIM_LIFE_SECS` in
+  aura-api's `routes/launch/node.rs`), the life the app's fleet counts on
+  (`NODE_TOKEN_LIFE`). It was one hour at launch, with nothing to renew
+  it: every launched machine lost its app an hour after it started.
+
 ### 14. cleanup
 
 - **Owner:** `phases/cleanup.rs`.

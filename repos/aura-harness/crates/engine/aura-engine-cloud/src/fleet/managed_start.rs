@@ -2,6 +2,7 @@
 //! its node completed an authenticated task. Never retry bootstrap as create
 //! or exec. The server owns quota admission and ambiguous allocations; only
 //! a validated, freshly allocated slot is safe for the client to clean up.
+//! A node is claimed again the way it was first claimed: by the server.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,7 +17,8 @@ use super::{MachineView, ProvisionRequest, VmFleet, VmState};
 use crate::boot::{BootReporter, BootStage};
 use crate::error::{CloudError, CloudResult};
 use crate::names;
-use crate::provider::{BootstrappedAgent, MachineOrigin};
+use crate::provider::{BootstrappedAgent, MachineOrigin, ManagedBootstrap};
+use aura_core_protocol::cloud::NodeClaimed;
 
 impl VmFleet {
     fn check_managed_request(&self, request: &ProvisionRequest) -> CloudResult<()> {
@@ -172,5 +174,35 @@ impl VmFleet {
         let view = self.entry_view(&request.agent, &entry);
         self.machines.lock().insert(request.agent.clone(), entry);
         view
+    }
+
+    /// [`Self::claim`] on a managed slot: the Aura API, which claimed the
+    /// node at launch, claims it again with a token this hub draws. The
+    /// API sends the owner and plan routes it recorded for the launch, so
+    /// none are sent from here; a managed slot seals no agents.
+    pub(super) async fn claim_managed(
+        &self,
+        api: &dyn ManagedBootstrap,
+        agent: &str,
+        target: &super::claim::ClaimTarget,
+        seal: &[String],
+    ) -> CloudResult<NodeClaimed> {
+        if !seal.is_empty() {
+            return Err(CloudError::BadState {
+                machine: target.machine.name.clone(),
+                state: "a managed slot holds one agent and seals none".into(),
+                op: "claim",
+            });
+        }
+        let (node_token, claimed) = api.reclaim(&target.machine, agent).await?;
+        self.mark_claimed(agent, node_token, &claimed);
+        if let Some(entry) = self.machines.lock().get_mut(agent) {
+            entry.plans_sent = true;
+        }
+        self.row(
+            &target.ledger,
+            &Self::base_row(VmEvent::Claimed, &target.machine),
+        );
+        Ok(claimed)
     }
 }

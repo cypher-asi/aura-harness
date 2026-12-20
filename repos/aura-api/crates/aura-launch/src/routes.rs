@@ -12,8 +12,8 @@ use crate::provider::Provider;
 use crate::store::LaunchStore;
 use crate::wire::messages::{self, RequestField};
 use crate::wire::{
-    AdvanceRequest, Capabilities, EnrollRequest, ErrorBody, LaunchFailure, LaunchView,
-    LifecycleRequest, Phase, ReadyRequest, StartRequest,
+    AdvanceRequest, Capabilities, ClaimRequest, EnrollRequest, ErrorBody, LaunchFailure,
+    LaunchView, LifecycleRequest, Phase, ReadyRequest, StartRequest,
 };
 use async_trait::async_trait;
 use axum::extract::{Path, Request, State};
@@ -55,6 +55,7 @@ pub fn router<B: Backend>(backend: Arc<B>) -> Router {
     Router::new()
         .route("/v1/cloud/launches/capabilities", get(capabilities))
         .route("/v1/cloud/launches", post(start::<B>))
+        .route("/v1/cloud/launches/claim", post(claim::<B>))
         .route(
             "/v1/cloud/launches/{id}",
             get(view::<B>).delete(cancel::<B>),
@@ -80,6 +81,7 @@ enum Action {
     Enroll,
     Sleep,
     Wake,
+    Claim,
     Cancel,
 }
 
@@ -93,6 +95,7 @@ impl Action {
             Self::Enroll => "enroll",
             Self::Sleep => "sleep",
             Self::Wake => "wake",
+            Self::Claim => "claim",
             Self::Cancel => "cancel",
         }
     }
@@ -150,6 +153,10 @@ async fn wake<B: Backend>(
     serve(b, Action::Wake, Some(id), request).await
 }
 
+async fn claim<B: Backend>(State(b): State<Arc<B>>, request: Request) -> Response {
+    serve(b, Action::Claim, None, request).await
+}
+
 async fn cancel<B: Backend>(
     State(b): State<Arc<B>>,
     Path(id): Path<Uuid>,
@@ -205,6 +212,7 @@ async fn run<B: Backend>(
         Action::Enroll => phases::enroll(env, id, &parse::<EnrollRequest>(body)?, owner).await,
         Action::Sleep => phases::sleep(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
         Action::Wake => phases::wake(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
+        Action::Claim => phases::reclaim(env, &parse::<ClaimRequest>(body)?, owner).await,
         Action::Cancel => phases::cancel(env, id, owner).await,
     }
 }

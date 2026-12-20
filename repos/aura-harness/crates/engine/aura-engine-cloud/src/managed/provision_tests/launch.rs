@@ -118,3 +118,78 @@ async fn a_failed_probe_cancels_the_launch_and_leaves_nothing() {
         .unwrap();
     assert_eq!(launch.state, LaunchState::Failed);
 }
+
+/// The fleet API's answer about the launched machine, as a restarted hub
+/// reads it when it takes the machine back.
+fn fleet_get(machine: &crate::MachineInfo) -> Router {
+    let slot = json!({"machines": [{
+        "name": machine.name, "labels": machine.labels, "domain": machine.domain,
+        "region": "test", "status": "running",
+    }]});
+    Router::new().route(
+        "/v1/cloud/vms",
+        post(move || {
+            let slot = slot.clone();
+            async move { Json(slot) }
+        }),
+    )
+}
+
+/// A managed slot gives the hub no shell (`exec` is refused), so a hub
+/// that restarted could not claim the node and never reached its member
+/// again. The API claims it; the same path renews a claim that ages.
+#[tokio::test]
+async fn a_restarted_hub_reaches_a_launched_machine_again_through_the_api() {
+    let backend = Arc::new(FakeBackend::default());
+    let first = launch_fixture(&backend, "success").await;
+    let machine = first
+        .fleet
+        .provision(launch_request())
+        .await
+        .unwrap()
+        .machine;
+    let old = first.fleet.node_token(AGENT).unwrap();
+    // The app stops: the token it held is gone with it.
+    drop(first);
+
+    let (_tx, calls) = mpsc::unbounded_channel();
+    let app = backend.router().merge(fleet_get(&machine));
+    let second = serve_signed(app, calls, TOKEN).await;
+    let owner = ("0123abcd", vec![]);
+    second
+        .fleet
+        .adopt(AGENT, "0://terminal/test", "project", BASE, owner, None)
+        .await
+        .unwrap();
+    assert!(second.fleet.node_token(AGENT).is_none());
+
+    let awake = second.fleet.ensure_awake(AGENT).await.unwrap();
+    assert_eq!(awake.state, VmState::Ready);
+    let new = second.fleet.node_token(AGENT).unwrap();
+    assert_ne!(new.expose(), old.expose());
+    let held = |token: &aura_config::BoxdToken| {
+        let token = aura_launch::wire::NodeToken::try_from(token.expose().to_owned()).unwrap();
+        token.hash().to_hex()
+    };
+    let claims = backend.node.script().claims.clone();
+    assert_eq!(claims.len(), 2, "the launch's claim, then this one");
+    assert_eq!(claims[1], (BASE.to_owned(), held(&new)));
+    assert!(second.fleet.node_offers(AGENT, "git_ship"));
+    let claimed = |f: &Fixture| {
+        let rows = f.ledger.rows();
+        rows.iter()
+            .filter(|row| row.1.event == VmEvent::Claimed)
+            .count()
+    };
+    assert_eq!(claimed(&second), 1);
+
+    // A claim that aged is renewed the same way.
+    second.fleet.claim(AGENT, &[]).await.unwrap();
+    let renewed = second.fleet.node_token(AGENT).unwrap();
+    let claims = backend.node.script().claims.clone();
+    assert_eq!(claims.len(), 3);
+    assert_eq!(claims[2].1, held(&renewed));
+    // A slot holds one agent: none is sealed there.
+    assert!(second.fleet.claim(AGENT, &["other".into()]).await.is_err());
+    assert_eq!(backend.node.script().claims.len(), 3);
+}
