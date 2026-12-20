@@ -152,6 +152,7 @@ mod commit;
 mod credit;
 mod first_ship;
 mod fragments;
+mod identity;
 mod moved_folders;
 mod preship;
 mod push;

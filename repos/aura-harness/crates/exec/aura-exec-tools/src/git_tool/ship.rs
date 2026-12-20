@@ -38,7 +38,7 @@ use tracing::{info, instrument};
 mod completion;
 
 use super::commit::git_commit_credited;
-use super::executor::{head_commit, spawn_git};
+use super::executor::{head_commit, spawn_git, spawn_git_env};
 use super::preship::PreshipHook;
 use super::push::{
     check_branch_name, current_branch, git_push_impl, remote_url, resolve_branch, REMOTE,
@@ -400,25 +400,23 @@ async fn pull_branch(
             stderr,
         });
     }
-    merge_fetched(workspace, target, request.timeout).await
+    merge_fetched(workspace, target, request).await
 }
 
-/// Merge `FETCH_HEAD` into the current branch. On failure, abort the
-/// merge and name the conflicted files.
+/// Merge `FETCH_HEAD` into the current branch, as the ship's commit is
+/// made where git has no identity ([`super::identity`]). On failure,
+/// abort the merge and name the conflicted files.
 async fn merge_fetched(
     workspace: &Path,
     target: &str,
-    timeout: Duration,
+    request: &ShipRequest<'_>,
 ) -> Result<String, GitToolError> {
+    let timeout = request.timeout;
     let before = head_commit(workspace, timeout).await?;
-    let merged = spawn_git(
-        workspace,
-        "merge",
-        &["--no-edit", "FETCH_HEAD"],
-        timeout,
-        "merge",
-    )
-    .await?;
+    let stand_in = super::identity::stand_in(workspace, request.credit, timeout).await?;
+    let env = super::identity::env(stand_in.as_ref());
+    let args = ["--no-edit", "FETCH_HEAD"];
+    let merged = spawn_git_env(workspace, "merge", &args, &env, timeout, "merge").await?;
     if merged.status.success() {
         // Files the branch added under a folder the target moved from the
         // top follow it, as git's own rename detection can't do.
