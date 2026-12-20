@@ -107,6 +107,7 @@ impl Teams {
 /// `<channel>` block.
 const LEAD_RULES: &str = "\
 How you lead:
+- You can't read, run or edit code. Hand out every piece of work with `assign`. To see why a member is stuck, read its `member_log`.
 - You run one part of the channel's work, the one your assignment names, with members of your \
 own. The rules below are a coordinator's, and hold for you, but for these.
 - What you write goes to your boss, never to the channel or the user. Your first turn's last words \

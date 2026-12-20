@@ -101,6 +101,10 @@ const LEGACY_SEEDS: &[&str] = &["explorer", "reviewer"];
 const RETIRED_SEEDS: &[(&str, &str)] = &[
     (
         COORDINATOR_DEFINITION,
+        "3fb423f1d35fa1f511aa3b2773038a1cce6a05a00c911918dc27579ca360b819",
+    ),
+    (
+        COORDINATOR_DEFINITION,
         "6576782db9578ef2edeb45ccdba0983f9a9a74f1999112f010e5fa14d85216e3",
     ),
     (
