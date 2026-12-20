@@ -138,3 +138,47 @@ fn a_history_loaded_while_idle_replaces_the_chat() {
     assert_eq!(app.messages.len(), 3);
     assert_eq!(calls(&app), [("t1".to_string(), ToolStatus::Success)]);
 }
+
+/// `#zode` open on its coordinator, then member `re`'s chat opened by a
+/// click on its MEMBERS row, with nothing of it held: a member whose
+/// turn began before the app started, as the session confirms it.
+fn member_opened_from_members() -> (tempfile::TempDir, App) {
+    let (dir, mut app, mut rx) = super::channel_member_chat::app_in_channel_with_events("co");
+    app.set_channel_member_rows_area(Rect::new(81, 5, 28, 12));
+    app.click_channel_member(88, 9);
+    let asked: Vec<UiEvent> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|event| matches!(event, UiEvent::SelectAgent(id) if id == "re")),
+        "a chat not held is asked for, not focused: {asked:?}"
+    );
+    app.process_command(UiCommand::SetActiveAgent("re".to_string()));
+    (dir, app)
+}
+
+/// The blank pane of a working member opened from MEMBERS: a session
+/// that answers its select with only `ChatReady` (as before it sent a
+/// working agent's history) leaves the chat empty and not busy, so it
+/// says there are no messages while the member's row says it works.
+/// The answer it sends now, busy then the history, shows the history.
+#[test]
+fn a_working_member_opened_from_members_is_never_a_blank_chat() {
+    let (_dir, mut app) = member_opened_from_members();
+    app.process_command(for_agent("re", UiCommand::ChatReady));
+    assert_eq!(
+        app.chat_empty_note(false),
+        Some(crate::app::EMPTY_CHAT),
+        "only ChatReady is the blank pane the user saw"
+    );
+
+    let (_dir, mut app) = member_opened_from_members();
+    app.process_command(for_agent("re", UiCommand::TurnStarted { prompt: None }));
+    app.process_command(for_agent("re", UiCommand::LoadConversation(history())));
+    assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
+    assert!(app.agent_busy("re"), "its turn is in flight");
+    assert!(!app.chat_loading(), "the history ends the wait");
+    assert_eq!(app.chat_empty_note(false), None);
+    let shown: Vec<&str> = app.messages.iter().map(|m| m.content()).collect();
+    assert_eq!(&shown[..2], ["fix the bug", "looking into it"]);
+}
