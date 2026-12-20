@@ -36,6 +36,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod entry;
 mod finished;
 mod review;
 pub(crate) use review::{Review, ReviewMark, ReviewedPlan};

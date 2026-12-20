@@ -226,7 +226,7 @@ async fn without_a_running_loop_the_picker_says_so() {
 }
 
 /// A cloud hub with `agent` placed on a machine.
-fn placed(agent: AgentId, dir: &std::path::Path) -> Arc<CloudHub> {
+pub(super) fn placed(agent: AgentId, dir: &std::path::Path) -> Arc<CloudHub> {
     let store: Arc<dyn aura_store_db::Store> =
         Arc::new(RocksStore::open(dir.join("db"), false).unwrap());
     let hub = CloudHub::new(

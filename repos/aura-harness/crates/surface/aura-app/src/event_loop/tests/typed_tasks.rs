@@ -103,7 +103,7 @@ async fn a_task_typed_into_a_members_chat_plans_first_in_plan_mode_with_no_note(
         "no note: its plan shows as a card, {sent:?}"
     );
     let prompt = planning_prompt(&fixture, member);
-    assert!(prompt.contains(&render(Build::RightAway)), "{prompt}");
+    assert!(prompt.contains(&render(Build::RightAway, true)), "{prompt}");
 }
 
 #[tokio::test]
@@ -142,7 +142,7 @@ async fn a_member_asked_to_build_or_in_plan_mode_the_user_chose_takes_no_task() 
         "{sent:?}"
     );
     let prompt = planning_prompt(&fixture, member);
-    assert!(prompt.contains(&render(Build::WhenAsked)), "{prompt}");
+    assert!(prompt.contains(&render(Build::WhenAsked, true)), "{prompt}");
 }
 
 #[tokio::test]
@@ -239,7 +239,10 @@ async fn a_cloud_members_chat_shows_its_task_planning_then_the_build() {
     assert_eq!(modes(&sent), [PermissionMode::Plan]);
     assert!(notes(&sent).is_empty(), "{sent:?}");
     let machine = state.hub.cloud_turn(member).system_prompt.unwrap();
-    assert!(machine.contains(&render(Build::RightAway)), "{machine}");
+    assert!(
+        machine.contains(&render(Build::RightAway, true)),
+        "{machine}"
+    );
 
     let plan = ".aura/plans/collapse.plan.md";
     let how = hooks::TurnState {

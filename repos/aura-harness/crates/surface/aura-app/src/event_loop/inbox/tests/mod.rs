@@ -12,5 +12,6 @@ mod peers;
 mod pushes;
 mod support;
 mod surfaced;
+mod task_start;
 mod threads;
 mod withdraw;

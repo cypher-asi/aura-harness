@@ -292,7 +292,7 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             },
             "fresh": {
                 "type": ["boolean", "null"],
-                "description": "Start the member on a fresh conversation (true) or carry its conversation on (false, the default): a fix or tweak builds on what it did. Its memories, plans and workspace stay either way."
+                "description": "Start the member on a fresh conversation (true) or carry its conversation on (false, the default): a fix or tweak builds on what it did. Its memories, plans and workspace stay either way. Fresh work is a new task, which the member plans first; work that carries on starts in build mode, and the member plans it only when it judges it needs a plan."
             },
             "attachments": attachment_paths_schema(),
             "withdraw": {
@@ -307,7 +307,7 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
             "placement": placement_schema(),
             "plan_only": {
                 "type": ["boolean", "null"],
-                "description": "Plan only, for the user's `/plan` request: the member writes its plan and stops, and the plan waits in your chat for the user's review. Only the user starts its build. Work you assign in a turn that started from `/plan` is plan only anyway."
+                "description": "Plan only, for the user's `/plan` request: the member writes its plan and stops, and the plan waits in your chat for the user's review. Only the user starts its build. Work you assign in a turn that started from `/plan` is plan only anyway. Without it, a member is never held in plan mode: it builds its plan right after writing it, and can leave plan mode on its own."
             }
         },
         "required": ["subject", "prompt"]

@@ -387,7 +387,7 @@ impl ChannelHubTools {
 
 #[async_trait]
 impl HubIntegrations for ChannelHubTools {
-    /// The model picker's and the media tools for every agent placed
+    /// The model picker's, mode and media tools for every agent placed
     /// here, whose turns this app dispatches; a channel member's post
     /// besides, and its repository refresh when it has a repository.
     fn tools_for(&self, agent: &str) -> Vec<HubTool> {
@@ -401,6 +401,9 @@ impl HubIntegrations for ChannelHubTools {
         let mut tools = Vec::new();
         if placed.is_some() {
             tools.extend(model_tools::hub_tools());
+            if crate::event_loop::modes::self_switch::switches_own_mode(&hub, agent) {
+                tools.extend(crate::event_loop::mode_tools::hub_tools());
+            }
             tools.extend(crate::event_loop::uploads::media::hub_tools(&hub));
         }
         tools.extend(note_hub_tools(&hub, agent));
@@ -426,6 +429,9 @@ impl HubIntegrations for ChannelHubTools {
         let member = AgentId::from_hex(agent).map_err(|e| format!("agent {agent}: {e}"))?;
         if model_tools::is_model_tool(tool) {
             return model_tools::call_for_hub(&hub, member, tool, &args).await;
+        }
+        if crate::event_loop::mode_tools::is_mode_tool(tool) {
+            return crate::event_loop::mode_tools::call_for_hub(&hub, member, tool, &args).await;
         }
         if aura_exec_tools::notes::is_note_tool(tool) {
             return note_call(&hub, member, tool, args).await;

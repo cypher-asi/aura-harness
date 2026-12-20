@@ -32,11 +32,13 @@ pure and unit-tested) and `factory/hooks.rs` (where the event loop applies
 them).
 
 - When a channel member that isn't the coordinator gets an inbox
-  **assignment**, it enters the flow at `Assigned`. This happens both when
-  the member is new and when an existing member is given more work. It
-  moves to `Planning` when the assignment's work starts, not when the
-  message arrives, so a turn still running for an earlier task is not
-  taken for the new one.
+  **assignment** that is a new task, it enters the flow at `Assigned`. A
+  member's first assignment, a `fresh` one and a plan-only one are new
+  tasks. It moves to `Planning` when the assignment's work starts, not
+  when the message arrives, so a turn still running for an earlier task
+  is not taken for the new one. Any other assignment to a member that has
+  a task follows on from it and builds, with no plan first ("Work that
+  follows on", below).
 - **A bare `/plan`'s planner** enters the flow at `Assigned` as it joins
   the channel (`channels::start_planner`). The request typed into its
   chat is its task. `/plan <request>` goes to the coordinator instead, for
@@ -111,6 +113,66 @@ and the build follows. When it writes none, what it did decides
   leaves plan mode. Before this, such a member stayed "planning" with
   nothing to wait for, and went back into plan mode on every turn and
   every reopen.
+
+### Entering and leaving plan mode
+
+Code: `event_loop/mode_tools.rs` (the two tools),
+`event_loop/modes/self_switch.rs` (what the loop does for them) and
+`tests/self_plan_mode.rs`.
+
+A member is never locked in plan mode. Every top-level agent that works
+(so not a coordinator, and not a sub-agent, which works in its parent's
+mode) has two tools that take no arguments and act on the caller only:
+
+| Tool | What it does |
+|---|---|
+| `exit_plan_mode` | Returns the agent to the mode it had before plan mode. A task the factory was planning moves on to `Building`, so what the turn builds is still shipped and reported. |
+| `enter_plan_mode` | Puts the agent in plan mode. A member that takes tasks moves to `Planning`, so the plan its turn writes is built right after. The tool's result carries the plan-mode instructions, since the turn's prompt was written before the switch. |
+
+- Both pass plan mode's ceiling: the kernel classes them as plain
+  invocations (`tool_mode_class`). A local agent's switch is recorded by
+  its kernel as a `mode_change` entry before it takes effect, and holds
+  from its next tool call. A cloud agent calls them through its hub
+  (`ChannelHubTools`), which notes the mode for its next turn's prompt.
+- `read-only` and `debug` are the user's to leave: `enter_plan_mode` is
+  refused there, so planning is no way around them.
+- At the `ask` and `strict` approval levels `exit_plan_mode` asks first,
+  like any call that leads to edits. A channel member works at `yolo`, so
+  nobody has to let it out.
+- The `<plan_mode>` section says when to leave (`plan_mode::render`'s
+  second argument): when the task needs no plan, for a plan built right
+  after the turn; only when told to build, for a plan the user asked for.
+
+### Work that follows on
+
+Code: `factory/follow_on.rs`, `inbox/task_start.rs` and
+`tests/follow_on.rs`.
+
+An assignment used to reset its member to `Assigned` the moment it
+arrived. One sent while the member's build ran dropped the build's ship
+step, and the turn that took it up planned again, in plan mode, on top of
+built and uncommitted work the member could then neither commit nor ship.
+
+- `assign` settles, as it files an assignment, whether it **follows on**
+  (`Owed::follows_on`): it is neither `fresh` nor plan-only, and its
+  member has a task (an assignment it still owes, or the last one it
+  reported finished). The mark is saved with what the member owes, so a
+  restart keeps it.
+- **Delivery never moves a member that builds or ships.** A new task that
+  arrives then is handed out as its own turn starts, after the build and
+  its ship have had their turns.
+- **Work that follows on starts in build mode**, whatever earlier turns
+  left behind: its member enters the flow at `Building`, leaves plan mode
+  if it was in it, and is asked to ship what it built, as after a planned
+  build. A task still to be planned takes the work in as part of what it
+  plans, and a plan waiting for the user's review is revised by it (below).
+  The member calls `enter_plan_mode` when it judges the work needs a plan.
+- An assignment is settled by the first turn that takes it up. A prompt
+  that names it again (a restart's resume, a retry) changes nothing, so a
+  restart never sends a member that builds back to planning.
+- **Archiving** a member ends a task of its that was still to be planned
+  and takes it out of plan mode, so one brought back starts as its next
+  work says. A plan waiting for review, and a build under way, are left.
 
 ### Across restarts
 
@@ -239,7 +301,16 @@ chat, one entry per plan waiting there (newest first, three shown, a
 - **Editing in the input, not in a panel.** The input already edits long
   text, and editing a queued message works the same way.
 - **Only the user proceeds.** The coordinator can pass changes on or
-  cancel, never start a reviewed plan's build.
+  cancel, never start a reviewed plan's build. More work it assigns to
+  the member revises the plan under review. A `fresh` task that is not
+  plan-only is other work: the old review ends as it is sent.
+- **The member itself is not locked.** It can call `exit_plan_mode` while
+  its plan waits, though its instructions say to do so only when the user
+  or its coordinator tells it to build. If it does, the review ends, its
+  task builds, and the channel says "Left plan mode to build ...: its
+  plan no longer waits for your review." under its name. To hold the
+  member until the user proceeds instead, refuse the call in
+  `self_switch::leave` while `Flows::review_of` has a mark.
 - **Cancel asks twice**, since it archives the member.
 - **A bare `/plan` in a channel shows a hint**; `/mode plan` still starts
   a planner member.

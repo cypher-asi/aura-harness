@@ -202,6 +202,8 @@ async fn run_prompt(
     shown: bool,
 ) {
     let ui = AgentUi::new(state.commands.clone(), agent);
+    // Before its assignments are taken up: how each starts in the flow.
+    crate::event_loop::factory::follow_on::starting_cloud(state, agent, &prompt).await;
     // This turn answers what its prompt asks; work assigned as fresh
     // starts on a fresh conversation.
     if crate::event_loop::inbox::take_up(&state.hub, agent, &prompt.text) {

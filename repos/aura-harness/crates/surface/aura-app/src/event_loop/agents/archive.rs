@@ -27,6 +27,8 @@ pub(super) async fn archive_subtree(
     lock(&state.hub.registry).archive(agent)?;
     for &id in subtree {
         state.hub.factory_flows.take_finished(id);
+        // None comes back from the Archive planning a task long gone.
+        crate::event_loop::factory::follow_on::archived(&state.hub, id).await;
     }
     crate::event_loop::local_git::members_changed(&state.hub);
     Ok(())

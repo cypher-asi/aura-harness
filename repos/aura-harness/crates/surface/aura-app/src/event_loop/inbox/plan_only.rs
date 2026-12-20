@@ -11,6 +11,10 @@
 //!   turn already plans for review; the mark goes if the letter isn't sent.
 //! * Taking back plan-only work whose plan waits for review cancels the
 //!   review: the member is archived and the work's todo cancelled.
+//! * A review belongs to the work it was asked for. A new task that is
+//!   not plan-only drops the member's earlier one as it is sent; work
+//!   that follows on a plan waiting for review revises that plan
+//!   ([`crate::event_loop::factory::follow_on`]).
 
 use super::*;
 use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk};
@@ -72,7 +76,10 @@ pub(super) fn send_assignment(
         flows.request_review(member, circle.me.agent_id, &subject);
     }
     let sent = send_letter(hub, circle, peer, letter);
-    if sent.is_err() && plan_only {
+    // A new task that isn't plan-only is built right after its plan: a
+    // review left from the member's earlier work no longer holds it.
+    let builds_unreviewed = sent.is_ok() && !plan_only && !letter.follows_on;
+    if builds_unreviewed || (sent.is_err() && plan_only) {
         hub.factory_flows.drop_review(member);
     }
     sent

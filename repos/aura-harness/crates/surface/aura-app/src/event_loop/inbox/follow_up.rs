@@ -200,6 +200,7 @@ mod tests {
             fresh: false,
             taken: true,
             follow_up: false,
+            follows_on: false,
             pushes: Some(Vec::new()),
             brief: String::new(),
         }
