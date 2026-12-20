@@ -304,7 +304,7 @@ impl ManagedProvider {
 // cancellation outside the authenticated owner's canonical slot namespace.
 // A user has no fixed number of slots: any ordinal the API's `smallint`
 // column holds (1 to 32767) is canonical.
-pub(super) fn account_slot(base: &str, selected: &str) -> bool {
+pub(crate) fn account_slot(base: &str, selected: &str) -> bool {
     selected == base
         || selected
             .strip_prefix(base)

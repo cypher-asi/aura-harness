@@ -114,7 +114,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "cloud",
-        args: "[setup|pull|sleep|wake|destroy|replace|renew-hub]",
+        args: "[setup|pull|sleep|wake|destroy|replace|renew-hub|machines|destroy-machine]",
         description: "Run this agent on its own cloud machine, or manage it",
         needs_args: false,
     },

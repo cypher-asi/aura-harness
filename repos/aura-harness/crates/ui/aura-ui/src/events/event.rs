@@ -359,21 +359,18 @@ pub enum UiEvent {
         agent_id: String,
         request: BenchRequest,
     },
-
     /// The LOG tab asked for something
     Log {
         /// Agent the chat showed (hex id)
         agent_id: String,
         request: LogRequest,
     },
-
     /// The REPO tab asked for something
     Repo {
         /// Agent whose repo the tab shows (hex id)
         agent_id: String,
         request: crate::repo::RepoRequest,
     },
-
     /// Move an agent between this machine and its own cloud machine (the
     /// footer switch, `/cloud`, `/local`)
     SetPlacement {
@@ -389,6 +386,8 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
+    /// `/cloud machines` and `/cloud destroy-machine <name>`
+    CloudMachines(crate::host::CloudMachinesRequest),
     /// A channel's project: its folder probed, or its repository renamed
     ChannelProject(super::ChannelProjectEvent),
     /// User made a channel

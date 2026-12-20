@@ -93,6 +93,12 @@ impl VmFleet {
         )
     }
 
+    /// The machines this fleet holds a claim of (the merge queue runner,
+    /// the build provider), by name.
+    pub(crate) fn claimed_machine_names(&self) -> Vec<String> {
+        self.machine_claims.lock().keys().cloned().collect()
+    }
+
     /// Claim again every running machine whose claim is older than
     /// [`RECLAIM_AFTER`], before its token runs out; returns the machines
     /// claimed. A machine on standby keeps its node and is looked at next

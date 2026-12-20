@@ -1,4 +1,7 @@
-//! A placed agent's machine: sleep, wake, exec, host stats and cost.
+//! A placed agent's machine: sleep, wake, exec, host stats and cost; and
+//! the signed-in account's machines ([`account`]).
+
+pub mod account;
 
 use std::sync::Arc;
 use std::time::Duration;
