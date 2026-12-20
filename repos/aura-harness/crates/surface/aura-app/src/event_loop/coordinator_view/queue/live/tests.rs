@@ -34,12 +34,7 @@ fn page(tested_by: Option<&str>) -> QueuePage {
     state.entries[0].tested_by = tested_by.map(str::to_string);
     QueuePage {
         entries: state.entries,
-        older: 0,
-        held: None,
-        hold: None,
-        paused: None,
-        cleared: None,
-        claims: None,
+        ..QueuePage::default()
     }
 }
 

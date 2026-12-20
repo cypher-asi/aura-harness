@@ -46,7 +46,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
     let class = match tool {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
         | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
-        | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
+        | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
         | "published_ports" | "list_models" => C::Read,
 
         // The Notes sidekick reading the user's notes.
@@ -88,10 +88,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "unpublish_port" => C::Network,
 
         "spawn_agent" | "task" | "assign" | "delegate_task" | "send_to_agent"
-        | "queue_requeue" | "queue_cancel" | "queue_prioritize" | "queue_unpark"
-        | "queue_hold" | "queue_resume" | "queue_runner" | "cloud_replace" | "manage_members"
-        | "refresh_sign_in" | "agent_lifecycle" | "run_task" | "start_dev_loop" | "pause_dev_loop"
-        | "stop_dev_loop" => C::Spawn,
+        | "cloud_replace" | "manage_members" | "refresh_sign_in" | "agent_lifecycle"
+        | "run_task" | "start_dev_loop" | "pause_dev_loop" | "stop_dev_loop" => C::Spawn,
 
         "list_specs" | "get_spec" | "list_tasks" | "list_projects" | "get_project"
         | "check_budget" | "get_task_context" | "task_done" | "submit_plan" => C::Invoke,
@@ -107,9 +105,27 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "web_search"
         | "web_fetch" => C::Invoke,
 
-        _ => return None,
+        _ => return queue_tool_class(tool),
     };
     Some(class)
+}
+
+/// Mode classification of the merge queue's coordinator tools: the
+/// lookups are reads; every command that changes the queue, its lease
+/// or its runner controls other agents' work, like a spawn.
+fn queue_tool_class(tool: &str) -> Option<ToolModeClass> {
+    match tool {
+        "queue_status" | "queue_lease" => Some(ToolModeClass::Read),
+        "queue_requeue"
+        | "queue_cancel"
+        | "queue_prioritize"
+        | "queue_unpark"
+        | "queue_hold"
+        | "queue_resume"
+        | "queue_release_lease"
+        | "queue_runner" => Some(ToolModeClass::Spawn),
+        _ => None,
+    }
 }
 
 /// Classify a tool call into the [`GatedAction`] the mode gate checks.
@@ -190,6 +206,25 @@ mod tests {
                 assert_eq!(
                     policy.check_mode(&call).is_none(),
                     tool == "list_models" || mode == Agent,
+                    "{tool} in {mode:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn lease_lookup_is_read_only_and_lease_release_requires_agent_mode() {
+        for (tool, class) in [
+            ("queue_lease", ToolModeClass::Read),
+            ("queue_release_lease", ToolModeClass::Spawn),
+        ] {
+            assert_eq!(tool_mode_class(tool), Some(class));
+            let call = ToolCall::new(tool, serde_json::json!({"reason": "stuck"}));
+            for mode in [Agent, Plan, Ask, Debug] {
+                let policy = Policy::new(PolicyConfig::default().with_mode(mode));
+                assert_eq!(
+                    policy.check_mode(&call).is_none(),
+                    tool == "queue_lease" || mode == Agent,
                     "{tool} in {mode:?}"
                 );
             }

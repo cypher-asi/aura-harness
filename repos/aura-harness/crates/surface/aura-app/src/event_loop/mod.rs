@@ -94,6 +94,7 @@ pub(crate) use cloud::cloud_home;
 pub(crate) use cloud::forward_followed;
 pub use command_output::TerminalCommandOutput;
 pub use coordinator_view::actions::{ActionKind, QueueActionTool};
+pub use coordinator_view::lease::{QueueLeaseTool, QueueReleaseLeaseTool};
 pub use coordinator_view::machines::{CloudReplaceTool, CloudStatusTool};
 pub use coordinator_view::member_log::MemberLogTool;
 pub use coordinator_view::members::ManageMembersTool;

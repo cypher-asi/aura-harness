@@ -19,6 +19,7 @@ mod landed_entries;
 mod lease;
 #[cfg(unix)]
 mod lease_push;
+mod lease_release;
 mod live_feed;
 mod outside_moves;
 mod outside_pushes;

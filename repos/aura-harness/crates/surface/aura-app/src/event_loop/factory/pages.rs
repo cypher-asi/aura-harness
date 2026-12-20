@@ -67,6 +67,7 @@ pub(crate) async fn views(
                 let mut view = queue_view(target, &repo, &page.entries, page.older, web.clone());
                 with_waits(&mut view, &page, target, runner);
                 view.live = super::live::live_views(&page, queue.feed(), chrono::Utc::now());
+                view.lease_released = lease_released_line(&page);
                 view.broken = page.held;
                 view.paused = page
                     .paused
@@ -106,6 +107,32 @@ fn cleared_view(cleared: &aura_exec_merge_queue::Cleared) -> HistoryClearedView 
         at: cleared.at.to_rfc3339(),
         merges: cleared.merges,
     }
+}
+
+/// Longest a lease holder's name is shown on QUEUE before it is cut.
+const HOLDER_CHARS: usize = 16;
+
+/// The newest release of the landing lease by hand in `page`, as QUEUE
+/// says it, until a merge landed after it: by then it is history.
+fn lease_released_line(page: &QueuePage) -> Option<String> {
+    let release = page.lease_releases.last()?;
+    let landed_since = page.entries.iter().any(|entry| {
+        entry.status == aura_exec_merge_queue::MergeStatus::Merged
+            && entry.finished_at.is_some_and(|at| at > release.at)
+    });
+    if landed_since {
+        return None;
+    }
+    let mut holder: String = release.holder.chars().take(HOLDER_CHARS).collect();
+    if release.holder.chars().count() > HOLDER_CHARS {
+        holder.push('…');
+    }
+    Some(format!(
+        "lease of {holder} released by {} {}: {}",
+        release.by,
+        release.at.format("%H:%M"),
+        release.reason
+    ))
 }
 
 #[cfg(test)]
@@ -162,6 +189,52 @@ mod tests {
                 ("q1", Some("being built and tested on the cloud runner")),
             ]
         );
+    }
+
+    #[test]
+    fn a_lease_release_shows_until_a_merge_lands_after_it() {
+        use aura_exec_merge_queue::{LeaseRelease, MergeRequest, Origin, QueueState, QueuedPush};
+        let at = |minute: i64| {
+            chrono::DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap_or_default()
+        };
+        let mut page = QueuePage::default();
+        assert_eq!(lease_released_line(&page), None);
+        page.lease_releases.push(LeaseRelease {
+            by: "COO2".to_string(),
+            reason: "run cut off by restart".to_string(),
+            at: at(0),
+            holder: "hub:5b721765-d324-4e51:32e989ef".to_string(),
+            epoch: 4,
+            renewed_at: at(-11),
+            expires_at: at(-1),
+        });
+        assert_eq!(
+            lease_released_line(&page).as_deref(),
+            Some("lease of hub:5b721765-d32… released by COO2 08:00: run cut off by restart")
+        );
+        let mut state = QueueState::default();
+        let push = QueuedPush {
+            branch: "aura/a".to_string(),
+            head: "h".to_string(),
+            remote: None,
+        };
+        let origin = Origin::default();
+        state.enqueue(MergeRequest { push, origin }, at(1));
+        let claimed = state.claim_next(at(1));
+        let merged = aura_exec_merge_queue::RunOutcome::Merged {
+            merged: "m".to_string(),
+            note: String::new(),
+            pr: None,
+        };
+        if let Some(entry) = claimed {
+            state.finish(&entry.id, merged, at(2));
+        }
+        assert_eq!(
+            state.entries[0].status,
+            aura_exec_merge_queue::MergeStatus::Merged
+        );
+        page.entries = state.entries;
+        assert_eq!(lease_released_line(&page), None, "a landing since ends it");
     }
 
     #[test]

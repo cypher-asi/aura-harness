@@ -80,6 +80,10 @@ pub struct QueueState {
     /// The entries that ended the same way since the last landing
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streak: Option<Streak>,
+    /// The landing lease releases made by hand, oldest first, the newest
+    /// [`lease_release::KEPT_RELEASES`] ([`LeaseRelease`])
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lease_releases: Vec<LeaseRelease>,
 }
 
 /// How far the history file is committed: entries and bytes.
@@ -105,6 +109,7 @@ impl Default for QueueState {
             archived_through: None,
             unsent: Vec::new(),
             streak: None,
+            lease_releases: Vec::new(),
         }
     }
 }
@@ -455,6 +460,7 @@ mod batch;
 mod clear;
 mod hold;
 mod import;
+mod lease_release;
 mod mirror;
 mod naming;
 mod retarget;
@@ -467,6 +473,7 @@ pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;
 pub use hold::{waiting_detail, waits_on};
 pub use import::Imported;
+pub use lease_release::{LeaseRelease, KEPT_RELEASES};
 pub use naming::Naming;
 pub use seed::highest_landed_id;
 pub(crate) use seed::ENTRY_TRAILER;
