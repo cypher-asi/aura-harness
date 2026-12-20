@@ -11,15 +11,22 @@ use aura_engine_cloud::MachineStatus;
 use aura_ui::host::CloudMachinesRequest;
 
 /// List the account's machines, or destroy the one named, as `request`
-/// asks; the answer shows in the active chat.
+/// asks; the answer shows in the active chat, and the log says what was
+/// asked and how it ended.
 pub(in crate::event_loop) async fn handle_account_machines(
     state: &mut LoopState<'_>,
     request: CloudMachinesRequest,
 ) {
     let agent = state.active;
+    tracing::info!(
+        request = kind(&request),
+        machine = machine_name(&request),
+        "account machines asked of aura-api"
+    );
     let hub = match connect(state, agent, None).await {
         Ok(hub) => hub,
         Err(why) => {
+            tracing::warn!(request = kind(&request), error = %why, "account machines unavailable: no cloud hub");
             system(
                 state,
                 agent,
@@ -40,17 +47,51 @@ pub(in crate::event_loop) async fn handle_account_machines(
     });
 }
 
-/// What `request` came to, as said in the chat.
+/// The request's kind, for the log.
+const fn kind(request: &CloudMachinesRequest) -> &'static str {
+    match request {
+        CloudMachinesRequest::List => "list",
+        CloudMachinesRequest::Destroy { .. } => "destroy",
+    }
+}
+
+/// The machine a destroy names, for the log; empty for a list.
+fn machine_name(request: &CloudMachinesRequest) -> &str {
+    match request {
+        CloudMachinesRequest::List => "",
+        CloudMachinesRequest::Destroy { name } => name,
+    }
+}
+
+/// What `request` came to, as said in the chat; each outcome is logged.
 async fn answer(hub: &CloudHub, request: CloudMachinesRequest) -> String {
+    let started = std::time::Instant::now();
+    let elapsed_ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match request {
         CloudMachinesRequest::List => match hub.account_machines().await {
-            Ok(machines) => machines_note(&machines),
-            Err(err) => format!("Could not list your cloud machines: {err}"),
+            Ok(machines) => {
+                tracing::info!(
+                    count = machines.len(),
+                    elapsed_ms = elapsed_ms(),
+                    "listed the account's machines"
+                );
+                machines_note(&machines)
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, elapsed_ms = elapsed_ms(), "listing the account's machines failed");
+                format!("Could not list your cloud machines: {err}")
+            }
         },
         CloudMachinesRequest::Destroy { name } => {
             match hub.destroy_agentless_machine(&name).await {
-                Ok(()) => format!("Destroyed cloud machine {name}; its slot is free."),
-                Err(err) => format!("Did not destroy cloud machine {name}: {err}"),
+                Ok(()) => {
+                    tracing::info!(machine = %name, elapsed_ms = elapsed_ms(), "destroyed the account machine asked for");
+                    format!("Destroyed cloud machine {name}; its slot is free.")
+                }
+                Err(err) => {
+                    tracing::warn!(machine = %name, error = %err, elapsed_ms = elapsed_ms(), "did not destroy the account machine asked for");
+                    format!("Did not destroy cloud machine {name}: {err}")
+                }
             }
         }
     }
@@ -136,5 +177,18 @@ mod tests {
     #[test]
     fn an_account_without_machines_says_so() {
         assert_eq!(machines_note(&[]), "Your account has no cloud machines.");
+    }
+
+    #[test]
+    fn the_log_names_the_request_and_its_machine() {
+        let destroy = CloudMachinesRequest::Destroy {
+            name: "aura-vm-a".into(),
+        };
+        assert_eq!(
+            (kind(&destroy), machine_name(&destroy)),
+            ("destroy", "aura-vm-a")
+        );
+        let list = CloudMachinesRequest::List;
+        assert_eq!((kind(&list), machine_name(&list)), ("list", ""));
     }
 }

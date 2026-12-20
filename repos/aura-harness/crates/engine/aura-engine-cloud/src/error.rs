@@ -111,6 +111,16 @@ pub enum CloudError {
         /// Its name or id.
         name: String,
     },
+    /// A machine named for `/cloud destroy-machine` that the account's
+    /// session doesn't list: gone already, or left without a reservation.
+    #[error(
+        "{machine} isn't in your account's machine list, so it is already gone, or it still \
+         exists without a reservation, which only Aura support can clear"
+    )]
+    NotInAccount {
+        /// The machine's name.
+        machine: String,
+    },
     /// A recall found no way to the agent's machine, through boxd's proxy
     /// or its exec API; nothing was destroyed and the agent stays placed.
     #[error("machine {machine} can't be reached ({why}); moving the agent anyway loses {lost}")]
