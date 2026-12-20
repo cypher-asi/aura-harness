@@ -141,6 +141,43 @@ fn events_that_run_a_process_on_the_hub_are_left_out_of_the_wire() {
 }
 
 #[test]
+fn a_file_attached_by_its_path_never_crosses_the_wire() {
+    use aura_ui::events::{Attachment, AttachmentData, AttachmentKind};
+    let message = |data: AttachmentData| UiEvent::UserMessage {
+        agent_id: "ab12".into(),
+        text: "see [file 1]".into(),
+        shown: false,
+        attachments: vec![Attachment {
+            kind: AttachmentKind::File,
+            name: "passwd".into(),
+            media_type: "application/octet-stream".into(),
+            data,
+            label: 1,
+        }],
+    };
+    // A path would name a file on the hub: it neither encodes...
+    let by_path = message(AttachmentData::File {
+        path: "/etc/passwd".into(),
+        bytes: 5,
+    });
+    assert!(matches!(
+        encode(&ClientFrame::Event { event: by_path }),
+        Err(WireError::Json(_))
+    ));
+    // ...nor reads back from a client that writes the frame itself.
+    let small = message(vec![1_u8, 2, 3].into());
+    let mut body = serde_json::to_value(&small).expect("serializes");
+    let text = serde_json::json!({ "kind": "event", "event": body.clone() }).to_string();
+    assert!(decode::<ClientFrame>(&text).is_ok(), "bytes still cross");
+    let data = body
+        .pointer_mut("/UserMessage/attachments/0/data")
+        .expect("the attachment's data");
+    *data = serde_json::json!({ "File": { "path": "/etc/passwd", "bytes": 5 } });
+    let text = serde_json::json!({ "kind": "event", "event": body }).to_string();
+    assert!(decode::<ClientFrame>(&text).is_err(), "decoded {text}");
+}
+
+#[test]
 fn other_events_still_cross_the_wire() {
     let event = UiEvent::StopCommand("ab12".into());
     assert!(refused_on_hub(&event).is_none());

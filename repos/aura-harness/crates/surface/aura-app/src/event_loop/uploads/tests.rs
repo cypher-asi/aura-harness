@@ -74,18 +74,72 @@ async fn a_missing_upload_is_said_not_dropped_silently() {
 }
 
 #[tokio::test]
-async fn staging_over_a_limit_says_which_file() {
+async fn a_file_over_the_old_limit_is_staged_and_only_a_count_is_refused() {
     let data = tempfile::tempdir().unwrap();
     let store = UploadStore::new(data.path().join("uploads"));
+    // 11 MiB: over the 10 MiB there used to be.
     let big = vec![0_u8; 11 * 1024 * 1024];
-    let problem = stage_in(
+    let refs = stage_in(
         &store,
         &[attachment(AttachmentKind::File, "big.iso", &big, 1)],
     )
     .await
-    .unwrap_err();
-    assert!(problem.contains("big.iso"), "{problem}");
-    assert!(problem.contains("10 MiB"), "{problem}");
+    .unwrap();
+    assert_eq!(refs[0].bytes, big.len() as u64);
+
+    let many: Vec<_> = (0..11)
+        .map(|i| attachment(AttachmentKind::File, "a.txt", b"x", i))
+        .collect();
+    let problem = stage_in(&store, &many).await.unwrap_err();
+    assert!(problem.contains("at most 10 attachments"), "{problem}");
+}
+
+/// A file of `bytes` bytes with a pattern at `path`, attached by its
+/// path as the UI attaches a large one.
+fn by_path(path: &Path, bytes: usize) -> (Attachment, Vec<u8>) {
+    let contents: Vec<u8> = (0..bytes).map(|i| u8::try_from(i % 251).unwrap()).collect();
+    std::fs::write(path, &contents).unwrap();
+    let attachment = Attachment {
+        kind: AttachmentKind::File,
+        name: path.file_name().unwrap().to_string_lossy().into_owned(),
+        media_type: "application/octet-stream".to_string(),
+        data: AttachmentData::File {
+            path: path.to_path_buf(),
+            bytes: bytes as u64,
+        },
+        label: 1,
+    };
+    (attachment, contents)
+}
+
+#[tokio::test]
+async fn a_file_attached_by_its_path_reaches_a_local_workspace_and_a_cloud_turn_by_path() {
+    let data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("uploads"));
+    // 12 MiB and a bit, over the old limit.
+    let (attachment, contents) = by_path(&data.path().join("disk.img"), 12 * 1024 * 1024 + 7);
+
+    let refs = stage_in(&store, std::slice::from_ref(&attachment))
+        .await
+        .unwrap();
+    assert_eq!(refs[0].bytes, contents.len() as u64);
+
+    let delivered = deliver_local(&store, workspace.path(), &refs).await;
+    assert!(delivered.failed.is_empty(), "{:?}", delivered.failed);
+    assert!(delivered.images.is_empty());
+    let placed = workspace.path().join(refs[0].workspace_path());
+    assert!(std::fs::read(placed).unwrap() == contents, "intact");
+    assert!(delivered.text("see [file 1]").contains("disk.img, 12 MiB"));
+
+    // A cloud turn carries where the file is, never its bytes.
+    let (uploads, failed) = for_node(&store, &refs).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    let [upload] = uploads.as_slice() else {
+        panic!("one upload: {uploads:?}");
+    };
+    assert_eq!(upload.reference, refs[0]);
+    assert_eq!(Some(upload.path.clone()), store.local_path(&refs[0]));
 }
 
 #[tokio::test]
@@ -122,7 +176,7 @@ async fn a_reloaded_chat_finds_its_copies_and_reads_image_thumbnails() {
 }
 
 #[tokio::test]
-async fn a_cloud_turn_gets_its_attachments_read_from_the_store() {
+async fn a_cloud_turn_gets_where_its_attachments_are_in_the_store() {
     let data = tempfile::tempdir().unwrap();
     let store = UploadStore::new(data.path().join("uploads"));
     let mut refs = stage_in(
@@ -138,19 +192,13 @@ async fn a_cloud_turn_gets_its_attachments_read_from_the_store() {
     gone.name = "gone.md".to_string();
     refs.push(gone);
 
-    let (wire, failed) = for_node(&store, &refs).await;
+    let (uploads, failed) = for_node(&store, &refs).await;
 
-    assert_eq!(wire.len(), 2);
-    assert_eq!(wire[0].type_, "image");
-    assert_eq!(wire[0].data, "iVBORw==");
-    assert_eq!(wire[0].label, Some(2));
-    assert_eq!(
-        wire[0].upload_id.as_deref(),
-        Some(refs[0].upload_id.as_str())
-    );
-    assert_eq!(wire[1].type_, "file");
-    assert_eq!(wire[1].name.as_deref(), Some("notes.md"));
-    assert_eq!(wire[1].label, None, "no chip, no label");
+    assert_eq!(uploads.len(), 2);
+    assert_eq!(uploads[0].reference, refs[0]);
+    assert_eq!(std::fs::read(&uploads[0].path).unwrap(), b"\x89PNG");
+    assert_eq!(uploads[1].reference.name, "notes.md");
+    assert_eq!(std::fs::read(&uploads[1].path).unwrap(), b"# hi");
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].0, "gone.md");
 }
@@ -297,13 +345,11 @@ async fn the_hub_store_without_a_token_stages_delivers_and_sends_to_a_node() {
     let placed = workspace.path().join(refs[0].workspace_path());
     assert_eq!(std::fs::read(placed).unwrap(), b"\x89PNG");
 
-    let (wire, failed) = for_node(&store, &refs).await;
+    let (uploads, failed) = for_node(&store, &refs).await;
     assert!(failed.is_empty(), "{failed:?}");
-    let [sent] = wire.as_slice() else {
-        panic!("one attachment for the node: {wire:?}");
+    let [sent] = uploads.as_slice() else {
+        panic!("one upload for the node: {uploads:?}");
     };
-    assert_eq!(sent.type_, "image");
-    assert_eq!(sent.data, "iVBORw==");
-    assert_eq!(sent.upload_id.as_deref(), Some(refs[0].upload_id.as_str()));
-    assert_eq!(sent.label, Some(1));
+    assert_eq!(sent.reference, refs[0]);
+    assert_eq!(std::fs::read(&sent.path).unwrap(), b"\x89PNG");
 }

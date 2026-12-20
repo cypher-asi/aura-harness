@@ -1,5 +1,5 @@
 use super::*;
-use crate::uploads::{ApiCopy, NewAttachment, UploadStore};
+use crate::uploads::{ApiCopy, NewAttachment, UploadData, UploadStore};
 use crate::web::test_server::{Reply, Seen, TestServer};
 use std::path::Path;
 
@@ -37,13 +37,16 @@ fn json_error(status: u16, code: &str, message: &str) -> Reply {
     reply
 }
 
+/// The bytes of [`png`].
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+
 fn png() -> NewAttachment<'static> {
     NewAttachment {
         name: "shot #1.png",
         media_type: "image/png",
         kind: AttachmentKind::Image,
         label: 1,
-        data: b"\x89PNG\r\n\x1a\nrest",
+        data: UploadData::Bytes(PNG),
     }
 }
 
@@ -61,7 +64,7 @@ fn path_of(reference: &AttachmentRef) -> String {
 
 #[tokio::test]
 async fn a_copy_goes_to_aura_api_signed_in_and_reads_back_from_another_computer() {
-    let data = png().data;
+    let data = PNG;
     let server = TestServer::respond(move |seen: &Seen| match seen.method.as_str() {
         "PUT" => receipt(seen.raw_body.len()),
         _ => Reply::ok("application/octet-stream", data),
@@ -101,7 +104,7 @@ async fn a_file_goes_as_octet_stream_whatever_its_type() {
         media_type: "text/html",
         kind: AttachmentKind::File,
         label: 1,
-        data: b"<p>",
+        data: UploadData::Bytes(b"<p>"),
     };
     let reference = staged(&store, file).await;
     store.copy_to_api(&[reference], &[b"<p>"]).await.unwrap();
@@ -119,7 +122,7 @@ async fn without_a_sign_in_nothing_is_sent() {
     let reference = staged(&store, png()).await;
 
     let copied = store
-        .copy_to_api(std::slice::from_ref(&reference), &[png().data])
+        .copy_to_api(std::slice::from_ref(&reference), &[PNG])
         .await;
 
     assert_eq!(copied.unwrap(), ApiCopy::NotSignedIn);
@@ -142,10 +145,7 @@ async fn a_refused_sign_in_says_to_sign_in_again() {
     let store = store(dir.path(), &server, Some(TOKEN));
     let reference = staged(&store, png()).await;
 
-    let error = store
-        .copy_to_api(&[reference], &[png().data])
-        .await
-        .unwrap_err();
+    let error = store.copy_to_api(&[reference], &[PNG]).await.unwrap_err();
 
     assert!(matches!(error, UploadError::ApiUnauthorized));
     assert!(
@@ -242,11 +242,11 @@ async fn session_probe_reuses_the_upload_bearer_without_retry_and_keeps_the_loca
     let reference = staged(&store, png()).await;
 
     let result = store
-        .copy_to_api(std::slice::from_ref(&reference), &[png().data])
+        .copy_to_api(std::slice::from_ref(&reference), &[PNG])
         .await;
 
     assert!(matches!(result, Err(UploadError::ApiUnauthorized)));
-    assert_eq!(store.read(&reference).await.unwrap(), png().data);
+    assert_eq!(store.read(&reference).await.unwrap(), PNG);
     assert_eq!(sign_in.0.load(Ordering::Relaxed), 1);
     let requests = server.requests();
     assert_eq!(requests.len(), 2);
@@ -273,7 +273,7 @@ async fn a_refusal_names_the_status_code_and_message_but_never_the_token() {
     let reference = staged(&store, png()).await;
 
     let error = store
-        .copy_to_api(&[reference], &[png().data])
+        .copy_to_api(&[reference], &[PNG])
         .await
         .unwrap_err()
         .to_string();
@@ -296,7 +296,7 @@ async fn an_unreachable_aura_api_is_named() {
     let reference = staged(&store, png()).await;
 
     let error = store
-        .copy_to_api(std::slice::from_ref(&reference), &[png().data])
+        .copy_to_api(std::slice::from_ref(&reference), &[PNG])
         .await
         .unwrap_err();
 

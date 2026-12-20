@@ -29,7 +29,7 @@ use vercel_runtime::{Error, ResponseBody};
 pub const RESPONSE_LIMIT: usize = 4_500_000;
 
 /// The router for a Vercel Function, from the environment Vercel gives
-/// it ([`Host::Vercel`]: a lazy database pool, 4 MiB files).
+/// it ([`Host::Vercel`]: a lazy database pool, 4 MiB file upload requests).
 ///
 /// # Errors
 /// A setting that is missing or unusable (named, never its value), or an

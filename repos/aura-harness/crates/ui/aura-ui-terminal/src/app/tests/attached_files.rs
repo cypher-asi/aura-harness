@@ -1,6 +1,6 @@
 use super::*;
-use crate::events::AttachmentKind;
-use aura_core_types::attachments::{MAX_ATTACHMENTS, MAX_FILE_BYTES};
+use crate::events::{AttachmentData, AttachmentKind};
+use aura_core_types::attachments::{MAX_ATTACHMENTS, MAX_IMAGE_BYTES};
 
 // ========================================================================
 // Attached files: the + button, Alt+A, /attach and the attach prompt
@@ -123,22 +123,65 @@ fn the_remove_button_takes_an_attachment_off() {
 }
 
 #[test]
-fn files_over_a_limit_are_refused_with_the_reason() {
+fn a_file_of_any_size_attaches_by_its_path_without_being_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut rx) = mpsc::channel(8);
+    let mut app = App::new().with_event_sender(tx);
+    // 12 MiB: over the 10 MiB limit there used to be. A sparse file, so
+    // the test writes nothing; reading it whole would still cost 12 MiB.
+    let big = dir.path().join("big.iso");
+    let size = 12 * 1024 * 1024;
+    std::fs::File::create(&big).unwrap().set_len(size).unwrap();
+
+    assert_eq!(app.attach_paths(std::slice::from_ref(&big)), 1);
+
+    let (notice, _) = app.notification().unwrap();
+    assert_eq!(notice, "Attached 1 file");
+    assert_eq!(app.input(), "[file 1] ");
+    assert_eq!(
+        app.pending_file_chips()[0].2,
+        "[file 1] big.iso \u{b7} 12 MiB"
+    );
+    app.handle_key(KeyEvent::from(KeyCode::Enter));
+    let Ok(UiEvent::UserMessage { attachments, .. }) = rx.try_recv() else {
+        panic!("the message is sent");
+    };
+    let [file] = attachments.as_slice() else {
+        panic!("one attachment: {attachments:?}");
+    };
+    assert_eq!(file.kind, AttachmentKind::File);
+    assert_eq!(file.bytes(), size);
+    assert_eq!(
+        file.data,
+        AttachmentData::File {
+            path: big,
+            bytes: size
+        },
+        "its path, not its bytes"
+    );
+}
+
+#[test]
+fn an_image_too_large_for_the_model_is_attached_as_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    let big = write(
-        dir.path(),
-        "big.iso",
-        &vec![0; usize::try_from(MAX_FILE_BYTES).unwrap() + 1],
-    );
-    assert_eq!(app.attach_paths(&[big]), 0);
-    let (problem, _) = app.notification().unwrap();
-    assert!(
-        problem.contains("big.iso") && problem.contains("10 MiB"),
-        "{problem}"
-    );
-    assert!(app.input().is_empty());
+    let mut huge = b"\x89PNG\r\n\x1a\n".to_vec();
+    huge.resize(usize::try_from(MAX_IMAGE_BYTES).unwrap() + 1, 0);
+    let path = write(dir.path(), "poster.png", &huge);
 
+    app.attach_path(&path).unwrap();
+
+    assert_eq!(app.input(), "[file 1] ", "a file, not an image");
+    assert_eq!(app.attached_images(), 0);
+    let (kind, _, caption) = app.pending_file_chips().remove(0);
+    assert_eq!(kind, AttachmentKind::File);
+    assert!(caption.contains("poster.png"), "{caption}");
+}
+
+#[test]
+fn too_many_files_or_no_file_are_refused_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new();
     let small = write(dir.path(), "s.txt", b"x");
     for _ in 0..MAX_ATTACHMENTS {
         app.attach_path(&small).unwrap();
@@ -149,6 +192,10 @@ fn files_over_a_limit_are_refused_with_the_reason() {
         .attach_path(dir.path())
         .unwrap_err()
         .contains("not a file"));
+    assert!(app
+        .attach_path(&dir.path().join("gone.txt"))
+        .unwrap_err()
+        .contains("Cannot read"));
 }
 
 #[test]
@@ -174,7 +221,10 @@ fn a_sent_message_carries_its_files_and_shows_their_chips() {
     assert_eq!(file.kind, AttachmentKind::File);
     assert_eq!(file.name, "report.pdf");
     assert_eq!(file.media_type, "application/pdf");
-    assert_eq!(&*file.data, b"%PDF-1.7");
+    assert_eq!(
+        file.data.as_bytes().map(|bytes| &bytes[..]),
+        Some(&b"%PDF-1.7"[..])
+    );
     let sent = app.messages.back().unwrap();
     assert_eq!(
         sent.files(),

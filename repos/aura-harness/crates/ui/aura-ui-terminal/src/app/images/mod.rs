@@ -17,10 +17,6 @@ pub(crate) use sent::{
 };
 use std::sync::Arc;
 
-/// Largest image accepted, in bytes: 3.75 MiB is 5 MiB once
-/// base64-encoded, the most Anthropic takes per image.
-pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024 + 768 * 1024;
-
 /// An image or file waiting in the input under its chip.
 #[derive(Debug, Clone)]
 pub(crate) struct PendingAttachment {
@@ -43,7 +39,7 @@ impl PendingAttachment {
 /// How the chat and the ATTACHED strip name `attachment`:
 /// `[file 1] report.pdf · 120 KB`.
 pub(crate) fn chip_caption(attachment: &Attachment) -> String {
-    let size = format_size(attachment.bytes() as u64);
+    let size = format_size(attachment.bytes());
     format!("{} {} \u{b7} {size}", attachment.chip(), attachment.name)
 }
 

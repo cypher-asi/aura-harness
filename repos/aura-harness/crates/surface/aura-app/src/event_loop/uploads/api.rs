@@ -2,12 +2,13 @@
 //! upload goes there, signed in with the ZID session's access token. The
 //! app holds no Blob token; aura-api does.
 
-use super::AgentHub;
+use super::{AgentHub, AgentUi};
 use aura_auth::AuthManager;
 use aura_core_types::attachments::AttachmentRef;
 use aura_exec_tools::generation::GenerationApi;
-use aura_exec_tools::uploads::{SignIn, UploadApi, UploadStore};
+use aura_exec_tools::uploads::{SignIn, UploadApi, UploadError, UploadStore, PART_BYTES};
 use aura_ui::events::Attachment;
+use aura_ui::UiCommand;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
@@ -68,15 +69,76 @@ fn connect_generation(hub: &AgentHub, auth: Arc<AuthManager>) {
 
 /// Copy the staged `refs` of `attachments` to aura-api. What the chat
 /// shows when that failed: the message still goes, from the local copy.
+///
+/// Attachments held in memory are copied before this returns, as they
+/// always were. A file carried by its path can be of any size, so its
+/// copy goes on a task of its own, read from the store part by part, and
+/// says in the chat `ui` if it failed.
 pub(super) async fn copy(
     store: &UploadStore,
     refs: &[AttachmentRef],
     attachments: &[Attachment],
+    ui: &AgentUi,
 ) -> Option<String> {
-    let data: Vec<&[u8]> = attachments.iter().map(|a| &*a.data).collect();
+    let mut held = Vec::new();
+    let mut data: Vec<&[u8]> = Vec::new();
+    let mut files = Vec::new();
+    for (reference, attachment) in refs.iter().zip(attachments) {
+        match attachment.data.as_bytes() {
+            // What fits one request; more (a large pasted image) goes
+            // from the store in parts, as a file does.
+            Some(bytes) if bytes.len() as u64 <= PART_BYTES => {
+                held.push(reference.clone());
+                data.push(bytes);
+            }
+            _ => files.push(reference.clone()),
+        }
+    }
+    copy_files_later(store, files, ui);
     store
-        .copy_to_api(refs, &data)
+        .copy_to_api(&held, &data)
         .await
         .err()
-        .map(|error| format!("Attachments kept on this computer only: {error}"))
+        .map(|error| kept_here(&error))
+}
+
+/// What the chat says when a durable copy failed with `error`.
+fn kept_here(error: &UploadError) -> String {
+    format!("Attachments kept on this computer only: {error}")
+}
+
+/// Copy each of `files` from `store` to aura-api on a task of its own.
+fn copy_files_later(store: &UploadStore, files: Vec<AttachmentRef>, ui: &AgentUi) {
+    if files.is_empty() || store.api().is_none() {
+        return;
+    }
+    let (store, ui) = (store.clone(), ui.clone());
+    tokio::spawn(async move {
+        for reference in files {
+            let Err(error) = store.copy_file_to_api(&reference).await else {
+                continue;
+            };
+            if lacks_parts(&error) {
+                // An aura-api from before files in parts: nothing the
+                // user can do, and the message went from the local copy.
+                info!(name = %reference.name, %error, "aura-api takes no files in parts yet; kept on this computer");
+            } else {
+                warn!(name = %reference.name, %error, "A file's durable copy failed");
+                ui.send(UiCommand::ShowWarning(kept_here(&error))).await;
+            }
+            return;
+        }
+    });
+}
+
+/// Whether `error` is aura-api not having the routes that take a file
+/// in parts.
+fn lacks_parts(error: &UploadError) -> bool {
+    matches!(
+        error,
+        UploadError::ApiRejected {
+            status: 404 | 405,
+            ..
+        }
+    )
 }

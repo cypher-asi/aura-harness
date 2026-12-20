@@ -16,6 +16,7 @@ mod session;
 mod setup;
 mod support;
 mod sync;
+mod uploads;
 mod watch;
 
 mod work_recovery;

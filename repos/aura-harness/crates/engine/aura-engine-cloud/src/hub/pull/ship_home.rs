@@ -18,6 +18,8 @@
 //! - The commit must be on the branch the machine sent, or, when the
 //!   machine has nothing new, on `origin` already: a machine can't have
 //!   a commit only this computer has published under its branch's name.
+//!   A commit the project already holds under some other ref is still
+//!   the machine's to ship when the machine sends it.
 //! - No branch, index or working tree file of the project changes.
 //! - No credential goes to the machine, and none is read here: git
 //!   authenticates the push as it does the user's own.

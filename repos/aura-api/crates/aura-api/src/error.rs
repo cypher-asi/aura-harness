@@ -97,12 +97,15 @@ fn upload_parts(error: &UploadError) -> Parts {
     let (status, code) = match error {
         UploadError::BadId
         | UploadError::BadName(_)
+        | UploadError::BadPart
+        | UploadError::BadManifest(_)
         | UploadError::BadPath
         | UploadError::Empty
         | UploadError::Unreadable => (StatusCode::BAD_REQUEST, "INVALID_UPLOAD"),
         UploadError::UnsupportedType | UploadError::NotThatImage(_) => {
             (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE")
         }
+        UploadError::Complete => (StatusCode::CONFLICT, "UPLOAD_COMPLETE"),
         UploadError::TooLarge { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE"),
     };
     (status, code, error.to_string())

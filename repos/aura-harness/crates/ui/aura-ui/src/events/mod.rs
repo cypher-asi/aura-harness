@@ -57,7 +57,7 @@ pub use views::agents::{
     MemberFactoryView, NowLine, ProjectOpened, ProjectSummary, SpawnedByView, StartStep,
 };
 pub use views::attachments::{
-    Attachment, AttachmentKind, AttachmentView, UploadOutcome, UploadState,
+    Attachment, AttachmentData, AttachmentKind, AttachmentView, UploadOutcome, UploadState,
 };
 pub use views::billing::{
     BillingRequest, BillingSnapshot, BillingUpdate, CreditKind, CreditTransactionView, CreditsView,

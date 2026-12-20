@@ -206,10 +206,10 @@ impl App {
                     id: image_id(origin, &attachment.name, None),
                     name: attachment.name.clone(),
                     media_type: attachment.media_type.clone(),
-                    bytes: attachment.bytes() as u64,
+                    bytes: attachment.bytes(),
                     source: ImageSource {
                         path: None,
-                        bytes: Some(std::sync::Arc::clone(&attachment.data)),
+                        bytes: attachment.data.as_bytes().cloned(),
                     },
                 };
                 (origin, image)

@@ -21,6 +21,7 @@ use super::request::{chat_request, TurnAsk};
 use super::{CloudHub, TURN_TIMEOUT};
 
 mod recovery;
+mod uploads;
 
 /// What a cloud agent's turn shows, as it streams.
 #[derive(Debug, Clone, PartialEq)]
@@ -158,10 +159,12 @@ impl CloudHub {
                     return;
                 }
             };
-            hub.deliver_skills(&node, agent, &mut ask).await;
-            hub.hold_back_commit_tools(&hex, &mut ask).await;
-            ask.commit_credit = hub.turn_credit(&hex).await;
+            hub.complete_ask(&node, agent, &mut ask).await;
             let guard = hub.fleet.begin_work(&hex);
+            if !(hub.deliver_uploads(&node, &hex, &mut ask, &tx, &cancel)).await {
+                drop((guard, tx));
+                return hub.update_unstarted(&hex).await;
+            }
             let tools = hub.integration_tools(&hex, &ask.tools_off);
             let turn = TurnPrompt::new(agent, ask).with_hub_tools(tools);
             let (node, run_id, end) = hub.drive_reaching(node, &turn, &tx, &cancel).await;

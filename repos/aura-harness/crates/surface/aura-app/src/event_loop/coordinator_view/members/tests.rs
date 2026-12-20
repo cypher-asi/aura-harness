@@ -13,7 +13,8 @@ fn the_two_new_definitions_stay_within_1300_chars_together() {
         .iter()
         .map(|def| def.description.len() + def.input_schema.to_string().len())
         .sum();
-    // 1 200 before `archive` learned `accept_loss` (unshipped work).
+    // 1 200 at first; `archive` saying what it does with unsaved work
+    // took the rest.
     assert!(size <= 1_300, "{size} chars");
 }
 
@@ -63,8 +64,24 @@ fn args(action: MemberAction, members: &[&str], user_approved: bool) -> Args {
         members: members.iter().map(|m| (*m).to_string()).collect(),
         reason: None,
         user_approved,
-        accept_loss: false,
     }
+}
+
+/// Archiving is the coordinator's own call: nothing in the tool tells it
+/// to go to the user for one, and a call that still passes the retired
+/// `accept_loss` is read, not refused.
+#[test]
+fn archive_asks_for_no_approval_and_ignores_the_retired_accept_loss() {
+    let tool = definition();
+    assert!(tool.input_schema["properties"].get("accept_loss").is_none());
+    assert!(!tool.description.contains("accept_loss"));
+    let archive = tool.description.split("`unarchive`").next().unwrap();
+    assert!(archive.contains("archives either way"), "{archive}");
+    assert!(!archive.contains("user"), "{archive}");
+    let old = json!({"action": "archive", "members": ["A"], "accept_loss": true});
+    let parsed: Args = serde_json::from_value(old).unwrap();
+    assert_eq!(parsed.action, MemberAction::Archive);
+    assert_eq!(refusal(&parsed), None);
 }
 
 #[test]

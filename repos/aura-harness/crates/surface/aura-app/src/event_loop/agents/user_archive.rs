@@ -1,8 +1,8 @@
 //! The user's `/archive` (and the Archive button): an agent and the agents
-//! under it move to the Archive, busy ones stopped first. A channel
-//! member's work is checkpointed on the remote first (R2): when it can't
-//! be, the archive is refused with the unsaved work named, and a second
-//! `/archive` within ten minutes archives it anyway (R2.2).
+//! under it move to the Archive at once, busy ones stopped first. A
+//! channel member's work is checkpointed on the remote first (R2); the
+//! archive goes ahead whatever comes of that, and the member's chat and
+//! channel then name what couldn't be saved (R2.2). Nothing is asked.
 
 use super::handlers::{after_list_shrank, parse_agent, stop_busy};
 use super::*;
