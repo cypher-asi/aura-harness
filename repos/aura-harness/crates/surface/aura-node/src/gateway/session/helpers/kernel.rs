@@ -194,7 +194,8 @@ fn register_session_tools(
 }
 
 /// The integration tools the hub runs for a cloud agent (C2), bound to
-/// the session's own agent; none off the cloud.
+/// the session's own agent, and the hub as the publisher of what the
+/// agent ships; none off the cloud.
 fn register_hub_tools(
     mut resolver: ToolResolver,
     session: &Session,
@@ -203,6 +204,12 @@ fn register_hub_tools(
     let Some(calls) = &ctx.hub_calls else {
         return resolver;
     };
+    // A workspace without `origin` (a managed machine) ships through the
+    // hub: `git_ship` asks it to publish, and fails when it doesn't.
+    resolver = resolver.with_ship_relay(Arc::new(crate::hub_tools::HubShipRelay::new(
+        Arc::clone(calls),
+        session.agent_id,
+    )));
     for spec in &session.hub_tools {
         // A transfer runs here, the bytes being on this machine (R4).
         let tool: Box<dyn aura_exec_tools::Tool> = match spec.node_transfer {

@@ -25,6 +25,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+mod seeded;
 mod unsaved;
 
 use unsaved::refuse_unsaved_work;
@@ -115,8 +116,9 @@ pub struct Started {
     pub branch: String,
     /// The commit it starts at
     pub base: String,
-    /// Where that commit came from (`origin/main`, `main` without
-    /// `origin`, or `HEAD` / the start commit while origin has no `main`)
+    /// Where that commit came from (`origin/main`; `main` or the commit
+    /// the hub seeded without `origin`; `HEAD` or the start commit while
+    /// origin has no `main`)
     pub from: String,
 }
 
@@ -176,8 +178,9 @@ struct StartPoint {
 }
 
 /// The latest `target` (`origin`'s when there is one, refusing to leave
-/// unpushed commits behind); while origin has no `target`, `HEAD` or
-/// the start commit.
+/// unpushed commits behind; without `origin` the local one, or what the
+/// hub seeded, [`seeded`]); while origin has no `target`, `HEAD` or the
+/// start commit.
 async fn start_point(
     workspace: &Path,
     target: &str,
@@ -185,10 +188,7 @@ async fn start_point(
     timeout: Duration,
 ) -> Result<StartPoint, GitToolError> {
     if !has_origin {
-        return Ok(StartPoint {
-            rev: target.to_string(),
-            from: target.to_string(),
-        });
+        return seeded::start_without_origin(workspace, target, timeout).await;
     }
     if fetch_target(workspace, target, timeout).await? {
         refuse_unpushed(workspace, timeout).await?;

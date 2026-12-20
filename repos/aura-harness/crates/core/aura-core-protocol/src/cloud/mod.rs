@@ -10,6 +10,8 @@
 //!   serves `load_skill` for the agent's skills.
 //! - [`integration`]: integration tools a cloud agent calls through the
 //!   hub (C2), and the limits on their calls.
+//! - [`ship_home`]: a node asking its hub to publish a branch its agent
+//!   shipped where there is no `origin`.
 //! - [`host`]: what `GET /v1/host` reports about the machine a node runs
 //!   on, also used for this machine in the HOST tab.
 //!
@@ -22,6 +24,7 @@ pub mod host;
 pub mod integration;
 pub mod mesh;
 pub mod preview;
+pub mod ship_home;
 pub mod skills;
 pub mod sync;
 
@@ -35,6 +38,7 @@ pub use mesh::{
     MESH_PROCESS_AGENT, MESH_PROTOCOL,
 };
 pub use preview::{MeshPreview, PreviewRoute, PREVIEW_TOKEN_PARAM};
+pub use ship_home::{ShipHome, ShippedHome, SHIP_HOME_CALL, SHIP_HOME_SECS};
 pub use skills::{SkillBundle, SkillFile, SkillFolder, SkillsSynced};
 pub use sync::{
     GitClaim, NodeClaim, NodeClaimed, NodeRole, PlanTemplate, RecordPage, SealResponse,

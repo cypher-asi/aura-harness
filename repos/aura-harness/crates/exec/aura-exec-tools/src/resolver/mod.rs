@@ -180,6 +180,14 @@ impl ToolResolver {
         self
     }
 
+    /// Have `git_ship` publish through `relay` where the workspace has no
+    /// `origin`.
+    #[must_use]
+    pub fn with_ship_relay(mut self, relay: Arc<dyn crate::git_tool::ShipRelay>) -> Self {
+        self.inner = self.inner.with_ship_relay(relay);
+        self
+    }
+
     /// Attach foreground subagent dispatch wiring.
     #[must_use]
     pub fn with_subagent_dispatch_hook(mut self, hook: Arc<dyn SubagentDispatchHook>) -> Self {

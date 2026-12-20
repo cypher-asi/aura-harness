@@ -19,6 +19,9 @@
 //! - the socket closing while the call runs;
 //! - no answer within the tool's time plus [`ANSWER_GRACE`].
 
+mod ship_relay;
+#[cfg(test)]
+mod ship_relay_tests;
 #[cfg(test)]
 mod tests;
 mod tool;
@@ -36,6 +39,7 @@ use aura_core_protocol::cloud::{
 use parking_lot::Mutex;
 use tokio::sync::{mpsc, oneshot, watch};
 
+pub(crate) use ship_relay::HubShipRelay;
 pub(crate) use tool::{mode_class, HubIntegrationTool};
 pub(crate) use transfer::NodeTransferTool;
 

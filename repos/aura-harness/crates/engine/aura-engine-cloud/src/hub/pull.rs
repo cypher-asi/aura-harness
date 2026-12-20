@@ -1,5 +1,7 @@
 //! Pulling a cloud agent's work back: its commits as a branch here and its
-//! working tree's changes as a patch (`git apply --3way`).
+//! working tree's changes as a patch (`git apply --3way`). A branch it
+//! shipped with no `origin` to push to is published from here
+//! ([`ship_home`]).
 
 use std::path::Path;
 
@@ -14,6 +16,8 @@ use super::{
     CloudHub, CommitsOutcome, PatchOutcome, PlacedAgent, PullOutcome, GIT_SCRIPT_TIMEOUT,
     LOCAL_GIT_TIMEOUT,
 };
+
+mod ship_home;
 
 impl CloudHub {
     /// Pull `agent`'s work into the project without moving the agent:
@@ -117,6 +121,11 @@ impl CloudHub {
     /// then its task branches by name. Just `pin` when they can't be
     /// listed (a machine from before task branches lists only it anyway).
     async fn agent_branches(&self, view: &MachineView, pin: &str) -> Vec<String> {
+        // A managed machine gives the hub no shell to list them with; its
+        // task branches come home as they are shipped ([`ship_home`]).
+        if self.managed.is_some() {
+            return vec![pin.to_string()];
+        }
         let provider = self.fleet.provider();
         let listed = provider
             .exec(
@@ -158,6 +167,9 @@ impl CloudHub {
         // branch, while it still has it; a task branch is bundled past
         // the hub's HEAD.
         let pinned = placed.branch.as_deref() == Some(branch);
+        if self.managed.is_some() {
+            return self.fetch_over_node(hex, placed, branch, pinned).await;
+        }
         let fetched = if pinned {
             still_here(placed).await
         } else {
@@ -173,6 +185,27 @@ impl CloudHub {
             .await?;
         let fetched = self.fetch_bundle(hex, placed, branch, bytes).await?;
         Ok(self.branch_outcome(hex, (branch.to_string(), pinned), commits, fetched))
+    }
+
+    /// [`Self::fetch_branch`] on a managed machine, which gives the hub no
+    /// shell: its node bundles the branch past what the hub seeded.
+    async fn fetch_over_node(
+        &self,
+        hex: &str,
+        placed: &PlacedAgent,
+        branch: &str,
+        pinned: bool,
+    ) -> CloudResult<CommitsOutcome> {
+        let Some(bundle) = self.node(hex)?.branch_bundle(branch).await? else {
+            return Ok(CommitsOutcome::None);
+        };
+        // The bundle always starts at the seed: one whose tip the project
+        // took already brings nothing new.
+        if pinned && placed.fetched_tip.as_deref() == Some(bundle.tip.as_str()) {
+            return Ok(CommitsOutcome::None);
+        }
+        let fetched = self.fetch_bundle(hex, placed, branch, bundle.bytes).await?;
+        Ok(self.branch_outcome(hex, (branch.to_string(), pinned), bundle.commits, fetched))
     }
 
     /// Save the machine's bundle under `hex`'s folder and fetch `branch`

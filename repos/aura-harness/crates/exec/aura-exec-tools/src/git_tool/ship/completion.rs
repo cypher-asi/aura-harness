@@ -40,6 +40,7 @@ pub(super) async fn already_finished(
                 branch: push.branch,
                 head: push.head,
                 pushed: None,
+                published: None,
                 preship: None,
             }),
     )

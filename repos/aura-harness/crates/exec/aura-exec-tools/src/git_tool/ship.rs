@@ -13,7 +13,9 @@
 //! - A pull that conflicts leaves no merge in progress (`merge --abort`)
 //!   and pushes nothing; the agent's commit stays on its branch.
 //! - Without `origin` nothing is fetched or pushed, and the local branch
-//!   is still queued (a marker with `remote: None`).
+//!   is still queued (a marker with `remote: None`), unless the
+//!   workspace has a hub that publishes its branches ([`handoff`]): then
+//!   the ship is queued from the hub's remote, or fails.
 //!
 //! Every git step runs with a timeout: the local ones with
 //! [`ShipRequest::timeout`], the fetch with the push policy's
@@ -34,9 +36,12 @@ use tokio::time::Instant;
 use tracing::{info, instrument};
 
 mod completion;
+mod handoff;
+
+pub use handoff::{ShipHooks, ShipRelay};
 
 use super::commit::git_commit_credited;
-use super::executor::{head_commit, spawn_git};
+use super::executor::{head_commit, spawn_git, spawn_git_env};
 use super::preship::PreshipHook;
 use super::push::{
     check_branch_name, current_branch, git_push_impl, remote_url, resolve_branch, REMOTE,
@@ -46,6 +51,9 @@ use completion::already_finished;
 
 /// How [`Shipped::pulled`] starts when nothing was pulled.
 const SKIPPED: &str = "skipped:";
+/// [`Shipped::pulled`] of a workspace without `origin`.
+const NO_ORIGIN: &str = "skipped: this workspace has no `origin` remote (the hub publishes a \
+                         cloud machine's branch)";
 /// The longest one `git_ship` takes, end to end. Below the agent loop's
 /// limit on a tool call, which drops the call, push and all, when it
 /// runs out: `MAX_TOOL_RUN` on the hub (`aura-app`) and `NODE_TOOL_RUN`
@@ -90,6 +98,9 @@ pub struct Shipped {
     pub head: String,
     /// The push; `None` when the workspace has no `origin`.
     pub pushed: Option<Pushed>,
+    /// The remote the hub published the branch to, for a workspace
+    /// without `origin` that has a hub ([`handoff`]).
+    pub published: Option<String>,
     /// What the pre-ship check said when it passed
     /// ([`super::preship`]); `None` when the target names none.
     pub preship: Option<String>,
@@ -103,7 +114,7 @@ impl Shipped {
             || QueuedPush {
                 branch: self.branch.clone(),
                 head: self.head.clone(),
-                remote: None,
+                remote: self.published.clone(),
             },
             Pushed::marker,
         )
@@ -119,9 +130,10 @@ impl Shipped {
             "shipped": true,
             "commit": self.commit,
             "pulled": self.pulled,
-            "pushed": self.pushed.is_some(),
+            "pushed": self.pushed.is_some() || self.published.is_some(),
             "branch": self.branch,
-            "remote": self.pushed.as_ref().map(|pushed| pushed.remote.as_str()),
+            "remote": self.pushed.as_ref().map(|pushed| pushed.remote.as_str())
+                .or(self.published.as_deref()),
             "head": self.head,
             "preship": self.preship,
             MERGE_QUEUE_KEY: self.marker().to_json(),
@@ -158,7 +170,25 @@ pub async fn git_ship_with(
     request: ShipRequest<'_>,
     hook: Option<&dyn PreshipHook>,
 ) -> Result<Shipped, GitToolError> {
-    git_ship_hooked(workspace, request, SHIP_BUDGET, hook).await
+    let hooks = ShipHooks {
+        preship: hook,
+        relay: None,
+    };
+    git_ship_hooked(workspace, request, SHIP_BUDGET, hooks).await
+}
+
+/// [`git_ship_impl`] through `hooks`: the pre-ship check on the merge
+/// runner, and a workspace without `origin` published by its hub.
+///
+/// # Errors
+/// As [`git_ship_impl`], and [`GitToolError::NotPublished`] when the
+/// relay could not publish the branch.
+pub async fn git_ship_through(
+    workspace: &Path,
+    request: ShipRequest<'_>,
+    hooks: ShipHooks<'_>,
+) -> Result<Shipped, GitToolError> {
+    git_ship_hooked(workspace, request, SHIP_BUDGET, hooks).await
 }
 
 /// [`git_ship_impl`] within `budget` instead of [`SHIP_BUDGET`].
@@ -170,7 +200,7 @@ pub(super) async fn git_ship_within(
     request: ShipRequest<'_>,
     budget: Duration,
 ) -> Result<Shipped, GitToolError> {
-    git_ship_hooked(workspace, request, budget, None).await
+    git_ship_hooked(workspace, request, budget, ShipHooks::default()).await
 }
 
 /// [`git_ship_with`] within `budget`.
@@ -181,7 +211,7 @@ pub(super) async fn git_ship_hooked(
     workspace: &Path,
     request: ShipRequest<'_>,
     budget: Duration,
-    hook: Option<&dyn PreshipHook>,
+    hooks: ShipHooks<'_>,
 ) -> Result<Shipped, GitToolError> {
     let deadline = Instant::now() + budget;
     check_target_name(request.target)?;
@@ -208,20 +238,11 @@ pub(super) async fn git_ship_hooked(
         Err(err) => return Err(err),
     };
     if !has_origin {
-        let head = head_commit(workspace, request.timeout).await?;
-        info!(%branch, %head, "no origin: shipped the local branch");
-        return Ok(Shipped {
-            clean_noop: false,
-            commit,
-            pulled: "skipped: this workspace has no `origin` remote".to_string(),
-            branch,
-            head,
-            pushed: None,
-            preship: None,
-        });
+        return handoff::ship_without_origin(workspace, branch, commit, &request, hooks.relay)
+            .await;
     }
 
-    ship_remote(workspace, branch, commit, &request, deadline, hook).await
+    ship_remote(workspace, branch, commit, &request, deadline, hooks.preship).await
 }
 
 /// Merge the remote branch and target, validate the result, and push it.
@@ -250,6 +271,7 @@ async fn ship_remote(
         branch: pushed.branch.clone(),
         head: pushed.head.clone(),
         pushed: Some(pushed),
+        published: None,
         preship,
     })
 }
@@ -395,25 +417,23 @@ async fn pull_branch(
             stderr,
         });
     }
-    merge_fetched(workspace, target, request.timeout).await
+    merge_fetched(workspace, target, request).await
 }
 
-/// Merge `FETCH_HEAD` into the current branch. On failure, abort the
-/// merge and name the conflicted files.
+/// Merge `FETCH_HEAD` into the current branch, as the ship's commit is
+/// made where git has no identity ([`super::identity`]). On failure,
+/// abort the merge and name the conflicted files.
 async fn merge_fetched(
     workspace: &Path,
     target: &str,
-    timeout: Duration,
+    request: &ShipRequest<'_>,
 ) -> Result<String, GitToolError> {
+    let timeout = request.timeout;
     let before = head_commit(workspace, timeout).await?;
-    let merged = spawn_git(
-        workspace,
-        "merge",
-        &["--no-edit", "FETCH_HEAD"],
-        timeout,
-        "merge",
-    )
-    .await?;
+    let stand_in = super::identity::stand_in(workspace, request.credit, timeout).await?;
+    let env = super::identity::env(stand_in.as_ref());
+    let args = ["--no-edit", "FETCH_HEAD"];
+    let merged = spawn_git_env(workspace, "merge", &args, &env, timeout, "merge").await?;
     if merged.status.success() {
         // Files the branch added under a folder the target moved from the
         // top follow it, as git's own rename detection can't do.

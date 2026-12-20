@@ -121,6 +121,10 @@ pub struct ToolContext {
     /// Where `git_ship` has its pre-ship check run: the repo's merge
     /// runner. `None` runs it on this machine.
     pub preship_hook: Option<Arc<dyn crate::git_tool::PreshipHook>>,
+    /// Who publishes the branch `git_ship` ships from a workspace
+    /// without `origin`: a cloud machine's hub. `None` queues such a
+    /// branch for a local landing.
+    pub ship_relay: Option<Arc<dyn crate::git_tool::ShipRelay>>,
 }
 
 impl ToolContext {
@@ -154,6 +158,7 @@ impl ToolContext {
             host_access: false,
             run_scratch: None,
             preship_hook: None,
+            ship_relay: None,
         }
     }
 }

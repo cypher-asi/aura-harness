@@ -18,7 +18,7 @@
 //!   branch's topic: a new push of the branch, its landing or its cancel
 //!   drops what still waits in the agent's queue about it.
 
-mod admission;
+pub(crate) mod admission;
 mod coordinators;
 mod feed;
 mod journal;

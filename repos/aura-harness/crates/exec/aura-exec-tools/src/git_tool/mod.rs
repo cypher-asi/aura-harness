@@ -43,8 +43,11 @@
 //! - [`mod@redact`] — `redact_url` (mask user-info in tracing output).
 //! - [`mod@commit`] — `git_commit_impl` (`add -A`, `diff --cached`,
 //!   `commit`, `rev-parse HEAD`).
+//! - [`mod@error`] — [`GitToolError`] and how it reads as a `ToolError`.
 //! - [`mod@push`] — `git_push_impl` plus the branch checks, the retry
 //!   loop and the failure classifiers.
+//! - [`mod@relay`] — `publish_branch`: the hub pushing a branch a cloud
+//!   machine without `origin` shipped, from the project's own clone.
 //! - [`mod@commit_push`] — `git_commit_push_impl` (the transactional
 //!   commit-and-push pair the dev-loop relies on).
 //! - [`mod@ship`] — `git_ship_impl` (commit, pull the target branch,
@@ -70,21 +73,21 @@ use std::time::Duration;
 
 use aura_exec_merge_queue::{QueuedPush, MERGE_QUEUE_KEY};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
-use crate::error::ToolError;
 
 mod branches;
 mod checkout;
 pub mod checkpoint;
 mod commit;
 mod commit_push;
+mod error;
 mod executor;
 mod first_ship;
 mod fragments;
+mod identity;
 mod preship;
 mod push;
 mod redact;
+mod relay;
 mod sandbox;
 mod seed;
 mod ship;
@@ -100,224 +103,18 @@ pub use branches::{agent_code, allowed_by_pin, start_task_branch, task_branch, S
 pub use checkout::CheckoutGuard;
 pub use commit::{git_commit_credited, git_commit_impl};
 pub use commit_push::git_commit_push_impl;
+pub use error::GitToolError;
 pub use preship::PreshipHook;
 pub use push::git_push_impl;
-pub use ship::{git_ship_impl, git_ship_with, ShipRequest, Shipped, SHIP_BUDGET};
+pub use relay::{publish_branch, Published};
+pub use ship::{
+    git_ship_impl, git_ship_through, git_ship_with, ShipHooks, ShipRelay, ShipRequest, Shipped,
+    SHIP_BUDGET,
+};
 pub use tools::{GitCommitPushTool, GitCommitTool, GitPushTool};
 pub use tools_checkpoint::{GitCheckpointTool, GIT_CHECKPOINT_TOOL_NAME};
 pub use tools_ship::GitShipTool;
 pub use tools_start::GitStartTaskTool;
-
-// -----------------------------------------------------------------------
-// Error type
-// -----------------------------------------------------------------------
-
-/// Errors surfaced from the `git_*` tools.
-///
-/// Kept as a dedicated `thiserror` enum so `aura-exec-tools` stays free of
-/// `anyhow` (per crate rules) and callers can match on specific
-/// failure modes without string-matching.
-#[derive(Debug, Error)]
-pub enum GitToolError {
-    #[error("git subcommand '{0}' is not on the allow-list (add, commit, push)")]
-    DisallowedSubcommand(String),
-
-    /// The workspace has no `.git` of its own: git would find the
-    /// checkout around it. Nothing was committed, pushed or branched.
-    #[error(
-        "{workspace} is not a git checkout of its own (it has no .git), so nothing was \
-         committed, pushed or branched: git there would reach the checkout around it. Work \
-         in your own worktree or clone, or ask the coordinator for one"
-    )]
-    NotOwnCheckout { workspace: String },
-
-    /// The workspace is the user's own checkout. Nothing was committed,
-    /// pushed or branched.
-    #[error(
-        "{workspace} is the user's own checkout, which agents never commit, push or branch \
-         in: other work sits there uncommitted. Nothing was done. Work in your own worktree \
-         (your channel block names it), or ask the coordinator for one"
-    )]
-    SharedCheckout { workspace: String },
-
-    #[error("missing required argument: {0}")]
-    MissingArg(&'static str),
-
-    #[error("invalid argument {name}: {reason}")]
-    InvalidArg { name: &'static str, reason: String },
-
-    #[error("git {op} failed with exit code {exit_code}: {stderr}")]
-    NonZeroExit {
-        op: &'static str,
-        exit_code: i32,
-        stderr: String,
-    },
-
-    #[error("git {0} timed out after {1:?}")]
-    Timeout(&'static str, Duration),
-
-    #[error("failed to spawn git {0}: {1}")]
-    Spawn(&'static str, std::io::Error),
-
-    /// The workspace has no `origin` to push to.
-    #[error(
-        "this workspace has no `origin` remote, so there is nowhere to push; \
-         commits stay local (a cloud agent's commits come back with the next pull)"
-    )]
-    NoOrigin,
-
-    /// `HEAD` is on no branch and no `branch` was given.
-    #[error("HEAD is detached: pass `branch` to name the branch to push")]
-    DetachedHead,
-
-    /// The runtime pinned this workspace to one branch
-    /// ([`crate::ToolConfig::push_branch`]) and the push named another.
-    #[error(
-        "this machine pushes only its own agent's branches (`{allowed}`, or another \
-         `aura/<task>-<code>` with the same code; git_start_task makes one); pushing \
-         `{branch}` is refused"
-    )]
-    BranchNotAllowed { branch: String, allowed: String },
-
-    /// Starting a task's branch would leave work behind.
-    #[error("not starting a new branch: {0}")]
-    WorkLeftBehind(String),
-
-    /// The push named a [`PROTECTED_BRANCHES`] branch, which only the
-    /// merge queue updates.
-    #[error(
-        "`{branch}` only changes through the merge queue: push your own branch \
-         (git_ship does it) and the queue merges it"
-    )]
-    ProtectedBranch { branch: String },
-
-    /// `git_ship`'s merge of the target branch into the agent's branch
-    /// conflicted; the merge was aborted, so the branch is as it was.
-    #[error(
-        "merging origin/{target} into your branch conflicts in: {}. The merge was aborted \
-         and nothing was pushed. Merge {target} into your branch yourself, resolve the \
-         conflicts, commit, and call git_ship again",
-        files.join(", ")
-    )]
-    MergeConflict { target: String, files: Vec<String> },
-
-    /// The branch edits a project's changelog
-    /// (`repos/<project>/CHANGELOG.md`) in a repo that keeps that
-    /// project's entries as fragments. Committed, not pushed.
-    #[error(
-        "not pushed: this repo keeps each project's changelog entries as fragment files \
-         (repos/<project>/changelog.d/), and your branch edits a CHANGELOG.md, which makes every \
-         parallel branch conflict. Move your entry into a new file {fragment} (a `### Title`, \
-         then `##### Fixed`/`Added`/`Changed` and bullets), restore the changelog you edited \
-         as the target branch has it (`git checkout origin/<target> -- \
-         repos/<project>/CHANGELOG.md`), and call \
-         git_ship again"
-    )]
-    ChangelogEdited { fragment: String },
-
-    /// The pre-ship check the target's queue config names (`preship`)
-    /// failed on the branch as merged with the target. Committed and
-    /// merged, not pushed.
-    #[error(
-        "not pushed: the pre-ship check `{command}` (the `preship` of the repo's \
-         .aura/merge-queue.toml) failed on your branch merged with {target}, so the merge \
-         queue would fail it too. Fix what it reports, commit, and call git_ship again. Its \
-         output ends: {output}"
-    )]
-    PreshipFailed {
-        command: String,
-        target: String,
-        output: String,
-    },
-
-    /// The agent changed files that carry the hub's uncommitted work its
-    /// cloud machine was seeded with, so they can't be committed without
-    /// pushing that work too. Nothing was committed.
-    #[error(
-        "not committed: {} carry the hub's uncommitted changes this machine started with, and \
-         you changed them too. Undo your edits to them, or ask the user to commit them on the \
-         hub first, then commit again",
-        files.join(", ")
-    )]
-    SeededHubChanges { files: Vec<String> },
-
-    /// GitHub explicitly refused a workflow edit. The hint is local text,
-    /// selected by the credential kind reported in the rejection.
-    #[error("{0}")]
-    WorkflowRejected(&'static str),
-
-    /// The remote refused the credentials or they grant no access to
-    /// the repository. Not retried.
-    #[error(
-        "push to {remote} was not authorized: {} (server reported: {stderr})",
-        if *cloud {
-            "check the git credential used for this remote and its repository access; if a GitHub App was expected, verify its installation"
-        } else {
-            "check your git credentials for this remote"
-        }
-    )]
-    Unauthorized {
-        remote: String,
-        /// Pushed from a cloud machine (branch pinned, credential source unknown).
-        cloud: bool,
-        stderr: String,
-    },
-
-    /// The remote rejected the push because it could not persist the
-    /// objects (out of disk, HTTP 507, disk quota exceeded, etc.).
-    /// This is deliberately a non-retryable variant because retrying
-    /// within the dev-loop's backoff window cannot heal remote
-    /// storage — the operator must free space or redirect the remote
-    /// before the next push attempt. Surfaced as a specific variant
-    /// so the dev-loop can render an actionable recovery hint instead
-    /// of a generic "push failed" message.
-    #[error(
-        "remote storage exhausted on git {op}; free space on the remote or switch remotes. \
-         server reported: {stderr}"
-    )]
-    RemoteStorageExhausted { op: &'static str, stderr: String },
-}
-
-impl From<GitToolError> for ToolError {
-    fn from(value: GitToolError) -> Self {
-        match value {
-            GitToolError::DisallowedSubcommand(s) => Self::CommandNotAllowed(s),
-            GitToolError::MissingArg(name) => {
-                Self::InvalidArguments(format!("missing required field '{name}'"))
-            }
-            GitToolError::InvalidArg { name, reason } => {
-                Self::InvalidArguments(format!("{name}: {reason}"))
-            }
-            GitToolError::Timeout(_, d) => Self::CommandTimeout {
-                timeout_ms: u64::try_from(d.as_millis()).unwrap_or(u64::MAX),
-            },
-            GitToolError::Spawn(_, e) => Self::Io(e),
-            GitToolError::NonZeroExit {
-                op,
-                exit_code,
-                stderr,
-            } => Self::CommandFailed(format!("git {op} exited {exit_code}: {stderr}")),
-            err @ (GitToolError::DetachedHead
-            | GitToolError::BranchNotAllowed { .. }
-            | GitToolError::ProtectedBranch { .. }) => Self::InvalidArguments(err.to_string()),
-            err @ (GitToolError::NotOwnCheckout { .. } | GitToolError::SharedCheckout { .. }) => {
-                Self::CommandFailed(err.to_string())
-            }
-            err @ (GitToolError::NoOrigin
-            | GitToolError::Unauthorized { .. }
-            | GitToolError::WorkflowRejected(_)
-            | GitToolError::MergeConflict { .. }
-            | GitToolError::WorkLeftBehind(_)
-            | GitToolError::ChangelogEdited { .. }
-            | GitToolError::PreshipFailed { .. }
-            | GitToolError::SeededHubChanges { .. }) => Self::CommandFailed(err.to_string()),
-            GitToolError::RemoteStorageExhausted { op, stderr } => Self::CommandFailed(format!(
-                "git {op} failed: remote storage exhausted ({stderr}). \
-                 Free space on the remote (or switch remotes) before retrying."
-            )),
-        }
-    }
-}
 
 // -----------------------------------------------------------------------
 // Public types

@@ -166,13 +166,17 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     `bundle create` of its commits for a machine (snapshots build
 #     through it), and fetches an agent's branch from the bundle its
 #     machine made into the project's branch of the same name,
-#     fast-forward only;
+#     fast-forward only, or, for a branch a machine without `origin`
+#     shipped, into the hub's own `refs/aura-cloud/shipped/*`
+#     (`delta/shipped.rs`, through `delta.rs`'s runner);
 #     `crates/engine/aura-engine-cloud/src/hub/pull.rs` runs `git apply --3way`
 #     of a cloud agent's patch into its own project;
 #     `crates/surface/aura-node/src/gateway/handlers/cloud/patch.rs` diffs the
 #     machine's workspace for that patch, staging it in a scratch
-#     `GIT_INDEX_FILE` (`add`, `write-tree`). No commit, push, or call to
-#     a remote.
+#     `GIT_INDEX_FILE` (`add`, `write-tree`), and `branch_bundle.rs`
+#     beside it bundles one of the agent's branches for the hub through
+#     the same runner (`rev-parse`, `rev-list`, `bundle create`,
+#     `bundle list-heads`). No commit, push, or call to a remote.
 #   * `crates/engine/aura-engine-cloud/src/delta/source.rs` (the snapshot's
 #     source, split out of `delta.rs`) also runs `show` of a lockfile at a
 #     commit and a `fetch` of origin's merge target into the project's own
