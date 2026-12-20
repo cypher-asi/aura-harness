@@ -108,6 +108,13 @@ fn stale() -> CloudError {
     )
 }
 
+fn selection_failed(err: impl std::fmt::Display) -> CloudError {
+    CloudError::Auth(format!(
+        "Managed model access paused: {err}. Refresh and retry or choose a model with \
+         /model. Keep this VM for file recovery."
+    ))
+}
+
 impl CloudHub {
     fn bound_machine(&self, hex: &str) -> CloudResult<MachineView> {
         let view = self.fleet.view(hex).ok_or_else(|| CloudError::NotFound {
@@ -136,12 +143,13 @@ impl CloudHub {
     /// request. Only Gateway models need a bearer; both routes need the revision.
     ///
     /// # Errors
-    /// If the agent has no matching managed machine or its route is unavailable.
+    /// If the agent is moving, has no matching managed machine, or its route is unavailable.
     pub async fn managed_model_token(
         &self,
         agent: AgentId,
         model: &str,
     ) -> CloudResult<(Option<BoxdToken>, u64)> {
+        let _transfer = self.lock_transfer(agent)?;
         let provider = self
             .managed
             .as_ref()
@@ -150,8 +158,7 @@ impl CloudHub {
         let view = self.bound_machine(&hex)?;
         let owner = provider.model_owner(&view)?;
         let expected = revision(&view.machine)?;
-        // Resolve credentials before waking. The old attachment says nothing
-        // about whether this owner can use the newly selected account.
+        // Verify access to the newly selected account before waking the VM.
         let plan = match plan_for(model)? {
             Some(kind) => Some(provider.owner_plan(owner.clone(), kind).await?),
             None => None,
@@ -178,10 +185,7 @@ impl CloudHub {
             Ok(selected) => selected,
             Err(err) => {
                 self.fleet.refresh_model_revision(&awake).await;
-                return Err(CloudError::Auth(format!(
-                    "Managed model access paused: {err}. Refresh and retry or choose a model with \
-                     /model. Keep this VM for file recovery."
-                )));
+                return Err(selection_failed(err));
             }
         };
         if provider.model_owner(&awake)? != owner || !self.fleet.record_model_revision(&awake, next)

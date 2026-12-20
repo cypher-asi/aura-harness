@@ -77,6 +77,25 @@ async fn adopt_sleeping(
 }
 
 #[tokio::test]
+async fn active_transfer_blocks_wake_and_model_grant() {
+    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let agent = AgentId::new([1; 32]);
+    adopt_sleeping(&hub, &fake, agent, [agent]).await;
+    let transfer = hub.begin_transfer(agent).unwrap();
+    let error = hub
+        .managed_model_token(agent, "aura-claude-opus-4-7")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("agent is already moving"));
+    assert!(fake.calls_matching("Wake(").is_empty());
+    assert!(calls.is_empty());
+    assert!(hub.lock_transfer(agent).is_err());
+    drop(transfer);
+    assert!(hub.lock_transfer(agent).is_ok());
+    server.abort();
+}
+
+#[tokio::test]
 async fn failed_wake_prevents_a_model_grant() {
     let (hub, calls, server, fake, _dir) = managed_hub().await;
     let agent = AgentId::new([1; 32]);
