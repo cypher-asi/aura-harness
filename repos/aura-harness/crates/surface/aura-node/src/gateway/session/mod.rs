@@ -171,4 +171,20 @@ impl WsContext {
             hub_calls: state.cloud.enabled().then(|| Arc::clone(&state.mesh.calls)),
         }
     }
+
+    /// Credit the run's commits as its request says (`credit`), on a
+    /// cloud node: the hub sends it with every turn, and a managed
+    /// machine's claim carries none. Other nodes keep their own, whoever
+    /// asks.
+    pub(crate) fn with_run_credit(
+        mut self,
+        credit: Option<aura_core_types::commit_credit::CommitCredit>,
+    ) -> Self {
+        if self.cloud.is_some() {
+            if let Some(credit) = credit.filter(|credit| !credit.is_empty()) {
+                self.tool_config.commit_credit = Some(credit);
+            }
+        }
+        self
+    }
 }

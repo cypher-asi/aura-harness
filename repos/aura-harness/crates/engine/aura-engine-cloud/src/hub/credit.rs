@@ -4,6 +4,12 @@
 //! ([`CreditMode`]). The hub learns the user's account and choice from
 //! the app ([`CloudHub::set_commit_user`]); a machine never looks them
 //! up, since its GitHub token is the App's, which can't read the user.
+//!
+//! A machine is told twice: in its claim's git settings when it has them
+//! ([`CloudHub::add_commit_credit`]), and with every turn
+//! ([`CloudHub::turn_credit`]). A managed machine has no git settings in
+//! its claim, so the turn is the only way it learns the credit; without
+//! it the agent's commits have no author git accepts.
 
 use super::CloudHub;
 use crate::github::BotIdentity;
@@ -34,6 +40,24 @@ impl CloudHub {
             .identity()
             .await
             .and_then(|identity| identity.account_id.map(|_| identity.email()))
+    }
+
+    /// The credit for the commits `agent` (hex) makes in its next turn,
+    /// as a local agent's are credited: the bot's email only when its
+    /// account is known, and nothing without the bot.
+    pub(super) async fn turn_credit(&self, agent: &str) -> Option<CommitCredit> {
+        let code = self
+            .placements
+            .lock()
+            .agents
+            .get(agent)
+            .and_then(|placed| placed.code.clone());
+        let identity = self
+            .repo_sync()
+            .identity()
+            .await
+            .filter(|identity| identity.account_id.is_some())?;
+        self.commit_credit(code.as_deref(), Some(&identity))
     }
 
     /// The credit for the agent with `code` committing as `identity`.

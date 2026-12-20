@@ -394,6 +394,13 @@ pub struct WorkspaceLocation {
     /// Optional remote-git branch paired with [`Self::git_repo_url`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_branch: Option<String>,
+    /// Who gets credit for the commits the agent makes in the run: a
+    /// hub says it with each turn of a cloud agent, whose machine can't
+    /// look up the user or the GitHub App's bot. Only a cloud node reads
+    /// it; `None` leaves the node's own (its claim's, else git's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(skip))]
+    pub commit_credit: Option<aura_core_types::commit_credit::CommitCredit>,
 }
 
 /// "Which project + which billing partition."

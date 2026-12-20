@@ -44,6 +44,9 @@ pub struct TurnAsk {
     /// Who the prompt is from, as the harness says: the node records it
     /// with this sender. `None` for a caller that doesn't say.
     pub origin: Option<aura_core_types::PromptOrigin>,
+    /// Who gets credit for the commits the turn makes; the hub fills it
+    /// in ([`CloudHub::run_turn`](super::CloudHub::run_turn)).
+    pub commit_credit: Option<aura_core_types::commit_credit::CommitCredit>,
 }
 
 impl std::fmt::Debug for TurnAsk {
@@ -91,6 +94,7 @@ pub(super) fn chat_request(agent: AgentId, ask: &TurnAsk) -> RuntimeRequest {
         },
         workspace: WorkspaceLocation {
             project_path: Some(WORKSPACE_DIR.to_string()),
+            commit_credit: ask.commit_credit.clone(),
             ..WorkspaceLocation::default()
         },
         project: None,

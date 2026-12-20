@@ -93,7 +93,8 @@ async fn start_chat_run(
     if auth_token.is_some() {
         req.auth_jwt = auth_token.clone();
     }
-    let ctx = crate::gateway::session::WsContext::from_state(&state, auth_token);
+    let ctx = crate::gateway::session::WsContext::from_state(&state, auth_token)
+        .with_run_credit(req.workspace.commit_credit.take());
     let session =
         prepare_chat_session(req, &ctx)
             .await

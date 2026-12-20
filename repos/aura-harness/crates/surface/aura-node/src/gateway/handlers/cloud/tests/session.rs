@@ -182,3 +182,37 @@ async fn the_hub_gets_the_session_and_the_runs_back() {
         "the sealed run is finished: {body}"
     );
 }
+
+/// A managed machine's claim has no git settings, so its node learns
+/// whom to credit from each run's request.
+#[tokio::test]
+async fn a_cloud_run_credits_its_commits_as_its_request_says() {
+    use crate::gateway::session::WsContext;
+    use aura_core_types::commit_credit::{CommitCredit, GitPerson};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let credit = CommitCredit {
+        author: Some(GitPerson {
+            name: "RUS1027 (aura)".into(),
+            email: "4242+aura-agents[bot]@users.noreply.github.com".into(),
+        }),
+        co_authors: Vec::new(),
+    };
+
+    let plain = WsContext::from_state(&state, None);
+    assert_eq!(plain.tool_config.commit_credit, None, "the claim has none");
+    let told = WsContext::from_state(&state, None).with_run_credit(Some(credit.clone()));
+    assert_eq!(told.tool_config.commit_credit, Some(credit.clone()));
+    // A request that names nobody leaves the node's own.
+    let kept = told
+        .with_run_credit(None)
+        .with_run_credit(Some(CommitCredit::default()));
+    assert_eq!(kept.tool_config.commit_credit, Some(credit.clone()));
+
+    // Off the cloud a caller doesn't choose who commits.
+    let mut local = WsContext::from_state(&state, None);
+    local.cloud = None;
+    let local = local.with_run_credit(Some(credit));
+    assert_eq!(local.tool_config.commit_credit, None);
+}

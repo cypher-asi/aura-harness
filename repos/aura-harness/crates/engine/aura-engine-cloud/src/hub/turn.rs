@@ -160,6 +160,7 @@ impl CloudHub {
             };
             hub.deliver_skills(&node, agent, &mut ask).await;
             hub.hold_back_commit_tools(&hex, &mut ask).await;
+            ask.commit_credit = hub.turn_credit(&hex).await;
             let guard = hub.fleet.begin_work(&hex);
             let tools = hub.integration_tools(&hex, &ask.tools_off);
             let turn = TurnPrompt::new(agent, ask).with_hub_tools(tools);
