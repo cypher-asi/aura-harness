@@ -180,7 +180,24 @@ async fn claimed_again(
 ) -> Result<NodeView, crate::wire::LaunchFailure> {
     let vm = vm_ident(launch);
     let unreachable = || messages::node_unreachable(Phase::Claim, &vm);
-    let instance = running(env, launch).await?.ok_or_else(unreachable)?;
+    let machine = found(env, launch).await?;
+    if machine.status != VmStatus::Running {
+        return Err(unreachable());
+    }
+    // Model selection replaces the launch secret, even on a same-plan renewal.
+    // Renew identity only: live nodes retain their selected routes, restarted
+    // nodes get a fresh grant from the next revision-checked selection.
+    let plans = match machine.labels.get("aura.model_revision") {
+        None => launch.body.plan_templates.clone(),
+        Some(value)
+            if value
+                .parse::<u64>()
+                .is_ok_and(|n| n > 0 && n.to_string() == *value) =>
+        {
+            Vec::new()
+        }
+        Some(_) => return Err(messages::slot_conflict(Phase::Claim, &vm)),
+    };
     let domain = launch.body.domain.as_deref();
     let domain = domain.ok_or_else(|| messages::slot_conflict(Phase::Claim, &vm))?;
     let claim = NodeClaim {
@@ -189,9 +206,9 @@ async fn claimed_again(
         mesh_token: hex::encode(env.entropy.bytes32()),
         owner: launch.body.owner.clone(),
         public_url: format!("https://{domain}"),
-        plans: launch.body.plan_templates.clone(),
+        plans,
     };
-    let asked = env.provider.claim(&instance, &claim);
+    let asked = env.provider.claim(&machine.instance, &claim);
     match timed(ProviderOp::Exec, super::claim::CLAIM_SECS, asked).await {
         Ok(Some(answer)) => super::claim::checked(&answer, launch)
             .map_err(|field| messages::claim_rejected(&vm, field)),
@@ -247,15 +264,6 @@ pub(crate) async fn woken(env: Env<'_>, launch: Launch) -> Step {
 /// name with its generation.
 async fn ours(env: Env<'_>, launch: &Launch) -> Result<String, crate::wire::LaunchFailure> {
     Ok(found(env, launch).await?.instance)
-}
-
-/// [`ours`], and `None` when that machine is not running.
-async fn running(
-    env: Env<'_>,
-    launch: &Launch,
-) -> Result<Option<String>, crate::wire::LaunchFailure> {
-    let vm = found(env, launch).await?;
-    Ok((vm.status == VmStatus::Running).then_some(vm.instance))
 }
 
 /// The provider's machine of the launch's name, if it is the recorded
