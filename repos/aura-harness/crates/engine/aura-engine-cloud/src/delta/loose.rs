@@ -284,9 +284,17 @@ fn header(whole: &[u8]) -> Result<(ObjectKind, u64, usize), &'static str> {
     Ok((kind, size, nul + 1))
 }
 
+/// How much of a loose object file [`peek`] needs at most, whichever zlib
+/// git wrote it with. A header is under 40 bytes, but a deflate block may
+/// put its code tables first: at most 286 bytes of them, then 40 literals
+/// of at most 15 bits, after zlib's own 2 bytes. Classic zlib writes
+/// such tables even for a file of one repeated byte, where zlib-ng
+/// starts with the literals; a shorter prefix reads as no object at all.
+pub const PEEK_BYTES: usize = 512;
+
 /// The kind and inflated size of the loose object file that starts with
 /// `start`, read from its first bytes alone; `None` when they are no
-/// such file's.
+/// such file's. `start` is the whole file or its first [`PEEK_BYTES`].
 #[must_use]
 pub fn peek(start: &[u8]) -> Option<(ObjectKind, u64)> {
     let mut first = [0u8; 40];
