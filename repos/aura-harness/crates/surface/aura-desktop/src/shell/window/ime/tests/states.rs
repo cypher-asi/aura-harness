@@ -84,6 +84,10 @@ fn welcome() -> Stage {
 /// The TERMINAL tab, its prompt inline in the chat panel's body.
 fn terminal() -> Stage {
     let mut stage = stage();
+    // Keep the entire prompt and preedit on one row even with long VM hostnames.
+    stage
+        .shell
+        .resized(crate::geom::Size::new(2200.0, 860.0), 1.0);
     stage.seed(false);
     let tui = &mut stage.shell.tabs.front_mut().tui;
     tui.select_pane_tab(PaneTab::Chat(ChatTab::Terminal));

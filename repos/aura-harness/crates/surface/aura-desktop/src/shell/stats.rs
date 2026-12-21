@@ -124,6 +124,7 @@ impl Stats {
     /// move.
     pub fn retouched(&mut self, paint: Duration) {
         self.load.add(paint);
+        self.last = (Duration::ZERO, paint);
         self.retouched = self.retouched.saturating_add(1);
         if self.enabled {
             self.paints.add(paint);
