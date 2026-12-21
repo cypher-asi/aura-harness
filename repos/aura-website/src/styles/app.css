@@ -186,18 +186,17 @@ a {
   right: var(--aura-space-3);
 }
 
-/* Columns: menu, section, links, flush; the side ones 24% as in the app. */
+/* Columns: menu, section, links; the side ones 24% as in the app. */
 
 .columns {
   flex: 1;
   min-height: 0;
   display: grid;
+  gap: var(--au-cell);
+  padding: var(--au-cell);
   grid-template-columns: minmax(200px, 24%) minmax(0, 1fr) minmax(200px, 24%);
 }
 
-.columns > .panel + .panel {
-  border-left: var(--aura-border-width) solid var(--aura-line);
-}
 
 /*
  * Phones and narrow windows: the panels stack, menu and links shrink to
@@ -241,10 +240,6 @@ a {
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
-  .columns > .panel + .panel {
-    border-left: none;
-    border-top: var(--aura-border-width) solid var(--aura-line);
-  }
 }
 
 /*

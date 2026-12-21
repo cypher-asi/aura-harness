@@ -6,6 +6,7 @@ export const behaviorChapters: Chapter[] = [
     id: 'navigation', title: 'Desktop navigation',
     intro: 'The numbered title-bar tabs select desktops. The side-column toggle changes the layout of the current desktop, not the active tab.',
     rows: [
+      ['Order', 'AURA, numbered desktops, overview grid, add, flexible title space, menu, minimize, maximize or restore, power. Use a 3 px gap at 1×. At 14 px, use 12 px tab labels and the greater of 28 px or (label columns + 2) × 7.2 px for tab width.'],
       ['Front tab', 'Use the same boxes for paint and hit testing. Fill the front tab with selection color and underline it in accent; a busy tab keeps its own accent dot at the top right, even in the background.'],
       ['Hover', 'Fill only the box under the pointer. Keep numbered tabs square and round icon buttons to 3 px. Size the busy dot to one sixth of box height, rounded, but never below two stroke widths.'],
       ['Overview', 'Place the overview button between the numbers and +. Keep it selected while open. Left/Up and Right/Down step through desktops; Home/End select the first/last. Enter or Escape closes the overview.'],

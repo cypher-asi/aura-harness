@@ -102,6 +102,8 @@ describe('App', () => {
     expect(query('[role="tabpanel"]').textContent).toContain('Architecture')
     const kit = query('[role="tabpanel"] a[href="/docs/ui-kit"]')
     expect(kit.textContent).toContain('UI Kit')
+    expect(query('[role=tabpanel] li:last-child a')).toBe(kit)
+    expect(kit.querySelector('svg path')).not.toBeNull()
     expect(kit.getAttribute('target')).not.toBe('_blank')
     expect(query('#menu-tab-docs').getAttribute('aria-selected')).toBe('true')
   })

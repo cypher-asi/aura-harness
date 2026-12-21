@@ -20,3 +20,10 @@
   font-display: swap;
   src: url('../fonts/Inter-Regular.woff2') format('woff2');
 }
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 700;
+  font-display: swap;
+  src: url('../fonts/GeistMono-Bold.ttf') format('truetype');
+}
