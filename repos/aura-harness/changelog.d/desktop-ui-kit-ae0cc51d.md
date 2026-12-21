@@ -1,1 +1,3 @@
-- Added the desktop UI Kit to aura.ai Docs, with measured layouts, component states, implementation guidance and downloadable Markdown and JSON tokens.
+### Desktop UI Kit in aura.ai Docs
+
+The UI Kit documents measured layouts, component states and interactions. Download the Markdown handoff and JSON design tokens to implement the desktop interface in another toolkit.
