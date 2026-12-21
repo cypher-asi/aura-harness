@@ -452,6 +452,7 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 mod api;
 mod build;
 mod clippy;
+mod diagnosis;
 mod format;
 mod fragments;
 mod lints_in_build;
