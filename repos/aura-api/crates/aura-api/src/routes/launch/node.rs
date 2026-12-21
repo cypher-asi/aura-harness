@@ -96,8 +96,9 @@ pub(super) async fn claim(
     match decode_claim(&out) {
         Ok(answer) => Ok(Some(answer)),
         Err(reason) => {
-            // Neither stream nor the JSON error is safe to log.
-            tracing::warn!(vm = %claim.node_id, ?reason, "node claim produced no usable receipt");
+            // Neither stream nor the JSON error is safe to log; the exit
+            // status is a number, and tells a refused claim from a crash.
+            tracing::warn!(vm = %claim.node_id, ?reason, exit_code = out.exit_code, "node claim produced no usable receipt");
             Ok(None)
         }
     }

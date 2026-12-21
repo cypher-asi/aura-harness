@@ -289,6 +289,32 @@ fn the_hub_can_ask_a_machine_for_its_node_protocol() {
     ));
 }
 
+/// The Aura API runs `aura node claim -h` on a managed machine and looks
+/// for `--model-only` in what it prints before it selects a model there
+/// (aura-api, `routes/fleet/vms/model/selection.rs`): a node whose help
+/// lacks the flag is refused as too old. Renaming or hiding the flag
+/// would make the API refuse every node.
+#[test]
+fn node_claim_help_lists_the_model_only_flag_the_api_looks_for() {
+    let Err(help) = parse(&["node", "claim", "-h"]) else {
+        panic!("help is not a command");
+    };
+    assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    assert_eq!(help.exit_code(), 0);
+    let text = help.to_string();
+    assert!(text.contains("--model-only"), "{text}");
+    let claim = parse(&["node", "claim", "--stdin", "--model-only"]).unwrap();
+    assert!(matches!(
+        claim.command,
+        Some(Commands::Node(NodeCommand {
+            action: NodeSubcommand::Claim {
+                stdin: true,
+                model_only: true
+            }
+        }))
+    ));
+}
+
 #[test]
 fn run_subcommand_still_owns_its_dir_flag() {
     let cli = parse(&["run", "-d", "/data"]).unwrap();

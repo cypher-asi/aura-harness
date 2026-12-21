@@ -8,13 +8,12 @@ use super::boxd::{
     validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, ManagedPlan,
     NewHubVm, Vm, VmStatus,
 };
-use crate::hub_auth::Jwk;
 use async_trait::async_trait;
-use ed25519_dalek::SigningKey;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+mod exec;
 mod plan;
 
 #[cfg(test)]
@@ -40,6 +39,12 @@ pub struct FakeState {
     pub digest_failure: bool,
     /// Override the next model-only acknowledgement to simulate a stale listener.
     pub next_model_ack: Option<u64>,
+    /// The next model-only update exits with this status and prints nothing.
+    pub next_model_exit: Option<i32>,
+    /// The guests' node is a build from before model-only claims.
+    pub old_node: bool,
+    /// Errors for the next `Exec` of a command with each ending.
+    exec_failures: Vec<(&'static str, BoxdError)>,
     instance_ids: BTreeMap<String, String>,
     next_id: u64,
     /// Machines private to another boxd account: boxd refuses them to
@@ -140,6 +145,12 @@ impl FakeBoxd {
             .push_back(error);
     }
 
+    /// Make the next `Exec` of a command ending in `suffix` fail with
+    /// `error`, leaving the `Exec` of other commands alone.
+    pub fn fail_exec(&self, suffix: &'static str, error: BoxdError) {
+        self.state().exec_failures.push((suffix, error));
+    }
+
     /// The calls made, as `op name`.
     #[must_use]
     pub fn calls(&self) -> Vec<String> {
@@ -159,96 +170,6 @@ impl FakeBoxd {
     /// machines.
     fn reaches(state: &FakeState, vm: &Vm) -> bool {
         vm.shared || !state.foreign.contains(&vm.name)
-    }
-
-    fn receipt(state: &FakeState) -> Option<String> {
-        state
-            .stdins
-            .iter()
-            .rev()
-            .find(|(cmd, _)| cmd.contains("cat > /var/lib/aura/runner.receipt"))
-            .map(|(_, input)| String::from_utf8_lossy(input).into_owned())
-    }
-
-    fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
-        let mut state = self.state();
-        if let Some(stdin) = stdin {
-            if command.ends_with("node claim --stdin --model-only") {
-                let revision = serde_json::from_slice::<serde_json::Value>(&stdin)
-                    .ok()
-                    .and_then(|input| input.get("revision").cloned());
-                state.stdins.push((command.to_string(), stdin));
-                let revision = state.next_model_ack.take().map(Into::into).or(revision);
-                return ExecOut {
-                    exit_code: i32::from(revision.is_none()),
-                    stdout: serde_json::json!({"revision": revision})
-                        .to_string()
-                        .into_bytes(),
-                    stderr: vec![],
-                };
-            }
-            state.stdins.push((command.to_string(), stdin));
-        }
-        if state.digest_failure && command.contains("sha256sum -c") {
-            return ExecOut {
-                exit_code: 1,
-                stdout: vec![],
-                stderr: vec![],
-            };
-        }
-        drop(state);
-        self.reply(machine, command)
-    }
-
-    fn reply(&self, machine: &str, command: &str) -> ExecOut {
-        let mut state = self.state();
-        let ok = |out: &str| ExecOut {
-            exit_code: 0,
-            stdout: out.as_bytes().to_vec(),
-            stderr: Vec::new(),
-        };
-        if command.ends_with("node claim --stdin") {
-            let reply = state.claim_reply.as_deref().unwrap_or_default();
-            return ok(&reply.replace("{machine}", state.resolve(machine)));
-        }
-        if command == "cat /home/boxd/aura-builds/main-v1.json" {
-            return ok(state.main_release.as_deref().unwrap_or_default());
-        }
-        if command.ends_with("/v1/queue/managed") {
-            return ok(state.queue_reply.as_deref().unwrap_or_default());
-        }
-        if command == "cat /var/lib/aura/runner.receipt" {
-            return ok(&Self::receipt(&state).unwrap_or_default());
-        }
-        if command.contains("systemd-run") {
-            return ok("started\n");
-        }
-        if command.contains("aura-hub-setup; if") || command.starts_with("d=") {
-            if state.setup_polls > 0 {
-                state.setup_polls -= 1;
-                return ok("running\n");
-            }
-            return ok(&format!("status={}\ninstalled\n", state.setup_exit));
-        }
-        if command.ends_with("hub cloud-setup check") {
-            return match &state.checks_fail {
-                Some(why) => ExecOut {
-                    exit_code: 1,
-                    stdout: why.as_bytes().to_vec(),
-                    stderr: Vec::new(),
-                },
-                None => ok("ok\n"),
-            };
-        }
-        if command.ends_with(" hub key") {
-            if let Some(key) = &state.public_key {
-                return ok(&format!(r#"{{"jwk":{key}}}"#));
-            }
-            let key = SigningKey::from_bytes(&[9; 32]).verifying_key();
-            let jwk = serde_json::json!({ "jwk": Jwk::of(&key), "jkt": "x" });
-            return ok(&jwk.to_string());
-        }
-        ok("")
     }
 }
 
@@ -476,7 +397,10 @@ impl Boxd for FakeBoxd {
     ) -> Result<ExecOut, BoxdError> {
         self.call("Exec", &format!("{name} {command}"))?;
         {
-            let state = self.state();
+            let mut state = self.state();
+            if let Some(error) = state.exec_failure(command) {
+                return Err(error);
+            }
             match state.machines.get(state.resolve(name)) {
                 Some(vm) if Self::reaches(&state, vm) => {}
                 Some(_) => return Err(BoxdError::PermissionDenied { op: "Exec" }),

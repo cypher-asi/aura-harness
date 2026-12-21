@@ -8,6 +8,13 @@ use super::*;
 type Labels = BTreeMap<String, String>;
 pub(super) const REVISION: &str = "aura.model_revision";
 const NONCE: &str = "aura.model_nonce";
+/// What the node's own CLI says `node claim` takes. Fixed text: nothing of
+/// the request reaches the guest, and printing help changes nothing there.
+const PROBE: &str = "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim -h";
+const UPDATE: &str =
+    "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin --model-only";
+/// The flag of [`UPDATE`] a node build must list in its help.
+const MODEL_ONLY: &[u8] = b"--model-only";
 
 pub(super) struct Target<'a> {
     pub(super) diagnostic: &'a mut Diagnostic,
@@ -69,6 +76,7 @@ impl Target<'_> {
             return Ok(0);
         }
         let next = revision.checked_add(1).ok_or(Error::Fleet)?;
+        self.supported().await?;
         self.diagnostic.operation = Some("grant_labels");
         let labels = next_labels(self.vm, next, plan)?;
         let new = attachment(&self.account.owner, &labels)?;
@@ -86,6 +94,36 @@ impl Target<'_> {
             self.confirm(&labels).await?;
         }
         Ok(next)
+    }
+
+    /// Refuse, before anything changes, a machine whose node build has no
+    /// model-only claim. A launch pins its node, so a machine made from an
+    /// older image never learns it; [`Self::replace`] would withdraw the
+    /// launch's plan secret, the update would then fail, and the machine
+    /// would be left with no plan and a launch record naming a secret that
+    /// is gone. Stage `model_node` says the node is too old; a probe that
+    /// could not run stays `model_plan`, since it says nothing of the node.
+    async fn supported(&mut self) -> Result<(), Error> {
+        self.diagnostic.operation = Some("node_probe");
+        let help = self
+            .hubs
+            .boxd
+            .exec(self.instance, PROBE, None, Duration::from_secs(5))
+            .await
+            .map_err(|_| Error::Fleet)?;
+        if help.exit_code != 0 {
+            self.diagnostic.exit_code = Some(help.exit_code);
+            return Err(Error::Fleet);
+        }
+        if !help
+            .stdout
+            .windows(MODEL_ONLY.len())
+            .any(|part| part == MODEL_ONLY)
+        {
+            self.diagnostic.stage = "model_node";
+            return Err(Error::Fleet);
+        }
+        Ok(())
     }
 
     async fn replace(
@@ -133,15 +171,20 @@ impl Target<'_> {
             .boxd
             .exec(
                 self.instance,
-                "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin --model-only",
+                UPDATE,
                 Some(input.to_string().into_bytes()),
                 Duration::from_secs(5),
             )
             .await
             .map_err(|_| Error::Fleet)?;
+        if reply.exit_code != 0 {
+            // The command refused or failed; its streams are never logged.
+            self.diagnostic.operation = Some("node_exit");
+            self.diagnostic.exit_code = Some(reply.exit_code);
+            return Err(Error::Fleet);
+        }
         self.diagnostic.operation = Some("node_ack");
-        if reply.exit_code != 0
-            || reply.stdout.len() > 1024
+        if reply.stdout.len() > 1024
             || serde_json::from_slice::<Value>(&reply.stdout).ok()
                 != Some(json!({"revision":revision}))
         {

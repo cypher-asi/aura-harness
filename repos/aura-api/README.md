@@ -1217,14 +1217,25 @@ malformed JSON can fail before these events. Interpret `stage` as follows:
   `attachment`, `grant_labels`, `gateway_sign` and `legacy_*` cover local
   checks and preparation. `stage_secret`, `switch_plan` and `remove_old`
   distinguish inert staging, conditional Boxd attachment and withdrawal.
-  `node_exec` means Exec failed; `node_ack` means the returned exit status
-  or revision reply was unacceptable. `grant_access`, `activate` and `confirm`
+  `node_probe` is the check before any of those that the machine's node CLI
+  lists `--model-only` (`aura node claim -h`): under `model_plan` the probe
+  itself could not run or exited non-zero. `node_exec` means the update's Exec
+  failed; `node_exit` means the update ran and exited non-zero, with its
+  status in `exit_code` (2 is the CLI refusing its arguments, 1 the node or
+  its listener refusing the update); `node_ack` means the revision reply was
+  unacceptable. `grant_access`, `activate` and `confirm`
   cover credential validation, secret activation and final VM verification.
   Cleanup preserves the primary failure; this is not proof of rollback.
   From `switch_plan` onward the revision may have advanced. Check inventory
   before any explicit retry; never automatically replay a paid turn.
   Boot success does not verify API `select` support, Boxd expected-spec
-  updates or `--model-only` support in both installed CLI and running listener.
+  updates or `--model-only` support in the running listener.
+- For `action=model`, `stage=model_node` means the machine's node build is
+  older than model-only claims: its CLI help does not list the flag. Nothing
+  was changed on the machine, so its launch plan, labels and claim are as
+  they were. A launch pins its node, so the member needs a new machine made
+  from a current image; check that `cloud-publish` has registered one since
+  the switch (`POST /v1/cloud/images` answered 200).
 - `account_lookup` precedes selection. Successful `select` proves neither
   writer access nor capacity. `github_link_missing` means no link;
   `github_link_lookup`, `github_configuration` and `writer_lookup` indicate
