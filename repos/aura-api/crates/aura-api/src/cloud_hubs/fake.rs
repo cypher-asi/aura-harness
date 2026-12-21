@@ -38,6 +38,8 @@ pub struct FakeState {
     pub captures: BTreeMap<String, Capture>,
     /// Simulate a guest rejecting the binary digest.
     pub digest_failure: bool,
+    /// Override the next model-only acknowledgement to simulate a stale listener.
+    pub next_model_ack: Option<u64>,
     instance_ids: BTreeMap<String, String>,
     next_id: u64,
     /// Machines private to another boxd account: boxd refuses them to
@@ -176,6 +178,7 @@ impl FakeBoxd {
                     .ok()
                     .and_then(|input| input.get("revision").cloned());
                 state.stdins.push((command.to_string(), stdin));
+                let revision = state.next_model_ack.take().map(Into::into).or(revision);
                 return ExecOut {
                     exit_code: i32::from(revision.is_none()),
                     stdout: serde_json::json!({"revision": revision})
