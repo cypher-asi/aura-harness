@@ -6,7 +6,9 @@
 import { createElement, StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { App } from './App'
-import { SITE_URL, X_HANDLE } from './links'
+import { Kit } from './kit/Kit'
+import { KIT_PATH, SITE_URL, X_HANDLE } from './links'
+export { markdown, json } from './kit/data'
 import { SECTIONS, sectionInfo, sectionPath, type SectionId } from './sections'
 import { useSiteStore } from './store'
 
@@ -42,7 +44,20 @@ function escapeHtml(text: string): string {
 /** Title, description, canonical address, Open Graph and Twitter card tags. */
 export function head(section: SectionId): string {
   const { title, description } = sectionInfo(section)
-  const url = pageUrl(section)
+  return metadata(title, description, pageUrl(section))
+}
+
+export const kitUrl = `${SITE_URL}${KIT_PATH}`
+
+export function renderKit(): string {
+  return renderToString(createElement(StrictMode, null, createElement(Kit)))
+}
+
+export function kitHead(): string {
+  return metadata('UI Kit · AURA', 'Explore the Aura UI Kit and download its documentation and design tokens.', kitUrl)
+}
+
+function metadata(title: string, description: string, url: string): string {
   const image = `${SITE_URL}${OG_IMAGE.path}`
   const alt = 'AURA in block letters: agentic harness for swarm super intelligence'
   const tags: [string, string, string][] = [
