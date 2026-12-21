@@ -1,7 +1,10 @@
 import type { Chapter, Tokens } from './types'
+import { themeTokens } from './theme'
 
+const padPxAt1x = 6
 export const layoutTokens = {
-  padPxAt1x: 6, gutterCols: 1, agentsShare: 0.24, sideShare: 0.24,
+  padPxAt1x, stripHeightPxAt1x: padPxAt1x + themeTokens.controls.defaultIconButtonPx,
+  gutterCols: 1, agentsShare: 0.24, sideShare: 0.24,
   sideWithoutAgentsShare: 0.35, sideTabsCols: 42, chatReserveCols: 30,
   sideReserveCols: 20, slidingMinCols: 3, recordsShare: 0.5, stackedMinRows: 6,
   chatTextMinRows: 4, chatUnderMaxDrawerRows: 3, footerRows: 1, inputBoxExtraRows: 1,
@@ -23,7 +26,8 @@ export const layoutChapters: Chapter[] = [
     id: 'resize', title: 'Grid & resizing',
     intro: 'Work in physical pixels after applying display scale once. C is the content width in whole columns. Subtraction of available space bottoms out at zero.',
     rows: [
-      ['Fit', 'At font size f after scaling, cell width w = 0.6f and height h = round(1.3f). Pad p = round(6 × scale). For area W × H below the strip, columns = floor((W − 2p)/w). Overhang o = strip height − h. Rows = floor((H − max(2p, o))/h). Keep at least one cell per axis.'],
+      ['Tab strip', 'At font size f after scaling, cell width w = 0.6f and height h = round(1.3f). Pad p = round(6 × scale). Strip height = p + round(h × 14/9): top padding plus one icon button, with no bottom gap. At 14 px and 1×, h = 18 px and the strip is 6 + 28 = 34 px.'],
+      ['Fit', 'For area W × H below the strip, columns = floor((W − 2p)/w). Overhang o = strip height − h. Rows = floor((H − max(2p, o))/h). Keep at least one cell per axis.'],
       ['Origin', 'Below the strip, floor half the leftover width for x and half (leftover height − o) for y. Clamp both to zero. Add column × w and row × h to that origin. Invert and floor for pointer input; clamp a selection drag to the grid.'],
       ['Agents', 'Default floor(0.24C). When dragged, round(C × left share), capped at max(0, C − 52). Reserve 30 for chat, 20 for the side and two single-column gaps even while the right is closed.'],
       ['Side', 'Used = Agents width + 1, or zero without Agents. Room = max(0, C − used − 31). Default = min(max(42, floor(C × share)), max(20, room)); share is 0.24 with Agents, 0.35 without. The 42 fits desktop tabs. A dragged value instead takes min(round(C × right share), room). These are allocation requests, not hard minima on tiny screens.'],
@@ -33,7 +37,7 @@ export const layoutChapters: Chapter[] = [
       ['Drag math', 'Subtract the band-center offset from the pointer column. Store the distance from the relevant outer edge divided by full panel span, not chat width. For records measure from stack top over stack height. Clamp shares to 0…1 and reapply on resize.'],
       ['Short window', 'Protect the chat header, two border rows and four text rows, plus one footer row and the first input row with one box row. Shrink drawer first, then extra input, whole reply card, plan/review, benchmarks and finally queue. A maximized drawer allows just three total chat rows.'],
     ],
-    source: 'aura-desktop / grid, chrome / layout & drag · aura-ui-terminal / renderer / columns, column_rows',
+    source: 'aura-desktop/src/tab_bar.rs; aura-ui/src/design.rs; aura-desktop / grid, chrome / layout & drag · aura-ui-terminal / renderer / columns, column_rows',
   },
   {
     id: 'example', title: 'Worked layout', kind: 'Example',
