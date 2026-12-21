@@ -4,7 +4,7 @@ import { themeTokens } from './theme'
 const padPxAt1x = 6
 export const layoutTokens = {
   padPxAt1x, stripHeightPxAt1x: padPxAt1x + themeTokens.controls.defaultIconButtonPx,
-  gutterCols: 1, agentsShare: 0.24, sideShare: 0.24,
+  edgeInsetCols: 1, gutterCols: 1, agentsShare: 0.24, sideShare: 0.24,
   sideWithoutAgentsShare: 0.35, sideTabsCols: 42, chatReserveCols: 30,
   sideReserveCols: 20, slidingMinCols: 3, recordsShare: 0.5, stackedMinRows: 6,
   chatTextMinRows: 4, chatUnderMaxDrawerRows: 3, footerRows: 1, inputBoxExtraRows: 1,
@@ -17,14 +17,14 @@ export const layoutChapters: Chapter[] = [
     rows: [
       ['A · Agents', 'Keep the workspace and agent list on the left. The optional right column must not shift this edge. The list can scroll without moving the conversation.'],
       ['B · Chat', 'Give this column all remaining width. Stack the header, transcript and docked controls vertically. Keep the footer outside the transcript clip.'],
-      ['C · Dock', 'Place a reply preview above the input, or above the to-do drawer when it has rows. Plan, tasks, benchmarks and queued work consume vertical space, not transcript lines.'],
+      ['C · Dock', 'Under Agents, place small Carbon icons in unframed 2 × 1 cell targets. Lead with two columns, then leave three between icons (two if tight). Use accent for the foreground app and a fill on hover. Model, status and context belong under chat.'],
       ['D · Inspectors', 'Records above, side tools below. If only one is shown, it takes the whole right column. Closing that column returns its width and gutter to chat.'],
     ],
-    source: 'aura-ui-terminal / renderer / columns, column_rows · aura-desktop / chat / layout',
+    source: 'aura-ui-terminal / renderer / mod, columns, column_rows, shell/dock · aura-desktop / chat / layout',
   },
   {
     id: 'resize', title: 'Grid & resizing',
-    intro: 'Work in physical pixels after applying display scale once. C is the content width in whole columns. Subtraction of available space bottoms out at zero.',
+    intro: 'Work in physical pixels after applying display scale once. C is the fitted grid width minus a column at each edge. Hosted windows have no extra terminal title row. Subtraction of available space bottoms out at zero.',
     rows: [
       ['Tab strip', 'At font size f after scaling, cell width w = 0.6f and height h = round(1.3f). Pad p = round(6 × scale). Strip height = p + round(h × 14/9): top padding plus one icon button, with no bottom gap. At 14 px and 1×, h = 18 px and the strip is 6 + 28 = 34 px.'],
       ['Fit', 'For area W × H below the strip, columns = floor((W − 2p)/w). Overhang o = strip height − h. Rows = floor((H − max(2p, o))/h). Keep at least one cell per axis.'],
@@ -41,12 +41,12 @@ export const layoutChapters: Chapter[] = [
   },
   {
     id: 'example', title: 'Worked layout', kind: 'Example',
-    intro: 'Build the frame above for a 1,024 px wide client at 1× with 14 px text. Assume 20 available panel rows after reserving the footer, both side panels visible and no stored splits. Coordinates exclude the end edge.',
+    intro: 'Build the frame above for a 1,024 × 720 px client at 1× with 14 px text. Assume 36 available panel rows after reserving the footer, both side panels visible and no stored splits. Coordinates exclude the end edge.',
     rows: [
-      ['01 · Measure', 'w = 8.4 px, h = 18 px. floor((1024 − 12)/8.4) = 120 columns. Grid width 1008 px; x origin 8 px. Keep fractional advances until drawing.'],
-      ['02 · Allocate', 'Agents 28, used 29, side room 60. Side takes 42 rather than 28. Chat gets 120 − 28 − 42 − 2 = 48. Column spans: [0,28), [29,77), [78,120).'],
-      ['03 · Draw', 'Agents x 8…243.2, chat 251.6…654.8, inspectors 663.2…1016 px. Each inspector is 10 × 18 = 180 px tall. Paint content within clips, then align chrome and pointer regions to the same edges.'],
-      ['04 · Exercise', 'Drag right share to 0.25: 30 columns right, 60 chat. Close it: 91 chat, still 28 left. Drag records to 0.9 after reopening: clamp to 14 rows above and 6 below.'],
+      ['01 · Measure', 'w = 8.4 px, h = 18 px. Fit 120 × 37 cells at (8, 36) after the 34 px strip. Inset one column at either edge: C = 118. Keep fractional advances until drawing.'],
+      ['02 · Allocate', 'Agents 28, used 29, side room 58. Side takes 42 rather than 28. Chat gets 118 − 28 − 42 − 2 = 46. Relative spans: [0,28), [29,75), [76,118).'],
+      ['03 · Draw', 'Agents x 16.4…251.6, chat 260…646.4, inspectors 654.8…1007.6 px. Stack two 324 px panels without a gap. Input starts at y 648; footer at 684. The remaining 18 px below the footer are outside the grid.'],
+      ['04 · Exercise', 'Drag right share to 0.25: 30 columns right, 58 chat. Close it: 89 chat, still 28 left. Drag records to 0.9 after reopening: clamp to 30 rows above and 6 below.'],
     ],
     source: 'Derived fixture · dimensions before stroke rasterization',
   },
@@ -71,7 +71,7 @@ export const portChapters: Chapter[] = [
       ['Geometry', 'At 1× match all three spans in the worked layout. Repeat at 2× and a fractional scale. Check long tab names, scrollbar clearance and both extreme splitter positions.'],
       ['Appearance', 'Compare regular type, code, icons, border joins, hover, selection and focus side by side. Switch theme with an overlay open: no stale glyph or background colors.'],
       ['Conversation', 'Stream a long reply containing a link, list and code. Scroll up, select and copy across lines, then return to the tail. Verify appends do not steal a detached viewport.'],
-      ['Dock', 'Grow a multiline draft, open tasks, shorten the window and maximize the drawer. Confirm shrink order and restoration. Check pending, active, completed and failed work.'],
+      ['Composer', 'Grow a multiline draft, open tasks, shorten the window and maximize the drawer. Confirm shrink order and restoration. Check pending, active, completed and failed work.'],
       ['Recovery', 'Open nested controls by keyboard, cancel one layer at a time and verify no underlying action fired. Induce a send failure, read the reason and verify recovery does not duplicate a turn.'],
       ['Port checks', 'Repeat without a pointer, at 200% text zoom, with reduced motion and a screen reader. Check the active destination is named and no essential action is clipped.'],
     ], source: 'Acceptance scenarios · last row targets adaptations',

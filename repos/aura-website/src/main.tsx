@@ -8,6 +8,7 @@ import './styles/fonts.css'
 import './styles/app.css'
 import './styles/panels.css'
 import './styles/prose.css'
+import './styles/chrome.css'
 
 const root = document.getElementById('root')
 if (!root) {

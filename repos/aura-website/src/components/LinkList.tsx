@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import type { SiteLink } from '../links'
 
 interface LinkListProps {
@@ -11,13 +12,13 @@ export function LinkList({ links }: LinkListProps) {
       {links.map((link) => (
         <li key={link.label}>
           <a
-            className="row"
+            className="row au-row"
             href={link.href}
             target={link.internal ? undefined : '_blank'}
             rel={link.internal ? undefined : 'noreferrer'}
           >
             <span className="row__icon" aria-hidden="true">
-              {link.internal ? '→' : '↗'}
+              <Icon name={link.internal ? 'GRID' : 'ARROW_UP_RIGHT'}/>
             </span>
             <span className="row__name">{link.label}</span>
             <span className="row__meta">{link.meta}</span>

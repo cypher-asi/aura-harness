@@ -16,8 +16,8 @@ interface PanelProps {
 /** A bordered panel with a bar on top, like the Aura app's panels. */
 export function Panel({ bar, fact, label, className, foot, children }: PanelProps) {
   return (
-    <section className={className ? `panel ${className}` : 'panel'} aria-label={label}>
-      <header className="panel__bar">
+    <section className={className ? `panel au-pane ${className}` : 'panel au-pane'} aria-label={label}>
+      <header className="panel__bar au-bar">
         <div className="panel__bar-main">{bar}</div>
         {fact ? <span className="panel__fact">{fact}</span> : null}
       </header>

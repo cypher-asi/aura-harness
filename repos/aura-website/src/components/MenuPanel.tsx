@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import type { MouseEvent } from 'react'
 import { DOC_LINKS } from '../links'
 import { SECTIONS, sectionPath, type SectionId } from '../sections'
@@ -68,13 +69,13 @@ function SectionMenu() {
           return (
             <li key={item.id}>
               <a
-                className={current ? 'row row--selected' : 'row'}
+                className={current ? 'row au-row row--selected is-active' : 'row au-row'}
                 href={sectionPath(item.id)}
                 aria-current={current ? 'page' : undefined}
                 onClick={(event) => open(event, item.id)}
               >
                 <span className="row__icon" aria-hidden="true">
-                  {current ? '›' : ''}
+                  <Icon name={current ? 'CHEVRON_RIGHT' : 'FILE'}/>
                 </span>
                 <span className="row__name">{item.label}</span>
               </a>

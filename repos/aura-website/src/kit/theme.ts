@@ -20,7 +20,7 @@ export const themeTokens = {
   },
   controls: {
     smallPadCols: 1, largePadCols: 2, squarePadCols: 0,
-    defaultIconPx: 16, defaultIconButtonPx: 28, iconButtonRadiusPx: 3,
+    stripGapPxAt1x: 3, labelPxAt1x: 12, defaultIconPx: 16, defaultIconButtonPx: 28, iconButtonRadiusPx: 3,
   },
   motion: { foldMs: 150, foldEasing: 'cubic-out', copiedMs: 2000, jumpFlashMs: 300 },
 } as const satisfies Tokens

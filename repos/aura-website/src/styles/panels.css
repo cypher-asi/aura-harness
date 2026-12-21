@@ -12,15 +12,7 @@
   background: var(--aura-bg);
 }
 
-.panel__bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--aura-space-2);
-  min-height: calc(var(--aura-control) + 2 * var(--aura-space-2));
-  padding: 0 var(--aura-list-pad-x);
-  border-bottom: var(--aura-border-width) solid var(--aura-line);
-}
+.panel__bar { flex: none; }
 
 .panel__bar-main {
   flex: 1;
@@ -43,7 +35,7 @@
   font-family: var(--aura-font-mono);
   font-size: var(--aura-text-label);
   line-height: var(--aura-leading-label);
-  color: var(--aura-text-muted);
+  color: var(--aura-text-secondary);
 }
 
 .panel__body {
@@ -80,7 +72,7 @@
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
-  color: var(--aura-text-muted);
+  color: var(--aura-text-secondary);
   transition: color var(--aura-duration) var(--aura-ease);
 }
 
@@ -88,45 +80,8 @@
   color: var(--aura-text);
 }
 
-/*
- * Tabs: the app's "bottom border" tab style. No box, only a line under
- * each tab; the shown tab's line is the accent.
- */
-
-.tabs {
-  display: flex;
-  gap: var(--aura-space-3);
-}
-
-.tab {
-  height: var(--aura-control);
-  padding: 0 var(--aura-space-1);
-  font-family: var(--aura-font-mono);
-  font-size: var(--aura-text-label);
-  font-weight: var(--aura-weight);
-  line-height: var(--aura-leading-label);
-  text-transform: uppercase;
-  color: var(--aura-text-muted);
-  background: none;
-  border: none;
-  border-bottom: var(--aura-border-width) solid var(--aura-line);
-  border-radius: 0;
-  cursor: pointer;
-  transition:
-    color var(--aura-duration) var(--aura-ease),
-    border-color var(--aura-duration) var(--aura-ease);
-}
-
-.tab:hover {
-  color: var(--aura-text);
-}
-
-.tab[aria-selected='true'] {
-  color: var(--aura-text);
-  border-bottom-color: var(--aura-line-accent);
-}
-
-/* Rows: 27 px, 12 px in, their fills running line to line. */
+.tabs { display: flex; flex-wrap: wrap; gap: 3px; }
+.tab { border: none; background: none; cursor: pointer; }
 
 .rows {
   list-style: none;
@@ -134,36 +89,14 @@
   padding: 0;
 }
 
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--aura-space-2);
-  min-height: var(--aura-list-row);
-  padding: 0 var(--aura-list-pad-x);
-  color: var(--aura-text-secondary);
-  text-decoration: none;
-  transition:
-    color var(--aura-duration) var(--aura-ease),
-    background-color var(--aura-duration) var(--aura-ease);
-}
-
-a.row:hover {
-  background: var(--aura-hover);
-  color: var(--aura-text);
-}
-
-.row--selected,
-a.row--selected:hover {
-  background: var(--aura-selected);
-  color: var(--aura-text-strong);
-}
+.row { text-decoration: none; }
 
 .row__icon {
   width: var(--aura-icon);
   flex: none;
   text-align: center;
   font-family: var(--aura-font-mono);
-  color: var(--aura-text-muted);
+  color: var(--aura-text-secondary);
 }
 
 .row--selected .row__icon {
@@ -182,7 +115,7 @@ a.row--selected:hover {
   font-family: var(--aura-font-mono);
   font-size: var(--aura-text-label);
   line-height: var(--aura-leading-label);
-  color: var(--aura-text-muted);
+  color: var(--aura-text-secondary);
 }
 
 /* Narrow: the menu and the links turn into wrapping rows of chips. */
@@ -209,4 +142,8 @@ a.row--selected:hover {
   .panel--links .panel__body {
     max-height: 30vh;
   }
+}
+
+@media (pointer: coarse) {
+  .panel .au-tab, .panel .au-row { min-height: 44px; }
 }

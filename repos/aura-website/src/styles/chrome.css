@@ -1,0 +1,11 @@
+:root { --au-cell: 8.4px; }
+.au-icon { width: var(--aura-icon); height: var(--aura-icon); flex: none; vertical-align: middle; }
+.au-pane { border: var(--aura-border-width) solid var(--aura-line); min-width: 0; background: var(--aura-bg); }
+.au-bar, .au-row, .au-tab { display: flex; align-items: center; font: var(--aura-text-ui)/var(--aura-leading-ui) var(--aura-font-mono); }
+.au-bar { gap: var(--au-cell); padding-inline: var(--au-cell); min-height: var(--aura-titlebar); border-bottom: 1px solid var(--aura-line); }
+.au-row { min-height: var(--aura-list-row); padding-inline: var(--au-cell); gap: var(--au-cell); color: var(--aura-text-secondary); background: var(--aura-surface); }
+.au-row > .au-icon { width: calc(2 * var(--au-cell)); }
+.au-tab { justify-content: center; min-width: var(--aura-control); min-height: var(--aura-control); padding-inline: var(--au-cell); color: var(--aura-text-secondary); }
+.au-tab:hover, .au-row:hover { background: var(--aura-hover); color: var(--aura-text); }
+.au-tab:is([aria-selected=true], .is-active), .au-row.is-active { color: var(--aura-text-strong); background: var(--aura-selected); }
+.au-tab:is([aria-selected=true], .is-active) { box-shadow: inset 0 -2px var(--aura-line-accent); }

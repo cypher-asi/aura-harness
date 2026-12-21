@@ -36,7 +36,6 @@ export const KIT_PATH = '/docs/ui-kit'
 
 /** Documentation links in the left panel. */
 export const DOC_LINKS: readonly SiteLink[] = [
-  { label: 'UI Kit', href: KIT_PATH, meta: 'design', internal: true },
   { label: 'README', href: `${HARNESS_BLOB_URL}/README.md`, meta: 'start' },
   { label: 'Running', href: `${HARNESS_BLOB_URL}/docs/running.md`, meta: 'setup' },
   { label: 'CLI', href: `${HARNESS_BLOB_URL}/docs/cli.md`, meta: 'usage' },
@@ -48,4 +47,5 @@ export const DOC_LINKS: readonly SiteLink[] = [
     meta: 'flow',
   },
   { label: 'API', href: `${HARNESS_BLOB_URL}/docs/api.md`, meta: 'wire' },
+  { label: 'UI Kit', href: KIT_PATH, meta: 'design', internal: true },
 ]

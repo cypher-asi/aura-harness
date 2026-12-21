@@ -38,7 +38,7 @@ export function Tabs<T extends string>({ tabs, selected, onSelect, label, idPref
             id={tabId(idPrefix, tab.id)}
             type="button"
             role="tab"
-            className="tab"
+            className="tab au-tab"
             aria-selected={isSelected}
             aria-controls={tabPanelId(idPrefix, tab.id)}
             tabIndex={isSelected ? 0 : -1}
