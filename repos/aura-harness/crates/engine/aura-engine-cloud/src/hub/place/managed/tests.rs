@@ -167,6 +167,74 @@ async fn stale_selection_refreshes_for_next_turn_without_retrying() {
 }
 
 #[tokio::test]
+async fn interrupted_revision_read_recovers_before_next_explicit_selection() {
+    let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+    let agent = AgentId::new([1; 32]);
+    adopt_sleeping(&hub, &fake, agent, [agent]).await;
+    let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
+    fake.set_labels(
+        &awake.machine.name,
+        &[("aura.model_revision".into(), "4".into())].into(),
+    )
+    .await
+    .unwrap();
+    fake.timeout_next_get();
+    let model = "aura-claude-opus-4-7";
+    let error = hub.managed_model_token(agent, model).await.unwrap_err();
+    assert!(error.to_string().contains("file recovery"));
+    assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 0);
+    assert!(calls.is_empty());
+    let next = hub.managed_model_token(agent, model).await;
+    assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 4);
+    assert_eq!(next.unwrap().1, 5);
+    assert!(calls.is_empty());
+    server.abort();
+}
+
+#[tokio::test]
+async fn revision_read_stops_after_one_retry_and_never_retries_denial() {
+    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let agent = AgentId::new([1; 32]);
+    adopt_sleeping(&hub, &fake, agent, [agent]).await;
+    let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
+    let reads = || fake.calls_matching("Get(").len();
+    let start = reads();
+    fake.refuse("GetVm");
+    hub.fleet.refresh_model_revision(&awake).await;
+    assert_eq!(reads(), start + 2);
+    fake.allow("GetVm");
+    fake.deny_machine(&awake.machine.name);
+    hub.fleet.refresh_model_revision(&awake).await;
+    assert_eq!(reads(), start + 3);
+    assert!(calls.is_empty());
+    server.abort();
+}
+
+#[tokio::test]
+async fn revision_retry_cannot_adopt_a_replacement_or_overwrite_local_progress() {
+    let (hub, _calls, server, fake, _dir) = managed_hub().await;
+    let agent = AgentId::new([1; 32]);
+    adopt_sleeping(&hub, &fake, agent, [agent]).await;
+    let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
+    let current = || revision(&hub.fleet.view(&agent.to_hex()).unwrap().machine).unwrap();
+    for (generation, expected) in [("b", 0), ("a", 2)] {
+        let labels = [
+            ("aura.generation".into(), generation.repeat(64)),
+            ("aura.model_revision".into(), "4".into()),
+        ]
+        .into();
+        fake.set_labels(&awake.machine.name, &labels).await.unwrap();
+        if expected != 0 {
+            assert!(hub.fleet.record_model_revision(&awake, expected));
+        }
+        fake.timeout_next_get();
+        hub.fleet.refresh_model_revision(&awake).await;
+        assert_eq!(current(), expected);
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn plan_selection_always_sends_access_even_at_same_revision() {
     let (hub, mut calls, server, fake, _dir) = managed_hub().await;
     let agent = AgentId::new([1; 32]);

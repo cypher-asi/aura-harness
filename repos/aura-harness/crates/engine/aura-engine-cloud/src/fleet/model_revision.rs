@@ -1,4 +1,17 @@
 use super::{MachineView, VmFleet};
+use crate::CloudError;
+use std::time::Duration;
+
+fn transient_read(error: &CloudError) -> bool {
+    match error {
+        CloudError::Timeout { .. } | CloudError::Transport { .. } => true,
+        CloudError::Rpc { code, .. } => {
+            matches!(code.as_str(), "408" | "502" | "Unavailable" | "504")
+        }
+        _ => false,
+    }
+}
+
 impl VmFleet {
     /// Commit only against the allocation and revision that authorized the
     /// request. Even a no-change reply must pass this fence before use.
@@ -27,7 +40,19 @@ impl VmFleet {
     /// revision; never retry the turn or adopt a replacement machine here.
     pub(crate) async fn refresh_model_revision(&self, before: &MachineView) {
         use crate::managed::model::{revision, same_allocation};
-        let Ok(Some(info)) = self.provider.get(&before.machine.name).await else {
+        // Recovery is best effort: keep the selection error and avoid waiting
+        // another full fleet timeout if the connection stays down.
+        let read = || self.provider.get(&before.machine.name);
+        let result = match read().await {
+            Err(err) if transient_read(&err) => {
+                let Ok(reply) = tokio::time::timeout(Duration::from_secs(5), read()).await else {
+                    return;
+                };
+                reply
+            }
+            other => other,
+        };
+        let Ok(Some(info)) = result else {
             return;
         };
         if same_allocation(&info, &before.machine) {

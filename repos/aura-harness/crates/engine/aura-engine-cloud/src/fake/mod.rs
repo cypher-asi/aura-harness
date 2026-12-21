@@ -65,6 +65,8 @@ struct State {
     refuse_pins: bool,
     /// Calls that fail, by op name ([`FakeProvider::refuse`]).
     refused: std::collections::HashSet<String>,
+    #[cfg(test)]
+    timeout_next_get: bool,
     /// Machines `get` answers `PermissionDenied` for, as aura-api's
     /// managed fleet does outside the user's roster
     /// ([`FakeProvider::deny_machine`]).
@@ -277,6 +279,11 @@ impl FakeProvider {
     /// Whether `op` calls fail.
     fn refuses(&self, op: &str) -> bool {
         self.state.lock().refused.contains(op)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn timeout_next_get(&self) {
+        self.state.lock().timeout_next_get = true;
     }
 
     /// Make every later `get` of `machine` answer `PermissionDenied`.
