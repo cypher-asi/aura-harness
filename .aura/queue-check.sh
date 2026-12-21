@@ -683,6 +683,15 @@ format_failure() {
     echo "queue-check: harness: run \`cargo fmt --all\` in ${HARNESS_DIR}, commit and ship again"
 }
 
+# Keep the raw snapshot for byte-for-byte comparison, including the line ending.
+format_snapshot() {
+    local fingerprint
+    "$1/format_inputs" >"$2" || return 1
+    fingerprint=$(<"$2") || return 1
+    [[ "$fingerprint" =~ ^[0123456789abcdef]{64}$ ]] || return 1
+    printf '%s\n' "$fingerprint" | cmp -s - "$2" || printf '%s' "$fingerprint" | cmp -s - "$2"
+}
+
 # The format check: `cargo fmt --all -- --check` over the whole harness,
 # before anything is built. Fails on the misformatted files the change
 # brings; notes those the target already has. A failure that names no
@@ -694,9 +703,40 @@ check_format() {
         echo "queue-check: harness: install it with \`rustup component add rustfmt\` (rust-toolchain.toml lists it)"
         return 127
     fi
+    local scratch=${AURA_SEEDED_CHECK_DIR:-} os hub dir record save=false claimed=false
+    if [[ "$scratch" == /* && -n "${AURA_QUEUE_BASE:-}" ]] &&
+        os=$(uname -s) && [[ "$os" == Linux ]] &&
+        hub=$(git rev-parse --verify --quiet refs/aura/hub-head) &&
+        [[ "$hub" == "$AURA_QUEUE_BASE" ]] &&
+        dir=$(mktemp -d "$scratch/format.XXXXXXXX"); then
+        record=$scratch/format.clean
+        # Claim the previous result before probing, even if compilation fails.
+        if [[ -f "$record" && ! -L "$record" ]]; then
+            mv -T -- "$record" "$dir/previous" && claimed=true
+        fi
+        if rustc --edition 2021 ../../.aura/format_inputs.rs -o "$dir/format_inputs" &&
+            format_snapshot "$dir" "$dir/before"; then
+            if [[ "$check" == build ]]; then
+                save=true
+            elif $claimed && cmp -s "$dir/previous" "$dir/before"; then
+                echo "queue-check: harness: fmt cache hit; reusing clean build check"
+                return 0
+            fi
+        fi
+    fi
     echo "queue-check: harness: cargo fmt --all -- --check"
     local out status=0 off ours theirs
-    out=$(cargo fmt --all -- --check --color never 2>&1) || status=$?
+    if $save; then
+        out=$(cargo fmt --all -- --check --color never --verbose 2>&1) || status=$?
+        if ((status != 0)); then
+            out=$(sed '/^Formatting \//d; /^Spent /d' <<<"$out")
+        elif printf '%s\n' "$out" | "$dir/format_inputs" --verify-paths &&
+            format_snapshot "$dir" "$dir/after" && cmp -s "$dir/before" "$dir/after"; then
+            mv -T -- "$dir/before" "$record" || true
+        fi
+    else
+        out=$(cargo fmt --all -- --check --color never 2>&1) || status=$?
+    fi
     ((status != 0)) || return 0
     off=$(misformatted "$out")
     if [[ -z "$off" ]]; then
