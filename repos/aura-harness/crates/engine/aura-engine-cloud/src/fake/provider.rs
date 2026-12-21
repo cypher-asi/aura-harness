@@ -39,7 +39,11 @@ impl VmProvider for FakeProvider {
 
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
         self.log(format!("Get({machine})"));
-        if self.refuses("GetVm") {
+        #[cfg(test)]
+        let interrupted = std::mem::take(&mut self.state.lock().timeout_next_get);
+        #[cfg(not(test))]
+        let interrupted = false;
+        if interrupted || self.refuses("GetVm") {
             return Err(CloudError::Timeout {
                 op: "GetVm",
                 after: crate::boxd::CALL_TIMEOUT,
