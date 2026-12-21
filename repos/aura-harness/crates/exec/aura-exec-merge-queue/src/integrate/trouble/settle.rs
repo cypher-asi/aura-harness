@@ -106,8 +106,7 @@ impl GitIntegrator {
             Ok(merge) => merge,
             Err(error) => return Stop::from(error),
         };
-        let checkout = ["checkout", "--detach", "--force", check.target];
-        if let Err(error) = git::ok(&worktree, &checkout, timeout).await {
+        if let Err(error) = self.clean_checkout(check.target).await {
             return Stop::from(error);
         }
         let mut env = self.check_env(check.target);
