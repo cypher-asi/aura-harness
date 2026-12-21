@@ -230,7 +230,8 @@ pub(super) async fn authorize(
         return Err(Error::Fleet);
     }
     diagnostic.stage = "model_plan";
-    let target = selection::Target {
+    let mut target = selection::Target {
+        diagnostic,
         hubs,
         account,
         vm: &vm,
@@ -241,6 +242,7 @@ pub(super) async fn authorize(
             let mut answer = if plan.is_some() {
                 json!({"ok":true})
             } else {
+                target.diagnostic.operation = Some("gateway_sign");
                 gateway(state, caller, agent)?
             };
             let next = target.select(revision, plan.as_ref()).await?;
@@ -248,12 +250,18 @@ pub(super) async fn authorize(
             Ok(answer)
         }
         // A pre-switch client cannot undo or bypass a newer selection.
-        _ if vm.labels.contains_key(selection::REVISION) => Err(Error::Fleet),
+        _ if vm.labels.contains_key(selection::REVISION) => {
+            target.diagnostic.operation = Some("legacy_revision");
+            Err(Error::Fleet)
+        }
         Route::Gateway {} if !vm.labels.contains_key(PLAN) => {
             diagnostic.stage = "model_gateway";
             gateway(state, caller, agent)
         }
-        Route::Gateway {} => Err(Error::Fleet),
+        Route::Gateway {} => {
+            target.diagnostic.operation = Some("legacy_gateway");
+            Err(Error::Fleet)
+        }
         Route::Plan { plan } => target.renew(generation, &plan).await,
     }
 }

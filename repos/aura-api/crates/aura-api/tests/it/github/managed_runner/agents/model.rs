@@ -252,3 +252,29 @@ async fn missing_plan_does_not_consent_to_gateway_billing() {
     );
     assert_eq!(before, boxd.calls());
 }
+
+#[tokio::test]
+async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
+    for (op, operation) in [
+        ("SetPlanSecret", "stage_secret"),
+        ("SwitchPlan", "switch_plan"),
+        ("RemovePlanSecret", "remove_old"),
+        ("Exec", "node_exec"),
+    ] {
+        let (_blob, world, boxd, req) = setup().await;
+        let receipt = world.post_json(VMS, &req).await.json();
+        let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+            "generation":receipt["machines"][0]["labels"]["aura.generation"],
+            "route":{"kind":"select","revision":0,"plan":req["plan"]}});
+        boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+        let mut log = super::diagnostics::CaptureLog::default();
+        log.operation = Some(operation);
+        let _capture = log.capture();
+        let denied = world.post_json(VMS, &switch).await;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        assert_eq!(denied.code(), "VM_MODEL_DENIED");
+        assert!(!denied.text.contains("operation"));
+        assert!(!denied.text.contains("synthetic"));
+        log.check("model", Some("model_plan"));
+    }
+}

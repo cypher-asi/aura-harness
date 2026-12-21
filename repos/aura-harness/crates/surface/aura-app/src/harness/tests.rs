@@ -35,3 +35,28 @@ fn channel_members_and_their_subagents_act_in_a_channel() {
         &[main_chat]
     ));
 }
+
+#[test]
+fn coordinator_dispatch_stays_in_the_workspace_even_at_yolo() {
+    let mut config = aura_agent_kernel::KernelConfig {
+        host_access_at_yolo: true,
+        ..Default::default()
+    };
+    let mut executor = aura_exec_tools::ToolExecutor::new(aura_exec_tools::ToolConfig::default());
+    super::kernel::restrict_coordinator(&mut config, &mut executor);
+    assert!(!config.host_access_at_yolo);
+    for name in ["read_file", "search_code"] {
+        assert!(executor.has_tool(name), "{name}");
+    }
+    for name in [
+        "write_file",
+        "edit_file",
+        "delete_file",
+        "run_command",
+        "task",
+        "git_ship",
+        "spawn_agent",
+    ] {
+        assert!(!executor.has_tool(name), "{name}");
+    }
+}

@@ -185,7 +185,7 @@ impl KernelParts {
 
     /// Whether `agent_id`, spawned by `parent_chain`, acts in a channel
     /// on this machine: it or an agent above it is a channel member
-    /// (coordinators and subagents included). Such an agent works for
+    /// (including subagents). Except for coordinators, such an agent works for
     /// the user on the user's own computer, so at `yolo` it gets the
     /// user's full filesystem access (`KernelConfig::host_access_at_yolo`).
     fn acts_in_channel(&self, agent_id: AgentId, parent_chain: &[AgentId]) -> bool {
@@ -211,7 +211,7 @@ impl KernelParts {
         // A scoped (headless XYOLO) session keeps its narrow sandbox.
         config.host_access_at_yolo =
             self.scope.is_none() && self.acts_in_channel(agent_id, &parent_chain);
-        let executor = match &self.scope {
+        let mut executor = match &self.scope {
             Some(scope) => {
                 let workspace = folder
                     .as_deref()
@@ -231,6 +231,14 @@ impl KernelParts {
         };
         if let Some(folder) = folder {
             config.workspace_base = folder;
+        }
+        if config.host_access_at_yolo
+            && self
+                .hub
+                .hub()
+                .is_some_and(|hub| event_loop::channels::is_coordinator_agent(&hub, agent_id))
+        {
+            restrict_coordinator(&mut config, &mut executor);
         }
         let mut executor_router = ExecutorRouter::new();
         executor_router.add_executor(Arc::new(executor));
@@ -299,4 +307,14 @@ pub(super) fn acts_in_channel(
     std::iter::once(&agent_id)
         .chain(parent_chain)
         .any(|agent| members.contains(agent))
+}
+
+/// Apply the same ceiling at dispatch as in the catalog, even for an
+/// unadvertised call under elevated approval. No host-wide file reads.
+pub(super) fn restrict_coordinator(config: &mut KernelConfig, executor: &mut ToolExecutor) {
+    config.host_access_at_yolo = false;
+    executor.restrict_to_workspace(|name| {
+        crate::agent_definitions::COORDINATOR_TOOLS.contains(&name)
+            || aura_exec_tools::memory::MEMORY_TOOL_NAMES.contains(&name)
+    });
 }

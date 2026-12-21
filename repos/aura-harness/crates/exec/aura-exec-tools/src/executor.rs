@@ -291,6 +291,14 @@ impl ToolExecutor {
         self
     }
 
+    /// Narrow the completed dispatch table and drop any extra filesystem grants.
+    /// The kernel must also leave host access off for this executor.
+    pub fn restrict_to_workspace(&mut self, keep: impl Fn(&str) -> bool) {
+        self.tools.retain(|name, _| keep(name));
+        self.config.extra_allowed_paths.clear();
+        self.config.command.bypass_allowlists = false;
+    }
+
     /// Register an additional tool at runtime.
     pub fn register(&mut self, tool: Box<dyn Tool>) {
         self.tools.insert(tool.name().to_string(), tool);
