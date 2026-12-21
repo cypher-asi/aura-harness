@@ -221,24 +221,83 @@ async fn rejected_switch_leaves_files_reachable_and_does_not_authorize_another_r
         assert_eq!(world.post_json(VMS, &wrong).await.code(), "VM_MODEL_DENIED");
     }
     assert!(!boxd.calls().iter().any(|s| s.starts_with("SwitchPlan")));
-    let op = "Exec";
+    let op = "SwitchPlan";
     boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+    let before = boxd.calls().len();
     let denied = world.post_json(VMS, &switch).await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
     assert_eq!(denied.code(), "VM_MODEL_DENIED");
-    assert!(!denied.text.contains("synthetic"));
-    let view = world
-        .post_json(VMS, &json!({"action":"get","name":req["name"]}))
-        .await
-        .json();
+    assert!(!boxd.calls()[before..]
+        .iter()
+        .any(|call| call.contains("--model-only")));
     assert_eq!(
-        &view["machines"][0]["labels"]["aura.generation"],
-        generation
+        world.post_json(VMS, &switch).await.json(),
+        json!({"ok":true,"revision":1})
     );
+}
+
+#[tokio::test]
+async fn listener_refusal_requires_fresh_revision_on_the_same_allocation() {
+    for stale_ack in [false, true] {
+        let (_blob, world, boxd, req) = setup().await;
+        let receipt = world.post_json(VMS, &req).await.json();
+        let generation = &receipt["machines"][0]["labels"]["aura.generation"];
+        let mut switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+            "generation":generation,"route":{"kind":"select","revision":0,"plan":req["plan"]}});
+        if stale_ack {
+            boxd.state().next_model_ack = Some(0);
+        } else {
+            let op = "Exec";
+            boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+        }
+        let before = boxd.calls().len();
+        let denied = world.post_json(VMS, &switch).await;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        assert_eq!(denied.code(), "VM_MODEL_DENIED");
+        assert!(!denied.text.contains("synthetic"));
+        assert_eq!(
+            world.post_json(VMS, &switch).await.code(),
+            "VM_MODEL_DENIED"
+        );
+        // Only the inert staging write, never activation or a second attempt.
+        assert_eq!(
+            boxd.calls()[before..]
+                .iter()
+                .filter(|s| s.starts_with("SetPlanSecret "))
+                .count(),
+            1
+        );
+        retry_from_current_revision(&world, &req, generation, &mut switch).await;
+        check_revocation(&boxd);
+    }
+}
+
+async fn retry_from_current_revision(
+    world: &World,
+    req: &Value,
+    generation: &Value,
+    switch: &mut Value,
+) {
+    let get = json!({"action":"get","name":req["name"]});
+    let view = world.post_json(VMS, &get).await.json();
+    let labels = &view["machines"][0]["labels"];
+    assert_eq!(&labels["aura.generation"], generation);
+    let revision = labels["aura.model_revision"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert_eq!(revision, 1);
+    switch["route"]["revision"] = json!(revision);
     assert_eq!(
-        world.post_json(VMS, &switch).await.code(),
-        "VM_MODEL_DENIED"
+        world.post_json(VMS, switch).await.json(),
+        json!({"ok":true,"revision":2})
     );
-    assert!(!boxd.calls().iter().any(|s| s.starts_with("DestroyVm")));
+    let recovered = world.post_json(VMS, &get).await.json();
+    let current = &recovered["machines"][0]["labels"];
+    assert_eq!(&current["aura.generation"], generation);
+    assert_eq!(current["aura.agent"], req["agent"]);
+    assert_eq!(current["aura.plan"], "chatgpt");
 }
 
 #[tokio::test]
