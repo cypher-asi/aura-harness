@@ -214,16 +214,31 @@ fn a_machines_working_tree_is_carried_into_the_project_without_what_was_left_out
     assert!(scratch.carry("HEAD", &smaller).is_err());
 }
 
+/// `len` bytes no deflate shrinks (xorshift64), so the object file git
+/// writes for them is longer than any prefix peeked at.
+fn incompressible(len: usize) -> Vec<u8> {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut bytes = Vec::with_capacity(len + 8);
+    while bytes.len() < len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        bytes.extend_from_slice(&state.to_le_bytes());
+    }
+    bytes.truncate(len);
+    bytes
+}
+
 #[test]
 fn the_start_of_an_object_file_says_what_it_is_and_how_large() {
     let (_root, _project, machine, head) = machine_ahead();
-    let body = "x".repeat(200_000);
-    std::fs::write(machine.join("large.txt"), &body).expect("write");
-    let blob = out(&machine, &["hash-object", "-w", "large.txt"]);
+    std::fs::write(machine.join("large.bin"), incompressible(200_000)).expect("write");
+    let blob = out(&machine, &["hash-object", "-w", "large.bin"]);
     let raw = object_file(&machine, &blob);
+    assert!(raw.len() > 100_000, "stored at {} bytes", raw.len());
     assert_eq!(peek(&raw), Some((ObjectKind::Blob, 200_000)));
     assert_eq!(
-        peek(&raw[..raw.len().min(24)]),
+        peek(&raw[..PEEK_BYTES]),
         Some((ObjectKind::Blob, 200_000)),
         "a file's first part is enough"
     );
@@ -231,4 +246,27 @@ fn the_start_of_an_object_file_says_what_it_is_and_how_large() {
     assert!(matches!(peek(&commit), Some((ObjectKind::Commit, _))));
     assert_eq!(peek(b"not zlib"), None);
     assert_eq!(peek(&[]), None);
+}
+
+/// The first 48 bytes of the object file classic zlib (1.x, level 1, as
+/// git on GitHub's Ubuntu runners writes loose objects) makes of 200 000
+/// `x`: a dynamic block, whose code tables end at byte 31. zlib-ng, as
+/// on Arch, starts the same file with its literals, so a test on the
+/// local git alone can't tell how short a prefix may be.
+const CLASSIC_ZLIB_START: [u8; 48] = [
+    0x78, 0x01, 0xed, 0xd0, 0x31, 0x0d, 0x00, 0x20, 0x0c, 0x00, 0xb0, 0x49, 0x99, 0x84, 0x05, 0x49,
+    0xbb, 0x49, 0x78, 0x91, 0x4f, 0x90, 0xb0, 0xbf, 0x95, 0xd0, 0xde, 0xa7, 0x73, 0xd5, 0x17, 0x17,
+    0x03, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0, 0x80, 0x01, 0x03, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0,
+];
+
+#[test]
+fn a_header_behind_code_tables_is_read_from_a_prefix_long_enough_for_them() {
+    assert_eq!(
+        peek(&CLASSIC_ZLIB_START),
+        Some((ObjectKind::Blob, 200_000)),
+        "the tables and the header's literals are all there"
+    );
+    // The same file cut inside its tables inflates to nothing: what a
+    // 24-byte peek met on GitHub's runners, and why PEEK_BYTES is not 40.
+    assert_eq!(peek(&CLASSIC_ZLIB_START[..24]), None);
 }
