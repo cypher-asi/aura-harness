@@ -1539,6 +1539,30 @@ takes minutes. Entries that only change docs, plans or changelog
 fragments skip it, as do the diagnosis's reruns of named tests
 (`AURA_QUEUE_TESTS`) and `AURA_QUEUE_FMT=0`.
 
+**One exception to repeating the work:** Linux seeded pre-ship gives the
+command a fresh private `AURA_SEEDED_CHECK_DIR`. Only with the matching
+hub seed can test consume build's clean harness result once. Both phases
+still require `cargo fmt --version`. Neither the ordinary queue nor local
+pre-ship creates this directory. The configured commands, crate selection,
+other projects' checks, build, lints and tests are unchanged.
+
+HEAD alone is insufficient: builds can write files and `--all` traverses
+sibling path dependencies. `.aura/format_inputs.rs` compares snapshots
+before and after successful formatting and again at test. It hashes the
+working files under `repos/` (including untracked files, excluding only
+project-root `target/` outputs), config, script, revisions, tool identities,
+environment and Cargo's resolved formatter arguments. The argument probe
+substitutes `/bin/echo` for rustfmt. Verbose rustfmt must also report only
+files inside the snapshot. Unknown output, errors, changes, symlinks or
+missing evidence mean no reuse. A nonzero result, even one the existing
+policy treats as a note, never supplies evidence.
+
+On cloud seed `1adb55a96`, alternating two real harness format gates
+(build then test, no intervening compile) took 16.89/16.56 s without reuse
+and 11.29/11.34 s with it, including helper compilation and probes. That's
+5.41 s saved on average (32% of formatting, not of the entire ship). A miss
+costs extra probes; independent runs never share the result.
+
 - **The entry's files fail it.** These are the harness `.rs` files the
   entry (or the batch) changes, or every file when it changes
   `rustfmt.toml` or the toolchain pin, or when the script can't tell

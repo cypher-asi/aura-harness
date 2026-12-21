@@ -1,0 +1,1 @@
+- Linux cloud pre-ship can reuse a clean harness formatting result once during the same seeded run. Changed inputs or uncertain results trigger a fresh check. Queue and local checks are unchanged.
