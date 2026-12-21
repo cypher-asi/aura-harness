@@ -49,18 +49,26 @@ pub(crate) struct BuiltPlan {
     pub plan: PlanFile,
 }
 
+/// A reconnect may deliver the node's current list before the machine
+/// read returns. Keep that snapshot scoped to the restored plan path.
+#[derive(Debug, Default)]
+struct Tracked {
+    built: Option<BuiltPlan>,
+    waiting: Option<(String, Vec<TodoItem>)>,
+}
+
 /// The plan each cloud member builds, or built last. Kept until the
 /// member's next build starts, so its row and `channel_tasks` show where
 /// the last one ended.
 #[derive(Debug, Default)]
 pub(crate) struct PlanProgress {
-    plans: Mutex<HashMap<AgentId, BuiltPlan>>,
+    plans: Mutex<HashMap<AgentId, Tracked>>,
     /// The `create_plan` calls of cloud turns under way ([`written`])
     pub(crate) calls: written::PlanCalls,
 }
 
 impl PlanProgress {
-    fn plans(&self) -> MutexGuard<'_, HashMap<AgentId, BuiltPlan>> {
+    fn plans(&self) -> MutexGuard<'_, HashMap<AgentId, Tracked>> {
         self.plans.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -70,15 +78,40 @@ impl PlanProgress {
             path: path.to_string(),
             plan,
         };
-        self.plans().insert(agent, built);
+        self.plans().insert(
+            agent,
+            Tracked {
+                built: Some(built),
+                waiting: None,
+            },
+        );
     }
 
     /// `agent`'s todo list is `items` now: its plan's steps follow it.
     /// Returns whether a step changed.
-    pub(crate) fn follow(&self, agent: AgentId, items: &[TodoItem]) -> bool {
-        self.plans()
-            .get_mut(&agent)
-            .is_some_and(|built| built.plan.follow_todos(items))
+    fn follow(&self, agent: AgentId, path: Option<String>, items: &[TodoItem]) -> bool {
+        let mut plans = self.plans();
+        let tracked = plans.entry(agent).or_default();
+        if let Some(built) = &mut tracked.built {
+            return built.plan.follow_todos(items);
+        }
+        if let Some(path) = path {
+            tracked.waiting = Some((path, items.to_vec()));
+        }
+        false
+    }
+
+    /// Never replace a live plan that started during the machine read.
+    fn adopt(&self, agent: AgentId, path: String, mut plan: PlanFile) {
+        let mut plans = self.plans();
+        let tracked = plans.entry(agent).or_default();
+        if tracked.built.is_some() {
+            return;
+        }
+        if let Some((_, items)) = tracked.waiting.take().filter(|(at, _)| *at == path) {
+            plan.follow_todos(&items);
+        }
+        tracked.built = Some(BuiltPlan { path, plan });
     }
 
     /// Forget every plan, as a new process starts.
@@ -89,7 +122,7 @@ impl PlanProgress {
 
     /// The plan `agent` builds, or built last.
     pub(crate) fn get(&self, agent: AgentId) -> Option<BuiltPlan> {
-        self.plans().get(&agent).cloned()
+        self.plans().get(&agent)?.built.clone()
     }
 }
 
@@ -149,7 +182,7 @@ pub(crate) async fn todos_updated(
     if !builds(flows.stage(agent)) {
         return;
     }
-    let followed = flows.progress.follow(agent, items);
+    let followed = flows.progress.follow(agent, flows.plan_of(agent), items);
     let Some(built) = flows.progress.get(agent) else {
         return;
     };
@@ -159,8 +192,6 @@ pub(crate) async fn todos_updated(
     if followed || shared {
         show_on_board(hub, agent, &view).await;
         ui.send(UiCommand::SetPlan(Some(view))).await;
-    }
-    if shared {
         crate::event_loop::channels::send_channels(hub).await;
     }
 }
@@ -212,19 +243,6 @@ async fn show_on_board(hub: &AgentHub, agent: AgentId, view: &PlanView) {
     let folder = lock(&hub.registry).project_folder(agent);
     if let Some(folder) = folder {
         hub.factory.tasks.show_plan(&folder, view.clone()).await;
-    }
-}
-
-/// A cloud turn of `agent` that built its plan made `items` its todo
-/// list (read from its conversation, in case the stream lost some).
-pub(crate) fn follow_turn(
-    flows: &Flows,
-    agent: AgentId,
-    before: Option<Stage>,
-    items: &[TodoItem],
-) {
-    if builds(before) {
-        flows.progress.follow(agent, items);
     }
 }
 
@@ -342,7 +360,7 @@ fn adopt(flows: &Flows, agent: AgentId, plans: &[(String, String)]) {
         .find(|(at, _)| *at == path)
         .and_then(|(_, text)| PlanFile::parse(text).ok());
     if let Some(plan) = found {
-        flows.progress.start(agent, &path, plan);
+        flows.progress.adopt(agent, path, plan);
     }
 }
 

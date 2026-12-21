@@ -315,7 +315,7 @@ pub(crate) async fn after_cloud_turn(
     let wrote = turn::wrote_plan(messages, prompt.as_deref());
     let written = super::review::for_review(&state.hub, agent, messages, prompt.as_deref());
     let asked = turn::asked(messages, prompt.as_deref());
-    let before = follow_turns_list(&state.hub, agent, messages, prompt.as_deref());
+    let before = state.hub.factory_flows.stage(agent);
     let end = TurnEnd {
         ok,
         wrote_plan: wrote.as_deref(),
@@ -391,22 +391,6 @@ fn note_pushes(hub: &AgentHub, agent: AgentId, messages: &[Message], prompt: Opt
         observe::report(ObservedPush { agent, push });
     }
     shipped
-}
-
-/// Where cloud member `agent` was in the flow as its turn (`messages`,
-/// started with `prompt`) ended; a turn that built its plan moves the
-/// plan's steps on to the todo list it left.
-fn follow_turns_list(
-    hub: &AgentHub,
-    agent: AgentId,
-    messages: &[Message],
-    prompt: Option<&str>,
-) -> Option<super::Stage> {
-    let before = hub.factory_flows.stage(agent);
-    if let Some(list) = turn::todo_list(messages, prompt) {
-        plan_row::follow_turn(&hub.factory_flows, agent, before, &list);
-    }
-    before
 }
 
 /// Keep the plan at `path` that cloud member `agent`'s planning turn

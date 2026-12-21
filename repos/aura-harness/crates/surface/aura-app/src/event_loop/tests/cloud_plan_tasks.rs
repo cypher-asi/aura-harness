@@ -232,3 +232,49 @@ async fn a_cloud_turn_is_a_task_from_its_first_tool_call() {
     stream(&fixture, &state, member, "read_file", Vec::new()).await;
     assert_eq!(load_all(&folder).len(), 1);
 }
+
+#[tokio::test]
+async fn a_missed_helper_report_reaches_the_cloud_plan_and_persisted_task() {
+    use aura_exec_tools::todo::task_report_line;
+    let (fixture, mut commands) = fixture();
+    let member = fixture.second;
+    channel_with_member(&fixture).await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let planned = planning_turn(&fixture, &state, member).await;
+    assert!(hooks::after_cloud_turn(&mut state, member, WELL, &planned).await);
+    let Some(Work::Prompt { prompt, .. }) = state.queued.pop_front(member) else {
+        panic!("the build is not queued");
+    };
+    let flows = &state.hub.factory_flows;
+    flows.note_prompt(member, &prompt.text);
+    board::begin(&state.hub, member, &prompt).await;
+    let mut items = list(0);
+    items[1].status = TodoStatus::InProgress;
+    stream(
+        &fixture,
+        &state,
+        member,
+        TODO_WRITE_TOOL_NAME,
+        vec![items.clone()],
+    )
+    .await;
+    assert_eq!(flows.progress.get(member).unwrap().plan.progress(), (0, 2));
+    let _ = drain(&mut commands);
+    let mut messages = turn_calling(
+        &prompt.text,
+        TODO_WRITE_TOOL_NAME,
+        serde_json::json!({"todos":items}),
+        "ok",
+    );
+    messages.push(Message::user(task_report_line("run", true, None)));
+    board::end_well(&state.hub, member, messages, "Reported.").await;
+    assert_eq!(flows.progress.get(member).unwrap().plan.progress(), (1, 2));
+    let folder = crate::event_loop::subagents::lock(&state.hub.registry)
+        .project_folder(member)
+        .unwrap();
+    let tasks = load_all(&folder);
+    let build = tasks.iter().find(|t| t.view.builds).unwrap();
+    let marks: Vec<_> = build.view.items.iter().map(|item| item.state).collect();
+    assert_eq!(marks, [TodoState::Pending, TodoState::Completed]);
+}

@@ -84,6 +84,33 @@ pub(super) async fn set_items(hub: &AgentHub, agent: AgentId, items: &[TodoItem]
     hub.factory.tasks.set_items(agent, items).await;
 }
 
+/// Close the task with the same list the plan and drawer see, even if
+/// the node's final progress event was missed while reconnecting.
+async fn recover_items(
+    hub: &AgentHub,
+    agent: AgentId,
+    messages: &[aura_model::Message],
+    prompt: Option<&str>,
+) {
+    use crate::event_loop::factory::plan_row;
+    let flows = &hub.factory_flows;
+    if !plan_row::follows_sub_work(flows, agent) {
+        return;
+    }
+    let seed = flows
+        .progress
+        .get(agent)
+        .map(|built| aura_exec_tools::plan_tools::todo_items(&built.plan))
+        .unwrap_or_default();
+    let Some(items) = turn::todo_list(messages, prompt, seed) else {
+        return;
+    };
+    let ui = AgentUi::new(hub.commands().clone(), agent);
+    ui.send(UiCommand::SetTodos(todo_views(&items))).await;
+    set_items(hub, agent, &items).await;
+    plan_row::todos_updated(hub, &ui, agent, &items).await;
+}
+
 /// `agent`'s cloud turn ended as `outcome` says (`None`: no outcome came
 /// back, which ends it failed): its task links to the plan the turn
 /// wrote, if any, and closes as a local turn's request does.
@@ -93,6 +120,9 @@ pub(super) async fn end(hub: &AgentHub, agent: AgentId, outcome: Option<&TurnOut
         .and_then(|outcome| outcome.messages.as_deref())
         .unwrap_or_default();
     let prompt = hub.factory_flows.prompt_of(agent);
+    if outcome.is_some_and(|turn| turn.failure.is_none()) {
+        recover_items(hub, agent, messages, prompt.as_deref()).await;
+    }
     if let Some(plan) = turn::wrote_plan(messages, prompt.as_deref()) {
         tasks
             .change(agent, |record| {

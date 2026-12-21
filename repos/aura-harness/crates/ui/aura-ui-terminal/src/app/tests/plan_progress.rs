@@ -104,3 +104,24 @@ fn the_terminal_card_draws_the_moved_marks() {
     let after = drawn_text(&mut app);
     assert!(after.contains(done), "{after}");
 }
+
+#[test]
+fn a_drawer_update_and_reconnect_move_even_an_active_card() {
+    use TodoState::{Completed, InProgress, Pending};
+    let mut app = card_shown();
+    app.process_command(UiCommand::SetPlan(Some(plan(PATH, &[Pending, InProgress]))));
+    assert_eq!(card_states(&mut app), [Pending, InProgress]);
+    app.process_command(UiCommand::UpsertPlan(plan(PATH, &[InProgress, InProgress])));
+    assert_eq!(card_states(&mut app), [InProgress, InProgress]);
+    app.process_command(UiCommand::SetPlans(vec![plan(
+        PATH,
+        &[InProgress, Completed],
+    )]));
+    assert_eq!(card_states(&mut app), [InProgress, Completed]);
+    app.process_command(UiCommand::UpsertPlan(plan(PATH, &[Pending, InProgress])));
+    assert_eq!(
+        card_states(&mut app),
+        [Pending, InProgress],
+        "explicit reopening"
+    );
+}
