@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot, hydrateRoot } from 'react-dom/client'
 import { App } from './App'
+import { Kit } from './kit/Kit'
+import { KIT_PATH } from './links'
 import './styles/tokens.css'
 import './styles/fonts.css'
 import './styles/app.css'
@@ -12,9 +14,11 @@ if (!root) {
   throw new Error('index.html has no #root element')
 }
 
+const pathname = window.location.pathname.replace(/\/$/, '')
+const Page = pathname === KIT_PATH || pathname === `${KIT_PATH}.html` ? Kit : App
 const app = (
   <StrictMode>
-    <App />
+    <Page />
   </StrictMode>
 )
 

@@ -19,6 +19,7 @@ export interface SiteLink {
   href: string
   /** The short fact on the right of the row. */
   meta: string
+  internal?: boolean
 }
 
 /** The links panel: where Aura lives outside this site. */
@@ -31,8 +32,11 @@ export const SITE_LINKS: readonly SiteLink[] = [
   { label: 'X', href: X_URL, meta: X_HANDLE },
 ]
 
-/** The docs tab of the left panel: pages of the harness's docs. */
+export const KIT_PATH = '/docs/ui-kit'
+
+/** Documentation links in the left panel. */
 export const DOC_LINKS: readonly SiteLink[] = [
+  { label: 'UI Kit', href: KIT_PATH, meta: 'design', internal: true },
   { label: 'README', href: `${HARNESS_BLOB_URL}/README.md`, meta: 'start' },
   { label: 'Running', href: `${HARNESS_BLOB_URL}/docs/running.md`, meta: 'setup' },
   { label: 'CLI', href: `${HARNESS_BLOB_URL}/docs/cli.md`, meta: 'usage' },
