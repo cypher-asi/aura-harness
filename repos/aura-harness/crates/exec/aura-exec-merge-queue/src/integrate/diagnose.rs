@@ -6,9 +6,14 @@
 //!
 //! 1. the whole test command runs once more on the same merge: passing now, they are flaky, and
 //!    the entry goes on (its note names them);
-//! 2. else run on the plain target: failing there too, the target is
-//!    broken and the entry is not to blame ([`HoldKind::TargetBroken`],
-//!    with the target's commits since it last passed as suspects). Tests
+//! 2. else run on the plain target, checked out clean (no untracked file
+//!    left over): its own output showing them failing there too, the
+//!    target is broken and the entry is not to blame
+//!    ([`HoldKind::TargetBroken`], with the target's commits since it
+//!    last passed as suspects). A rerun that fails without showing that
+//!    (cut off, unable to build, failing other tests) proves nothing:
+//!    nothing is held, and the entry's failure stands, saying what the
+//!    rerun did and ending with its output (`diagnose/on_target.rs`). Tests
 //!    that passed there before, on the same tip, aren't run there again:
 //!    each round narrowing down a failed batch would otherwise check out
 //!    the target and run them on it once more;
@@ -30,6 +35,8 @@
 //! was never diagnosed, and every broken target and flaky test was
 //! charged to the entry (`docs/merge-queue-reliability.md` §4.2).
 
+mod on_target;
+
 use super::{GitIntegrator, Step, Stop};
 use crate::checks::{run_check_in, TESTS_ENV, TIP_ENV};
 use crate::config::QueueConfig;
@@ -38,6 +45,7 @@ use crate::failure::{failed_tests, rerun_command, test_excerpt};
 use crate::git;
 use crate::report::{Hold, HoldKind, Suspect};
 use chrono::Utc;
+use on_target::{judge, OnTarget};
 use std::path::Path;
 
 /// Bytes of a check's log read for its failing tests.
@@ -47,6 +55,10 @@ const LOG_BYTES: u64 = 4 * 1024 * 1024;
 pub(super) const BROKEN_RETRY: chrono::Duration = chrono::Duration::hours(2);
 /// Most suspects named when the target's last passing commit is unknown.
 const RECENT_SUSPECTS: &str = "5";
+/// Lines of a rerun's log on the target kept when it proves nothing, or
+/// shows a broken target without a test block to quote: fewer than a
+/// run record keeps of an excerpt's end, so its heading stays.
+const RERUN_LINES: usize = 25;
 
 impl GitIntegrator {
     /// Diagnose the test check `command` that failed (`stop`) on the
@@ -134,35 +146,80 @@ impl GitIntegrator {
                 env.push((TESTS_ENV.to_string(), tests.join(" ")));
             }
         }
-        let checked_out = git::ok(
-            &worktree,
-            &["checkout", "--detach", "--force", target],
-            timeout,
-        )
-        .await;
+        let checked_out = self.clean_checkout(target).await;
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check_in(
+        let ran = run_check_in(
             self.check_jail.as_ref(),
             &worktree,
             (rerun.command(), config.check_limits()),
             &log,
             &env,
         )
-        .await
-        .is_ok()
-        {
-            self.keep_green(target, tests);
-            return self.merge_broke(target, tests, failure);
-        }
+        .await;
         let on_target = read_log(&log).await;
-        let hold = self.broken(target, tests, &on_target).await;
-        *self
-            .known_broken
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hold.clone());
-        Stop::Hold(Box::new(hold))
+        match judge(&ran, &on_target, tests) {
+            OnTarget::Passed => {
+                self.keep_green(target, tests);
+                self.merge_broke(target, tests, failure)
+            }
+            OnTarget::Confirmed(confirmed) => {
+                let hold = self.broken(target, &confirmed, &on_target).await;
+                *self
+                    .known_broken
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hold.clone());
+                Stop::Hold(Box::new(hold))
+            }
+            OnTarget::Unproven(why) => self.unproven(target, tests, failure, &why, &on_target),
+        }
+    }
+
+    /// Check the plain target `target` out in the worktree, with nothing
+    /// untracked left over from the merge or an earlier check: a stray
+    /// file (a changelog fragment a test reads from disk) would otherwise
+    /// fail the target for what isn't in it.
+    pub(super) async fn clean_checkout(&self, target: &str) -> Result<(), crate::error::QueueError> {
+        let worktree = self.repo.worktree();
+        let timeout = self.config.git_timeout;
+        let checkout = ["checkout", "--detach", "--force", target];
+        git::ok(&worktree, &checkout, timeout).await?;
+        git::ok(&worktree, &["clean", "-fd"], timeout).await?;
+        Ok(())
+    }
+
+    /// The rerun of `tests` on the target at `target` failed for `why`
+    /// without showing any of them failing there, printing `output`: no
+    /// proof the target is broken, so nothing is held. The merge's
+    /// `failure` stands, saying so, its excerpt ending with the rerun's
+    /// output so the run's record keeps it.
+    fn unproven(
+        &self,
+        target: &str,
+        tests: &[String],
+        mut failure: Box<crate::report::Failure>,
+        why: &str,
+        output: &str,
+    ) -> Stop {
+        let name = &self.config.target;
+        let at = short_sha(target);
+        tracing::warn!(tests = %tests.join(", "), %why, "The rerun on the target proves nothing; not holding");
+        failure.reason = format!(
+            "{} fail on the merge; run again on {name} at {at}, {why}, so {name} isn't shown \
+             broken: {}",
+            tests.join(", "),
+            failure.reason
+        );
+        let said = format!(
+            "The rerun on {name} at {at}: {why}. Its output ended:\n{}",
+            last_lines(output, RERUN_LINES)
+        );
+        failure.excerpt = Some(match failure.excerpt.take() {
+            Some(excerpt) => format!("{}\n\n{said}", excerpt.trim_end()),
+            None => said,
+        });
+        Stop::Fail(failure)
     }
 
     /// The merge broke `tests`, which pass on the target at `target`:
@@ -244,7 +301,9 @@ impl GitIntegrator {
             retry_at: now + BROKEN_RETRY,
             target_tip: Some(target.to_string()),
             tests: tests.to_vec(),
-            excerpt: test_excerpt(output, tests),
+            excerpt: test_excerpt(output, tests)
+                .or_else(|| Some(last_lines(output, RERUN_LINES)))
+                .filter(|excerpt| !excerpt.trim().is_empty()),
             suspects: self.suspects(target).await,
         }
     }
@@ -306,6 +365,13 @@ fn names_are_plain(tests: &[String]) -> bool {
         test.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_:-.".contains(&b))
     })
+}
+
+/// The last `count` lines of `text`.
+fn last_lines(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    let start = lines.len().saturating_sub(count);
+    lines.get(start..).unwrap_or_default().join("\n")
 }
 
 /// The end of the log at `path` (all of it up to [`LOG_BYTES`]); empty
