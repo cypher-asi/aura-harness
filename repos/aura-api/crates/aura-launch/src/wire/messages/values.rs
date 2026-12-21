@@ -211,6 +211,8 @@ pub enum ClaimField {
     Protocol,
     Port,
     Sealed,
+    Tools,
+    Features,
     /// The receipt as a whole, when the field is not known (old path).
     Receipt,
 }
@@ -224,6 +226,8 @@ impl ClaimField {
             Self::Protocol => "protocol",
             Self::Port => "port",
             Self::Sealed => "sealed",
+            Self::Tools => "tools",
+            Self::Features => "features",
             Self::Receipt => "receipt",
         }
     }

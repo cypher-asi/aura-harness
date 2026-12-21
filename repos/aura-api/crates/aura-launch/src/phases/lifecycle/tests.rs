@@ -197,6 +197,7 @@ async fn a_node_that_refuses_or_does_not_answer_leaves_the_launch_as_it_was() {
         (failure.phase, &failure.code, failure.launch),
         (Phase::Claim, &Code::ClaimRejected, Some(id))
     );
+    assert!(failure.message.contains("`receipt`"));
     f.node.script().answer = None;
     f.provider.fail(Call::Claim, FakeFault::Timeout, 1);
     let Err(Failed::Launch(failure)) = reclaim(f.env(), &claim_again(9), &f.owner()).await else {
@@ -211,4 +212,27 @@ async fn a_node_that_refuses_or_does_not_answer_leaves_the_launch_as_it_was() {
     );
     // The next try goes through: nothing was left held.
     reclaim(f.env(), &claim_again(9), &f.owner()).await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_reclaim_features_do_not_replace_the_ready_node() {
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    let before = f.launch(id);
+    f.node.script().answer = Some(Some(crate::provider::NodeAnswer {
+        node_id: BASE.into(),
+        build: crate::phases::tests::BUILD.into(),
+        port: 8080,
+        protocol: 2,
+        sealed: 0,
+        tools: Vec::new(),
+        features: vec!["private value".into()],
+    }));
+    let Err(Failed::Launch(failure)) = reclaim(f.env(), &claim_again(9), &f.owner()).await else {
+        panic!("expected a refusal")
+    };
+    assert_eq!(failure.code, Code::ClaimRejected);
+    assert!(failure.message.contains("`features`"));
+    assert!(!failure.message.contains("private value"));
+    assert_eq!(f.launch(id).body, before.body);
 }

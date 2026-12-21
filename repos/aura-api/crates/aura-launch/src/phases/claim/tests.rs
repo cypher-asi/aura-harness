@@ -31,11 +31,15 @@ async fn each_field_that_differs_is_named() {
         tools: Vec::new(),
         features: Vec::new(),
     };
-    let table: [Change; 5] = [
+    let table: [Change; 9] = [
         (|a| a.node_id = "other".into(), "node_id"),
         (|a| a.build = "0".repeat(16), "build"),
         (|a| a.port = 9090, "port"),
         (|a| a.protocol = 3, "protocol"),
+        (|a| a.tools = vec!["secret value".into()], "tools"),
+        (|a| a.features = vec!["secret value".into()], "features"),
+        (|a| a.tools = vec!["git_ship".into(); 33], "tools"),
+        (|a| a.features = vec!["turn_input".into(); 33], "features"),
         (|a| a.sealed = 1, "sealed"),
     ];
     for (change, field) in table {
@@ -50,6 +54,7 @@ async fn each_field_that_differs_is_named() {
             (failure.phase, &failure.code, failure.next),
             (Phase::Claim, &Code::ClaimRejected, Next::ContactSupport)
         );
+        assert!(!failure.message.contains("secret value"));
         assert!(
             failure.message.contains(&format!("`{field}`")),
             "{}",
@@ -95,16 +100,12 @@ async fn the_nodes_tools_and_features_reach_the_client() {
         vec!["git_ship".to_owned(), "git_push".to_owned()]
     );
     assert_eq!(node.features, vec!["turn_input".to_owned()]);
+}
+
+#[tokio::test]
+async fn no_decoded_answer_is_a_receipt_failure() {
     let f = Fixture::new();
-    f.node.script().answer = Some(Some(NodeAnswer {
-        node_id: crate::phases::tests::BASE.into(),
-        build: crate::phases::tests::BUILD.into(),
-        port: 8080,
-        protocol: 2,
-        sealed: 0,
-        tools: vec!["rm -rf".into()],
-        features: Vec::new(),
-    }));
+    f.node.script().answer = Some(None);
     let (id, _) = f.launched().await;
     assert!(f.failure(id).message.contains("`receipt`"));
 }

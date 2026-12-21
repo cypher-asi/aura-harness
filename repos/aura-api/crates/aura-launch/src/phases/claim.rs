@@ -82,8 +82,11 @@ pub(super) fn checked(answer: &NodeAnswer, launch: &Launch) -> Result<NodeView, 
                 .iter()
                 .all(|name| crate::wire::Ident::parse(name).is_ok())
     };
-    if !names(&answer.tools) || !names(&answer.features) {
-        return Err(ClaimField::Receipt);
+    if !names(&answer.tools) {
+        return Err(ClaimField::Tools);
+    }
+    if !names(&answer.features) {
+        return Err(ClaimField::Features);
     }
     Ok(NodeView {
         node_id: launch.machine.clone(),
