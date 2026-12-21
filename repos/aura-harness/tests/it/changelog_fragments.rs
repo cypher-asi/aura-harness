@@ -13,13 +13,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use aura_exec_merge_queue::changelog::{check, ChangelogError, Fragment, Project, PROJECTS};
-use std::path::Path;
+use std::process::Command;
 
 #[test]
 fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
-    // The project paths are the repo top's; this crate is in
-    // `repos/aura-harness`.
-    let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Cargo runs tests from repos/aura-harness. A shared target can reuse
+    // a binary whose compile-time manifest directory is another checkout.
+    let top = std::env::current_dir().unwrap().join("../..");
     for project in PROJECTS {
         let dir = top.join(project.fragment_dir);
         if project != Project::HARNESS && !dir.is_dir() {
@@ -39,4 +39,31 @@ fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
             );
         }
     }
+}
+
+#[test]
+fn cached_binary_checks_the_checkout_it_runs_in() {
+    let checkout = tempfile::tempdir().unwrap();
+    let package = checkout.path().join("repos/aura-harness");
+    let fragments = package.join("changelog.d");
+    std::fs::create_dir_all(&fragments).unwrap();
+    let entry = "### Only in the runtime checkout\n";
+    std::fs::write(
+        package.join("CHANGELOG.md"),
+        format!("## [Unreleased]\n\n{entry}"),
+    )
+    .unwrap();
+    std::fs::write(fragments.join("runtime-only.md"), entry).unwrap();
+
+    let output = Command::new(std::env::current_exe().unwrap())
+        .current_dir(package)
+        .arg("no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog")
+        .arg("--nocapture")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains("runtime-only.md"),
+        "{stderr}"
+    );
 }
