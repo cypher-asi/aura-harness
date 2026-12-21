@@ -33,6 +33,7 @@ export function Kit() {
         <header>
           <h1>Aura UI Kit</h1>
           <p>{overview}</p>
+          <p>The Markdown handoff includes layout rules, examples and tokens. JSON contains only the tokens.</p>
           <div className="kit-files">
             {files.map(file => (
               <div key={file.name}>

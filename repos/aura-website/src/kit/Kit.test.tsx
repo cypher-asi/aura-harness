@@ -15,6 +15,8 @@ it('prerenders every chapter with a working index and complete handoff', () => {
     expect(page.querySelector(`nav a[href="#${chapter.id}"]`)).not.toBeNull()
     for (const [, rule] of chapter.rows) expect(markdown).toContain(rule)
   }
+  expect(markdown).toContain('Strip height = p + round(h × 14/9)')
+  expect(JSON.parse(json).layout.stripHeightPxAt1x).toBe(34)
   expect(markdown).toContain(json)
   expect(JSON.parse(json)).toEqual(tokens)
   expect(page.querySelectorAll('a[download]')).toHaveLength(2)
