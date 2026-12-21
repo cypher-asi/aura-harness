@@ -12,11 +12,34 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use aura_exec_merge_queue::changelog::{check, ChangelogError, Fragment, Project, PROJECTS};
+use aura_exec_merge_queue::changelog::{duplicates, ChangelogError, Fragment, Project, PROJECTS};
 use std::process::Command;
+
+// The queue can report just the failing test name. A missing heading
+// must not look like a duplicate entry in that summary.
+#[test]
+fn every_fragment_starts_with_a_title() {
+    check_projects(|_, fragments| {
+        for fragment in fragments {
+            fragment.block()?;
+        }
+        Ok(())
+    });
+}
 
 #[test]
 fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
+    check_projects(|changelog, fragments| {
+        let found = duplicates(changelog, fragments)?;
+        if found.is_empty() {
+            Ok(())
+        } else {
+            Err(ChangelogError::Duplicates(found))
+        }
+    });
+}
+
+fn check_projects(check: impl Fn(&str, &[Fragment]) -> Result<(), ChangelogError>) {
     // Cargo runs tests from repos/aura-harness. A shared target can reuse
     // a binary whose compile-time manifest directory is another checkout.
     let top = std::env::current_dir().unwrap().join("../..");
@@ -53,17 +76,35 @@ fn cached_binary_checks_the_checkout_it_runs_in() {
         format!("## [Unreleased]\n\n{entry}"),
     )
     .unwrap();
-    std::fs::write(fragments.join("runtime-only.md"), entry).unwrap();
-
-    let output = Command::new(std::env::current_exe().unwrap())
-        .current_dir(package)
-        .arg("no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog")
-        .arg("--nocapture")
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success() && stderr.contains("runtime-only.md"),
-        "{stderr}"
-    );
+    let path = fragments.join("runtime-only.md");
+    let run = |test: &str, expected: Option<&str>| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .current_dir(&package)
+            .arg(format!("changelog_fragments::{test}"))
+            .args(["--exact", "--nocapture"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(String::from_utf8_lossy(&output.stdout).contains(test));
+        if let Some(message) = expected {
+            assert!(
+                !output.status.success()
+                    && stderr.contains("runtime-only.md")
+                    && stderr.contains(message),
+                "{stderr}"
+            );
+        } else {
+            assert!(output.status.success(), "{stderr}");
+        }
+    };
+    let titles = "every_fragment_starts_with_a_title";
+    let duplicates = "no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog";
+    std::fs::write(&path, "- A bullet without a heading\n").unwrap();
+    run(titles, Some("must start with"));
+    run(duplicates, None);
+    std::fs::write(&path, "### A distinct heading\n").unwrap();
+    run(titles, None);
+    run(duplicates, None);
+    std::fs::write(path, "### ONLY  in the runtime checkout\n").unwrap();
+    run(duplicates, Some("already under"));
 }
