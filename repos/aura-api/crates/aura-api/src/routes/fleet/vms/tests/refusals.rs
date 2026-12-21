@@ -207,7 +207,7 @@ fn refusal_keeps_the_old_code_and_adds_the_failure() {
     let diagnostic = Diagnostic {
         stage: "capacity",
         cleanup: "none",
-        vm: None,
+        ..Diagnostic::default()
     };
     let response = diagnostic.refusal(Error::Fleet, Some("r1")).unwrap();
     assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);

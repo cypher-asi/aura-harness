@@ -10,6 +10,7 @@ pub(super) const REVISION: &str = "aura.model_revision";
 const NONCE: &str = "aura.model_nonce";
 
 pub(super) struct Target<'a> {
+    pub(super) diagnostic: &'a mut Diagnostic,
     pub(super) hubs: &'a CloudHubs,
     pub(super) account: &'a Account,
     pub(super) vm: &'a Vm,
@@ -51,17 +52,24 @@ fn next_labels(vm: &Vm, revision: u64, plan: Option<&Plan>) -> Result<Labels, Er
 }
 
 impl Target<'_> {
-    pub(super) async fn select(&self, revision: u64, plan: Option<&Plan>) -> Result<u64, Error> {
+    pub(super) async fn select(
+        &mut self,
+        revision: u64,
+        plan: Option<&Plan>,
+    ) -> Result<u64, Error> {
+        self.diagnostic.operation = Some("revision");
         let expected = self.vm.labels.get(REVISION).map_or("0", String::as_str);
         if expected != revision.to_string() {
             return Err(Error::Fleet);
         }
+        self.diagnostic.operation = Some("attachment");
         let old = attachment(&self.account.owner, &self.vm.labels)?;
         if old.is_none() && plan.is_none() && revision == 0 {
             // No plan capability to withdraw on a Gateway-only legacy node.
             return Ok(0);
         }
         let next = revision.checked_add(1).ok_or(Error::Fleet)?;
+        self.diagnostic.operation = Some("grant_labels");
         let labels = next_labels(self.vm, next, plan)?;
         let new = attachment(&self.account.owner, &labels)?;
         self.replace(plan, old.as_deref(), new.as_deref(), &labels)
@@ -81,7 +89,7 @@ impl Target<'_> {
     }
 
     async fn replace(
-        &self,
+        &mut self,
         plan: Option<&Plan>,
         old: Option<&str>,
         new: Option<&str>,
@@ -89,10 +97,12 @@ impl Target<'_> {
     ) -> Result<(), Error> {
         let boxd = &self.hubs.boxd;
         if let (Some(plan), Some(name)) = (plan, new) {
+            self.diagnostic.operation = Some("stage_secret");
             boxd.set_plan_secret(plan.kind(), name, "inactive")
                 .await
                 .map_err(|_| Error::Fleet)?;
         }
+        self.diagnostic.operation = Some("switch_plan");
         if boxd
             .switch_plan(self.instance, &self.vm.labels, labels, old, new)
             .await
@@ -106,6 +116,7 @@ impl Target<'_> {
             }
             return Err(Error::Fleet);
         }
+        self.diagnostic.operation = Some("remove_old");
         if let Some(name) = old {
             boxd.remove_plan_secret(name)
                 .await
@@ -114,8 +125,9 @@ impl Target<'_> {
         Ok(())
     }
 
-    async fn refresh(&self, revision: u64, plans: &[Value]) -> Result<(), Error> {
+    async fn refresh(&mut self, revision: u64, plans: &[Value]) -> Result<(), Error> {
         let input = json!({"node_id":self.vm.name,"owner":self.account.owner,"revision":revision,"plans":plans});
+        self.diagnostic.operation = Some("node_exec");
         let reply = self
             .hubs
             .boxd
@@ -127,6 +139,7 @@ impl Target<'_> {
             )
             .await
             .map_err(|_| Error::Fleet)?;
+        self.diagnostic.operation = Some("node_ack");
         if reply.exit_code != 0
             || reply.stdout.len() > 1024
             || serde_json::from_slice::<Value>(&reply.stdout).ok()
@@ -137,7 +150,8 @@ impl Target<'_> {
         Ok(())
     }
 
-    async fn confirm(&self, labels: &Labels) -> Result<(), Error> {
+    async fn confirm(&mut self, labels: &Labels) -> Result<(), Error> {
+        self.diagnostic.operation = Some("confirm");
         let (vm, id) = current(self.hubs, self.account)
             .await?
             .ok_or(Error::Fleet)?;
@@ -147,10 +161,13 @@ impl Target<'_> {
         Ok(())
     }
 
-    async fn activate(&self, plan: &Plan, name: &str, labels: &Labels) -> Result<(), Error> {
+    async fn activate(&mut self, plan: &Plan, name: &str, labels: &Labels) -> Result<(), Error> {
         let boxd = &self.hubs.boxd;
+        self.diagnostic.operation = Some("grant_access");
+        let access = plan.access()?;
+        self.diagnostic.operation = Some("activate");
         if boxd
-            .set_plan_secret(plan.kind(), name, plan.access()?)
+            .set_plan_secret(plan.kind(), name, access)
             .await
             .is_err()
             || self.confirm(labels).await.is_err()
@@ -163,7 +180,8 @@ impl Target<'_> {
         Ok(())
     }
 
-    pub(super) async fn renew(&self, generation: &str, plan: &Plan) -> Result<Value, Error> {
+    pub(super) async fn renew(&mut self, generation: &str, plan: &Plan) -> Result<Value, Error> {
+        self.diagnostic.operation = Some("legacy_binding");
         if !self.vm.has_label(PLAN, plan.kind().id())
             || !self.vm.has_label(ACCOUNT, &plan.binding(generation)?)
         {

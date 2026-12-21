@@ -42,7 +42,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ToCapture {
 }
 
 /// Stops this thread's capture when dropped.
-struct Capturing;
+pub(super) struct Capturing;
 
 impl Drop for Capturing {
     fn drop(&mut self) {
@@ -51,7 +51,8 @@ impl Drop for Capturing {
 }
 
 #[derive(Default)]
-struct CaptureLog {
+pub(super) struct CaptureLog {
+    pub(super) operation: Option<&'static str>,
     events: Events,
     ids: HashSet<String>,
 }
@@ -64,7 +65,7 @@ impl CaptureLog {
     /// tracing caches each callsite's interest and the maximum level for
     /// the whole process, and parallel tests setting and dropping their own
     /// subscribers race on those caches, so a test could miss its events.
-    fn capture(&self) -> Capturing {
+    pub(super) fn capture(&self) -> Capturing {
         static GLOBAL: std::sync::Once = std::sync::Once::new();
         GLOBAL.call_once(|| {
             // Fails only if another test set one first; this binary sets no other.
@@ -76,7 +77,7 @@ impl CaptureLog {
         Capturing
     }
 
-    fn check(&mut self, action: &str, stage: Option<&str>) {
+    pub(super) fn check(&mut self, action: &str, stage: Option<&str>) {
         self.terminal(action, stage, "none");
     }
     fn terminal(&mut self, action: &str, stage: Option<&str>, cleanup: &str) -> u64 {
@@ -107,6 +108,9 @@ impl CaptureLog {
             .unwrap()
             .parse::<u64>()
             .unwrap();
+        if let Some(operation) = self.operation {
+            expected["operation"] = json!(operation);
+        }
         expected["cleanup"] = json!(cleanup);
         expected["duration_ms"] = json!(elapsed.to_string());
         assert_eq!(events[1], expected);

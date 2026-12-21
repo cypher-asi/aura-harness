@@ -1212,6 +1212,19 @@ This random ID covers one HTTP request only, not a user or a select/bootstrap
 pair. It is omitted if randomness fails. Authentication extraction and
 malformed JSON can fail before these events. Interpret `stage` as follows:
 
+- For `action=model`, `stage=model_plan` alone cannot identify the failed
+  call. Use the server-only `operation` field on newer refusals. `revision`,
+  `attachment`, `grant_labels`, `gateway_sign` and `legacy_*` cover local
+  checks and preparation. `stage_secret`, `switch_plan` and `remove_old`
+  distinguish inert staging, conditional Boxd attachment and withdrawal.
+  `node_exec` means Exec failed; `node_ack` means the returned exit status
+  or revision reply was unacceptable. `grant_access`, `activate` and `confirm`
+  cover credential validation, secret activation and final VM verification.
+  Cleanup preserves the primary failure; this is not proof of rollback.
+  From `switch_plan` onward the revision may have advanced. Check inventory
+  before any explicit retry; never automatically replay a paid turn.
+  Boot success does not verify API `select` support, Boxd expected-spec
+  updates or `--model-only` support in both installed CLI and running listener.
 - `account_lookup` precedes selection. Successful `select` proves neither
   writer access nor capacity. `github_link_missing` means no link;
   `github_link_lookup`, `github_configuration` and `writer_lookup` indicate
