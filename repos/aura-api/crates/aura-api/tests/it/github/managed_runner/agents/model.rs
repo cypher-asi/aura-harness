@@ -248,7 +248,8 @@ async fn listener_refusal_requires_fresh_revision_on_the_same_allocation() {
             boxd.state().next_model_ack = Some(0);
         } else {
             let op = "Exec";
-            boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+            let lost = aura_api::cloud_hubs::BoxdError::PermissionDenied { op };
+            boxd.fail_exec("--model-only", lost);
         }
         let before = boxd.calls().len();
         let denied = world.post_json(VMS, &switch).await;
@@ -314,18 +315,23 @@ async fn missing_plan_does_not_consent_to_gateway_billing() {
 
 #[tokio::test]
 async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
+    use aura_api::cloud_hubs::BoxdError::PermissionDenied;
     for (op, operation) in [
         ("SetPlanSecret", "stage_secret"),
         ("SwitchPlan", "switch_plan"),
         ("RemovePlanSecret", "remove_old"),
-        ("Exec", "node_exec"),
+        ("Exec", "node_probe"),
+        ("Exec --model-only", "node_exec"),
     ] {
         let (_blob, world, boxd, req) = setup().await;
         let receipt = world.post_json(VMS, &req).await.json();
         let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
             "generation":receipt["machines"][0]["labels"]["aura.generation"],
             "route":{"kind":"select","revision":0,"plan":req["plan"]}});
-        boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+        match op.strip_prefix("Exec ") {
+            Some(command) => boxd.fail_exec(command, PermissionDenied { op: "Exec" }),
+            None => boxd.fail_next(op, PermissionDenied { op }),
+        }
         let mut log = super::diagnostics::CaptureLog::default();
         log.operation = Some(operation);
         let _capture = log.capture();
@@ -336,4 +342,66 @@ async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
         assert!(!denied.text.contains("synthetic"));
         log.check("model", Some("model_plan"));
     }
+}
+
+/// A machine launched from an image older than model-only claims: its
+/// node's CLI rejects the update. Before the probe, the selection had
+/// already relabelled the machine and withdrawn its launch plan by then.
+#[tokio::test]
+async fn a_node_without_model_only_claims_is_refused_before_its_plan_is_touched() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let generation = &receipt["machines"][0]["labels"]["aura.generation"];
+    boxd.state().old_node = true;
+    let mut model = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":generation,"route":{"kind":"select","revision":0,
+        "plan":{"provider":"claude","access_token":"synthetic-claude"}}});
+    let before = boxd.calls().len();
+    {
+        let mut log = super::diagnostics::CaptureLog::default();
+        log.operation = Some("node_probe");
+        let _capture = log.capture();
+        let denied = world.post_json(VMS, &model).await;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN);
+        assert_eq!(denied.code(), "VM_MODEL_DENIED");
+        assert!(denied.text.contains("too old"), "{}", denied.text);
+        assert!(!denied.text.contains("synthetic"));
+        log.check("model", Some("model_node"));
+    }
+    let made = boxd.calls()[before..].to_vec();
+    assert!(
+        !made
+            .iter()
+            .any(|call| call.contains("Plan") || call.contains("--model-only")),
+        "{made:?}"
+    );
+    let get = json!({"action":"get","name":req["name"]});
+    let labels = world.post_json(VMS, &get).await.json()["machines"][0]["labels"].clone();
+    assert!(labels["aura.model_revision"].is_null(), "{labels}");
+    assert_eq!(labels["aura.plan"], "chatgpt");
+    // The launch's plan is still the attached one: its renewal goes through.
+    model["route"] = json!({"kind":"plan","plan":req["plan"]});
+    assert_eq!(
+        world.post_json(VMS, &model).await.json(),
+        json!({"ok":true})
+    );
+}
+
+#[tokio::test]
+async fn a_model_update_the_node_fails_is_logged_with_its_exit_status() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":receipt["machines"][0]["labels"]["aura.generation"],
+        "route":{"kind":"select","revision":0,"plan":req["plan"]}});
+    boxd.state().next_model_exit = Some(1);
+    let mut log = super::diagnostics::CaptureLog::default();
+    log.operation = Some("node_exit");
+    log.exit_code = Some(1);
+    let _capture = log.capture();
+    let denied = world.post_json(VMS, &switch).await;
+    assert_eq!(denied.code(), "VM_MODEL_DENIED");
+    assert!(denied.text.contains("selected plan"), "{}", denied.text);
+    assert!(!denied.text.contains("exit"));
+    log.check("model", Some("model_plan"));
 }

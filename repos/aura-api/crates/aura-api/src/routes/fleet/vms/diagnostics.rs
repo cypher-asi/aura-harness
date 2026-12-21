@@ -7,6 +7,9 @@ use std::time::Instant;
 pub(super) struct Diagnostic {
     pub(super) stage: &'static str,
     pub(super) operation: Option<&'static str>,
+    /// The exit status of the guest command `operation` ran, when that is
+    /// what failed: a number, never its output.
+    pub(super) exit_code: Option<i32>,
     pub(super) cleanup: &'static str,
     /// The machine the request was about, once known: a server-made name,
     /// shown in the refusal's `message` (`explain`).
@@ -18,6 +21,7 @@ impl Default for Diagnostic {
         Self {
             stage: "freshness",
             operation: None,
+            exit_code: None,
             cleanup: "none",
             vm: None,
         }
@@ -54,9 +58,10 @@ impl Diagnostic {
             ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
             ("plan_claim", "destroy_confirmed") => "VM_PLAN_CLAIM",
             ("plan_setup" | "plan_attachment" | "plan_claim", _) => "VM_PLAN_UNCONFIRMED",
-            ("model_access" | "model_plan" | "model_gateway" | "model_readiness", _) => {
-                "VM_MODEL_DENIED"
-            }
+            (
+                "model_access" | "model_plan" | "model_node" | "model_gateway" | "model_readiness",
+                _,
+            ) => "VM_MODEL_DENIED",
             ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
             (_, "destroy_confirmed") => "VM_START_FAILED",
             (_, "none") => "FLEET_REFUSED",
@@ -137,7 +142,7 @@ impl RequestLog {
         let duration_ms = self.started.elapsed().as_millis();
         let Diagnostic { stage, cleanup, .. } = diagnostic;
         if refused {
-            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, operation=diagnostic.operation, duration_ms, cleanup, "cloud_vm");
+            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, operation=diagnostic.operation, exit_code=diagnostic.exit_code, duration_ms, cleanup, "cloud_vm");
         } else {
             tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, cleanup, "cloud_vm");
         }

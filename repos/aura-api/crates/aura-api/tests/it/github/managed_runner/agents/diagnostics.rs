@@ -53,6 +53,8 @@ impl Drop for Capturing {
 #[derive(Default)]
 pub(super) struct CaptureLog {
     pub(super) operation: Option<&'static str>,
+    /// The exit status the refusal's event must carry, when it has one.
+    pub(super) exit_code: Option<i32>,
     events: Events,
     ids: HashSet<String>,
 }
@@ -110,6 +112,9 @@ impl CaptureLog {
             .unwrap();
         if let Some(operation) = self.operation {
             expected["operation"] = json!(operation);
+        }
+        if let Some(exit_code) = self.exit_code {
+            expected["exit_code"] = json!(exit_code.to_string());
         }
         expected["cleanup"] = json!(cleanup);
         expected["duration_ms"] = json!(elapsed.to_string());

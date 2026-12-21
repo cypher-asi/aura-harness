@@ -42,6 +42,9 @@ fn account_stage(stage: &str) -> Option<LaunchFailure> {
         "model_access" => model_denied("Could not verify this member’s VM allocation."),
         "model_readiness" => model_denied("The member’s VM is not running."),
         "model_plan" => model_denied("Could not verify or renew the selected plan for this VM."),
+        "model_node" => model_denied(
+            "The node on this VM is too old to select a model. Start this member on a new VM.",
+        ),
         "model_gateway" => model_denied("Could not issue a Gateway grant. Try again later."),
         _ => return None,
     })
