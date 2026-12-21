@@ -21,6 +21,7 @@ mod ime;
 mod inbox;
 mod pacing;
 mod picker;
+mod stalls;
 
 use super::keys::Press;
 use super::screen::{Screen, Showing};
@@ -83,6 +84,7 @@ pub enum Wake {
 struct Handler {
     shell: Shell,
     pacer: Pacer,
+    recorder: stalls::Recorder,
     proxy: EventLoopProxy<Wake>,
     window: Option<Arc<Window>>,
     screen: Option<Screen>,
@@ -135,6 +137,7 @@ pub fn run(
     shell.set_terminal_waker(&terminal_waker(move |wake| waker.send_event(wake).is_ok()));
     let mut handler = Handler {
         shell,
+        recorder: stalls::Recorder::start(),
         pacer: Pacer::new(Intake::new(inbox), pace(REFRESH)),
         proxy,
         window: None,
@@ -174,6 +177,55 @@ fn pace(millihertz: u32) -> Duration {
 }
 
 impl Handler {
+    fn dispatch(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.fit(),
+            WindowEvent::Focused(focused) => self.shell.focused(focused, Instant::now()),
+            WindowEvent::Occluded(hidden) => {
+                self.recorder.visibility(hidden);
+                self.pacer.occluded(hidden);
+            }
+            WindowEvent::RedrawRequested => self.redraw(event_loop),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.shell.modifiers_changed(modifiers.state());
+            }
+            // Not the keys that were down when the window got the
+            // keyboard, which the system makes up presses for.
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state.is_pressed() => {
+                let press = Press {
+                    plain: event.key_without_modifiers(),
+                    text: event.text_with_all_modifiers().map(SmolStr::new),
+                    key: event.logical_key,
+                };
+                self.shell.key_from_window(&press, Instant::now());
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            WindowEvent::CursorMoved { position, .. } => {
+                self.shell
+                    .pointer_moved(Point::new(position.x as f32, position.y as f32));
+            }
+            WindowEvent::CursorLeft { .. } => self.shell.pointer_left(),
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.shell
+                    .button(button, state.is_pressed(), Instant::now());
+            }
+            WindowEvent::DroppedFile(path) => self.shell.path_dropped(&path),
+            WindowEvent::Ime(ime) => ime::heard(&mut self.shell, ime, Instant::now()),
+            WindowEvent::MouseWheel { delta, .. } => self.shell.wheel(delta, Instant::now()),
+            #[allow(clippy::cast_possible_truncation)]
+            WindowEvent::PinchGesture { delta, .. } => self.shell.pinch(delta as f32),
+            _ => {}
+        }
+    }
+
+    // Keys heard raw: on X11 the Escape an input method takes, which
+    // may end its composition without it saying so.
+
     fn open(&mut self, event_loop: &ActiveEventLoop) -> anyhow::Result<()> {
         let attributes = Window::default_attributes()
             .with_title(TITLE)
@@ -226,7 +278,13 @@ impl Handler {
         let show = |scene: &Scene| {
             text::with(|text| screen.render(scene, text, || window.pre_present_notify()))
         };
-        if let Some(showing) = self.pacer.frame(&mut self.shell, show) {
+        let result = self.pacer.frame(&mut self.shell, show);
+        self.recorder.frame(
+            self.shell.stats().last,
+            matches!(screen, Screen::Gpu(_)),
+            matches!(result, Some(Ok(Showing::Done(_) | Showing::Handed))),
+        );
+        if let Some(showing) = result {
             self.showing(showing, event_loop);
         }
     }
@@ -235,6 +293,7 @@ impl Handler {
     fn showing(&mut self, showing: anyhow::Result<Showing>, event_loop: &ActiveEventLoop) {
         match showing {
             Ok(Showing::Done(took)) => {
+                self.recorder.shown(took);
                 self.pacer.stale = false;
                 self.shell.stats().shown(Some(took));
             }
@@ -344,6 +403,7 @@ impl ApplicationHandler<Wake> for Handler {
                 }
                 match showing {
                     Ok(Showing::Done(took)) => {
+                        self.recorder.shown(took);
                         self.pacer.stale = false;
                         self.shell.stats().shown_away(took);
                     }
@@ -366,58 +426,17 @@ impl ApplicationHandler<Wake> for Handler {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        self.pacer.heard(&event);
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.fit(),
-            WindowEvent::Focused(focused) => self.shell.focused(focused, Instant::now()),
-            // Uncovered: what was drawn while it was hidden may never
-            // have been shown.
-            WindowEvent::Occluded(false) => {
-                self.pacer.stale = true;
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-            }
-            WindowEvent::RedrawRequested => self.redraw(event_loop),
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.shell.modifiers_changed(modifiers.state());
-            }
-            // Not the keys that were down when the window got the
-            // keyboard, which the system makes up presses for.
-            WindowEvent::KeyboardInput {
-                event,
-                is_synthetic: false,
-                ..
-            } if event.state.is_pressed() => {
-                let press = Press {
-                    plain: event.key_without_modifiers(),
-                    text: event.text_with_all_modifiers().map(SmolStr::new),
-                    key: event.logical_key,
-                };
-                self.shell.key_from_window(&press, Instant::now());
-            }
-            #[allow(clippy::cast_possible_truncation)]
-            WindowEvent::CursorMoved { position, .. } => {
-                self.shell
-                    .pointer_moved(Point::new(position.x as f32, position.y as f32));
-            }
-            WindowEvent::CursorLeft { .. } => self.shell.pointer_left(),
-            WindowEvent::MouseInput { state, button, .. } => {
-                self.shell
-                    .button(button, state.is_pressed(), Instant::now());
-            }
-            WindowEvent::DroppedFile(path) => self.shell.path_dropped(&path),
-            WindowEvent::Ime(ime) => ime::heard(&mut self.shell, ime, Instant::now()),
-            WindowEvent::MouseWheel { delta, .. } => self.shell.wheel(delta, Instant::now()),
-            #[allow(clippy::cast_possible_truncation)]
-            WindowEvent::PinchGesture { delta, .. } => self.shell.pinch(delta as f32),
-            _ => {}
+        let input = self.pacer.heard(&event).then(Instant::now);
+        self.dispatch(event_loop, event);
+        if let Some(start) = input {
+            self.recorder.dispatch(start, self.shell.dirty());
         }
     }
 
-    // Keys heard raw: on X11 the Escape an input method takes, which
-    // may end its composition without it saying so.
+    fn new_events(&mut self, _: &ActiveEventLoop, _: winit::event::StartCause) {
+        self.recorder.wake();
+    }
+
     fn device_event(
         &mut self,
         _event_loop: &ActiveEventLoop,
@@ -434,6 +453,7 @@ impl ApplicationHandler<Wake> for Handler {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = self.pacer.catch_up(&mut self.shell);
+        self.pacer.record_drain(&self.recorder);
         self.act(event_loop);
         // A frame still being shown says when it is, which wakes the loop
         // for the next.
@@ -450,6 +470,7 @@ impl ApplicationHandler<Wake> for Handler {
             }
             self.ime.follow(window, &mut self.shell);
         }
+        self.recorder.sleep(wake_at);
         event_loop.set_control_flow(ControlFlow::WaitUntil(wake_at));
     }
 

@@ -104,15 +104,11 @@ impl Shell {
     /// notice on screen is due to go or an unanswered Escape ends a
     /// composition.
     pub fn deadline(&self, now: Instant) -> Instant {
-        let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
-        let mut tick = self.ticked + TICK * ticks;
+        let mut tick = self.background_deadline();
         if self.animating() {
             tick = tick.min(self.animated + ANIMATION);
         }
         if let Some(due) = self.tabs.front().tui.notice_due().filter(|&due| due > now) {
-            tick = tick.min(due);
-        }
-        if let Some(due) = self.ime_cancel_due() {
             tick = tick.min(due);
         }
         if !self.blinking() {
@@ -121,6 +117,17 @@ impl Shell {
         let since = now.saturating_duration_since(self.blink_from).as_millis();
         let edges = u32::try_from(since / BLINK.as_millis() + 1).unwrap_or(u32::MAX);
         tick.min(self.blink_from + BLINK.saturating_mul(edges))
+    }
+
+    /// Keep model ticks, file watching and composition timeouts going
+    /// behind other windows, without waking for animation or blink.
+    pub(super) fn background_deadline(&self) -> Instant {
+        let ticks = if self.busy() { 1 } else { IDLE_REDRAW_TICKS };
+        let mut tick = self.ticked + TICK * ticks;
+        if let Some(due) = self.ime_cancel_due() {
+            tick = tick.min(due);
+        }
+        tick
     }
 
     /// What a frame keeps of the last one: whether only the chat slid, so

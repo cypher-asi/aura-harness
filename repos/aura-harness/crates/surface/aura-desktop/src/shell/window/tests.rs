@@ -337,3 +337,30 @@ async fn commands_left_for_want_of_time_wake_the_loop_at_once() {
     drop(tx);
     pump.await.unwrap();
 }
+
+#[test]
+fn hidden_streams_keep_the_final_text_without_frames_until_reveal() {
+    let mut stage = stage();
+    let mut pacing = pacer();
+    let now = pacing.catch_up(&mut stage.shell);
+    assert!(pacing.next(&stage.shell, now, true).1);
+    pacing.occluded(true);
+    assert!(pacing.frame(&mut stage.shell, shown()).is_none());
+    stage.shell.commands([
+        UiCommand::TurnStarted {
+            prompt: Some(aura_ui::events::ShownPrompt::user("go")),
+        },
+        UiCommand::StartStreaming,
+    ]);
+    for _ in 0..100 {
+        stage.shell.commands([UiCommand::AppendText("abc".into())]);
+        let now = pacing.catch_up(&mut stage.shell);
+        assert!(!pacing.next(&stage.shell, now, true).1);
+    }
+    pacing.occluded(false);
+    assert!(!pacing.next(&stage.shell, now, false).1);
+    assert!(pacing.next(&stage.shell, now, true).1);
+    assert!(!pacing.next(&stage.shell, now, true).1);
+    assert!(pacing.frame(&mut stage.shell, shown()).is_some());
+    assert_eq!(chat(&stage), ["go".to_owned(), "abc".repeat(100)]);
+}

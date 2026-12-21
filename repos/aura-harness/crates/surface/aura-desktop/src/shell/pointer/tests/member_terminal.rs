@@ -132,6 +132,11 @@ fn a_members_terminal_runs_the_line_on_its_machine_not_as_a_message() {
 #[test]
 fn a_cloud_members_terminal_draws_the_folder_its_cd_moved_to() {
     let mut stage = channel_stage(true);
+    // The assertion below checks a single prompt line, including the host.
+    stage
+        .shell
+        .resized(crate::geom::Size::new(2200.0, 860.0), 1.0);
+    stage.draw();
     click_under(&mut stage, "Agent m2");
     stage.shell.commands([
         UiCommand::SetActiveAgent("m2".into()),
