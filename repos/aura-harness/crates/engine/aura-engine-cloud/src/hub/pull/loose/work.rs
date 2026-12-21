@@ -28,7 +28,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::{blocking, failed_as, missing, object_part, Reading, MAX_OBJECT_BYTES};
-use crate::delta::loose::{peek, ObjectKind, Scratch};
+use crate::delta::loose::{peek, ObjectKind, Scratch, PEEK_BYTES};
 use crate::delta::BRANCH_BUNDLE_LIMIT;
 use crate::hub::node_client::{NodeClient, MAX_FILE_PART};
 use crate::workspace::is_object_id;
@@ -38,6 +38,10 @@ use crate::{CloudError, CloudResult};
 /// objects whole, and for any to say what it is and how large, so a file
 /// that will be left on the machine costs one small read each time.
 const FIRST_PART: u64 = 64 * 1024;
+
+// `stays` peeks at the first part: a shorter one would read every large
+// file whole instead of leaving it on the machine.
+const _: () = assert!(FIRST_PART >= PEEK_BYTES as u64);
 
 /// What a read for a checkpoint is called in its failures.
 const OP: &str = "read the workspace's work";
