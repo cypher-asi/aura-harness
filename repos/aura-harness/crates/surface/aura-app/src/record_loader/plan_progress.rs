@@ -8,15 +8,15 @@
 //! rebuilt from it, for plans written long ago as for the one under way.
 //!
 //! The record is replayed oldest first. A successful `create_plan` makes
-//! its plan the one the agent works on; each successful `todo_write`
-//! changes the agent's list as the tool did ([`apply_todo_write`]), and
+//! its plan the one the agent works on; writes, assignments and reports
+//! change the list as on the node, and
 //! the list it leaves is that plan's, as long as it shares a todo with the
 //! plan (a list left over from earlier work is not). Only the newest
 //! [`PLAN_SCAN_LIMIT`] entries are read: plans written before them are
 //! left as their files have them.
 
 use super::*;
-use aura_exec_tools::todo::{apply_todo_write, TodoItem};
+use aura_exec_tools::todo::{apply_reports, TodoItem};
 
 /// Entries at the end of a record read for its plans' progress.
 pub const PLAN_SCAN_LIMIT: usize = 4_000;
@@ -56,6 +56,31 @@ struct Written {
 }
 
 impl Written {
+    /// Replacing the list does not reset omitted plan steps. Keep the
+    /// last explicit state for each plan id, not a prefix of closed steps.
+    fn follow(&self, steps: &mut Vec<TodoItem>, list: &[TodoItem]) {
+        if self.todos.is_empty() {
+            *steps = list.to_vec();
+            return;
+        }
+        for (id, content) in &self.todos {
+            let Some(item) = list
+                .iter()
+                .find(|t| t.id == *id)
+                .or_else(|| list.iter().find(|t| t.content.trim() == content.trim()))
+            else {
+                continue;
+            };
+            let mut step = item.clone();
+            step.id.clone_from(id);
+            if let Some(old) = steps.iter_mut().find(|t| t.id == *id) {
+                *old = step;
+            } else {
+                steps.push(step);
+            }
+        }
+    }
+
     /// Whether `list` works on this plan: it holds one of its todos, by id
     /// or by content. A plan whose todos the call didn't give takes any.
     fn shares_a_todo(&self, list: &[TodoItem]) -> bool {
@@ -99,25 +124,38 @@ pub fn recorded_plan_lists(entries: &[RecordEntry]) -> HashMap<String, Vec<TodoI
     let mut lists = HashMap::new();
     let mut list: Vec<TodoItem> = Vec::new();
     let mut plan: Option<Written> = None;
-    let executions = entries
-        .iter()
-        .filter(|entry| entry.tx.tx_type == TransactionType::ToolExecution)
-        .filter_map(tool_execution)
-        .filter(|execution| !execution.is_error && execution.decision == ToolGateVerdict::Approved);
-    for execution in executions {
-        if let Some(wrote) = written(&execution) {
-            plan = Some(wrote);
-            continue;
-        }
-        if execution.tool != TODO_WRITE_TOOL_NAME {
-            continue;
-        }
-        let Ok(next) = apply_todo_write(&list, &execution.args) else {
-            continue;
+    for entry in entries {
+        let next = match entry.tx.tx_type {
+            TransactionType::UserPrompt => apply_reports(&list, &format::prompt_text(&entry.tx)),
+            TransactionType::ToolExecution => {
+                let Some(call) =
+                    tool_execution(entry).filter(|c| c.decision == ToolGateVerdict::Approved)
+                else {
+                    continue;
+                };
+                if !call.is_error {
+                    if let Some(wrote) = written(&call) {
+                        plan = Some(wrote);
+                        continue;
+                    }
+                }
+                crate::event_loop::agents::replay_todo_call(
+                    &list,
+                    &call.tool,
+                    &call.args,
+                    call.result.as_deref().unwrap_or_default(),
+                    call.is_error,
+                )
+            }
+            _ => None,
         };
+        let Some(next) = next else { continue };
         list = next;
         if let Some(plan) = plan.as_ref().filter(|plan| plan.shares_a_todo(&list)) {
-            lists.insert(plan.path.clone(), list.clone());
+            let steps = lists
+                .entry(plan.path.clone())
+                .or_insert_with(Vec::<TodoItem>::new);
+            plan.follow(steps, &list);
         }
     }
     lists

@@ -23,19 +23,37 @@ impl App {
             UiCommand::SetPlan(plan) => self.cmd_set_plan(plan),
             UiCommand::SetPlans(plans) => {
                 for plan in &plans {
-                    self.follow_open_plan(plan);
+                    self.follow_listed_steps(plan);
                 }
                 self.task_list.set_plans(plans);
             }
             UiCommand::SetTasks(tasks) => self.task_list.set_tasks(tasks),
             UiCommand::UpsertTask(task) => self.task_list.upsert(task),
             UiCommand::UpsertPlan(plan) => {
-                self.follow_open_plan(&plan);
+                self.follow_listed_steps(&plan);
                 self.task_list.upsert_plan(plan);
             }
             other => return Some(other),
         }
         None
+    }
+
+    /// Chat cards prefer the strip over the drawer. Keep its steps current
+    /// without dropping strip-only metadata such as the factory stage.
+    fn follow_listed_steps(&mut self, plan: &PlanView) {
+        self.follow_open_plan(plan);
+        if let Some(active) = self
+            .account
+            .active_plan
+            .as_mut()
+            .filter(|p| p.path == plan.path)
+        {
+            if active.todos != plan.todos {
+                active.todos.clone_from(&plan.todos);
+                active.step = plan.step;
+                self.note_plan();
+            }
+        }
     }
 
     /// Point the Sandbox tree at `root`. A tree held for it already, as

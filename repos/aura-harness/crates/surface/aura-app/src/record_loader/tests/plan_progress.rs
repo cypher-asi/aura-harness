@@ -122,3 +122,55 @@ fn failed_or_refused_calls_change_nothing() {
     let lists = recorded_plan_lists(&record);
     assert_eq!(statuses(&lists[AUTH]), [("table", TodoStatus::Pending)]);
 }
+
+#[test]
+fn replay_preserves_parallel_reports_across_partial_replacements() {
+    use aura_exec_tools::todo::task_report_line;
+    use TodoStatus::{Completed, InProgress, Pending};
+    let mut record = entries(vec![
+        create_plan(AUTH, &[("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]),
+        todo_write(
+            false,
+            &json!([
+                {"id":"a","content":"A"},{"id":"b","content":"B"},
+                {"id":"c","content":"C","status":"in_progress"},{"id":"d","content":"D"}
+            ]),
+        ),
+        call(
+            "task",
+            json!({"todo_id":"b","spawn_mode":"detached"}),
+            "queued",
+        ),
+        text_tx(
+            AgentId::generate(),
+            TransactionType::UserPrompt,
+            &task_report_line("b", true, None),
+        ),
+        call("task", json!({"todo_id":"d"}), "done"),
+        todo_write(
+            false,
+            &json!([{"id":"c","content":"C","status":"in_progress"}]),
+        ),
+    ]);
+    let lists = recorded_plan_lists(&record);
+    assert_eq!(
+        statuses(&lists[AUTH]),
+        [
+            ("a", Pending),
+            ("b", Completed),
+            ("c", InProgress),
+            ("d", Completed)
+        ]
+    );
+    record.truncate(3);
+    let lists = recorded_plan_lists(&record);
+    assert_eq!(
+        statuses(&lists[AUTH]),
+        [
+            ("a", Pending),
+            ("b", InProgress),
+            ("c", InProgress),
+            ("d", Pending)
+        ]
+    );
+}

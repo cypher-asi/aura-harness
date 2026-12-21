@@ -110,7 +110,8 @@ fn after_cd_the_typed_line_keeps_its_prompt_and_the_next_names_the_new_folder() 
     });
     app.process_command(UiCommand::Complete);
 
-    let rows = render_rows(&mut app, 120);
+    // Leave room for long cloud VM hostnames so the prompt stays on one row.
+    let rows = render_rows(&mut app, 220);
     let screen = rows.join("\n");
     let typed = rows
         .iter()

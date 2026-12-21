@@ -6,7 +6,8 @@ use aura_exec_merge_queue::QueuedPush;
 use aura_exec_tools::plan_tools::{
     plan_path_from_output, PlanFile, PlanMeta, PlanTodo, CREATE_PLAN_TOOL_NAME,
 };
-use aura_exec_tools::todo::{apply_todo_write, TodoItem, TODO_WRITE_TOOL_NAME};
+#[cfg(test)]
+use aura_exec_tools::todo::TODO_WRITE_TOOL_NAME;
 use aura_model::{ContentBlock, Message, Role, ToolResultContent};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -160,24 +161,8 @@ pub(crate) fn plan_of_call(input: &serde_json::Value) -> Option<PlanFile> {
     })
 }
 
-/// The todo list the last turn in `messages`, started with `prompt`, left
-/// with its `todo_write` calls, replayed from an empty list; `None` when
-/// it made none. A `merge` call on a list the turn did not start shows
-/// the items it names.
-pub(crate) fn todo_list(messages: &[Message], prompt: Option<&str>) -> Option<Vec<TodoItem>> {
-    let start = turn_start(messages, prompt);
-    let mut list: Option<Vec<TodoItem>> = None;
-    for call in tool_calls_from(messages, start) {
-        if call.name != TODO_WRITE_TOOL_NAME {
-            continue;
-        }
-        let current = list.as_deref().unwrap_or_default();
-        if let Ok(next) = apply_todo_write(current, call.input) {
-            list = Some(next);
-        }
-    }
-    list
-}
+mod todos;
+pub(crate) use todos::todo_list;
 
 /// The plan the last turn in `messages`, started with `prompt`, wrote
 /// with `create_plan`, if any.
@@ -451,7 +436,11 @@ mod tests {
     #[test]
     fn the_turns_todo_list_replays_its_todo_writes() {
         let mut messages = vec![text(Role::User, "build")];
-        assert_eq!(todo_list(&messages, None), None, "no todo_write");
+        assert_eq!(
+            todo_list(&messages, None, Vec::new()),
+            None,
+            "no todo_write"
+        );
         let full = serde_json::json!({"todos": [
             {"id": "read", "content": "Read it", "status": "completed"},
             {"id": "fix", "content": "Fix it", "status": "in_progress"}
@@ -460,7 +449,7 @@ mod tests {
         let merge =
             serde_json::json!({"merge": true, "todos": [{"id": "fix", "status": "completed"}]});
         messages.extend(call_with("2", TODO_WRITE_TOOL_NAME, merge, "ok"));
-        let list = todo_list(&messages, None).expect("a list");
+        let list = todo_list(&messages, None, Vec::new()).expect("a list");
         assert_eq!(list.len(), 2);
         assert!(list.iter().all(|item| item.status.is_closed()), "{list:?}");
     }
