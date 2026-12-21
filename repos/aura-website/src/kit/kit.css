@@ -1,0 +1,56 @@
+html:has(.kit), body:has(.kit) { overflow: visible; height: auto; }
+.kit {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 64px);
+  max-width: 1500px;
+  padding: 0 3vw;
+  margin: auto;
+  font: 14px/1.5 var(--aura-font-mono);
+}
+.kit a { text-decoration: none; }
+.kit a:hover, .kit nav a:nth-child(2), .kit-meta, .kit-files a { color: var(--aura-accent); }
+.kit nav {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: auto;
+  padding: 24px 12px 24px 0;
+  border-right: 1px solid var(--aura-line);
+}
+.kit nav a { display: flex; gap: 12px; padding: 7px; font-size: 13px; }
+.kit nav a:hover { background: var(--aura-hover); }
+.kit nav a:nth-child(2) { margin: 12px 0; font-size: 17px; }
+.kit nav span, .kit small, .kit-colors span, .kit-meta a { color: var(--aura-text-secondary); }
+.kit main { min-width: 0; }
+.kit main > header { padding-top: 42px; }
+.kit main > section { padding: 32px 0 52px; border-top: 1px solid var(--aura-line); }
+.kit h1, .kit h2 { margin: 8px 0; line-height: 1.2; }
+.kit h1 { font-size: clamp(36px, 5vw, 62px); letter-spacing: -.06em; }
+.kit h2 { font-size: clamp(24px, 3vw, 34px); letter-spacing: -.04em; }
+.kit-meta { display: flex; justify-content: space-between; text-transform: uppercase; font-size: 13px; }
+.kit main > :is(section, header) > p, .kit-rules dd { font: 16px/1.65 Inter, sans-serif; max-width: 76ch; margin: 0; }
+.kit main > :is(section, header) > p { margin: 14px 0 24px; }
+.kit-files, .kit-files div { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.kit-files { gap: 16px 32px; }
+.kit-files button { color: inherit; background: var(--aura-surface); font: inherit; border: 1px solid var(--aura-line); cursor: pointer; padding: 10px; }
+.kit-files button:hover { border-color: var(--aura-accent); }
+.kit header [role=status] { min-height: 42px; padding-top: 6px; }
+.kit-colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 242px), 1fr)); gap: 4px 16px; }
+.kit-colors div { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.kit-colors i { width: 32px; height: 32px; border: 1px solid var(--aura-line); }
+.kit-colors span { margin-left: auto; }
+.kit-rules { margin: 24px 0 16px; }
+.kit-rules > div { border-top: 1px solid var(--aura-selected); display: grid; grid-template-columns: 21% 1fr; gap: 20px; padding: 16px 0; }
+.kit-rules dt { padding-top: 2px; color: var(--aura-text-secondary); }
+.kit small, .kit-rules { overflow-wrap: anywhere; }
+.kit small { font-size: 12px; }
+@media (max-width: 940px) {
+  .kit { display: block; padding: 0 16px; }
+  .kit nav { position: relative; height: auto; max-height: 28dvh; border: 1px solid var(--aura-line); padding: 4px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+  .kit nav a:nth-child(2) { margin: 0; font-size: 13px; }
+  .kit main > header { padding-top: 20px; }
+}
+@media (max-width: 650px) {
+  .kit-rules > div { grid-template-columns: 1fr; gap: 6px; }
+}

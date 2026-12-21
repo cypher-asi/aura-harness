@@ -5,7 +5,7 @@
 // title, description, canonical address and preview tags. dist/404.html is
 // HOME too: the app shows HOME for a path it does not know. Also writes
 // dist/sitemap.xml and dist/robots.txt, then removes the server bundle.
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -33,7 +33,17 @@ for (const { id } of server.SECTIONS) {
   }
 }
 
-const urls = server.SECTIONS.map(({ id }) => `  <url><loc>${server.pageUrl(id)}</loc></url>`)
+const docs = join(dist, 'docs')
+await mkdir(docs, { recursive: true })
+const kit = template
+  .replace(HEAD, () => server.kitHead())
+  .replace(ROOT, () => `<div id="root">${server.renderKit()}</div>`)
+await writeFile(join(docs, 'ui-kit.html'), kit)
+await writeFile(join(docs, 'aura-ui-kit.md'), server.markdown)
+await writeFile(join(docs, 'aura-tokens.json'), server.json)
+
+const urls = [...server.SECTIONS.map(({ id }) => server.pageUrl(id)), server.kitUrl]
+  .map((url) => `  <url><loc>${url}</loc></url>`)
 await writeFile(
   join(dist, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
