@@ -168,8 +168,14 @@
 # merge picked: it checks out the target and sets `AURA_QUEUE_TIP` to the
 # merge commit, so the changed files are `AURA_QUEUE_BASE..AURA_QUEUE_TIP`
 # instead of `..HEAD`, and `AURA_QUEUE_TESTS` to the failing tests' names
-# (space-separated), so the harness's test check runs only those, exactly
-# (no doctests).
+# (space-separated), so every project's test check runs only those,
+# exactly (no doctests): the harness's, the fragment check, and the
+# gateway's, aura-db's, zui's and aura-api's (`cargo test ... -- --exact
+# <names>`, where a project without them runs none and passes). Before,
+# only the harness's were narrowed: an entry changing a file at the top
+# reran every other project's whole suite on the target, and a flaky
+# aura-api test failing there read as the target failing the changelog
+# test on its own.
 #
 # The gateway's check is skipped while `repos/aura-gateway/Cargo.toml` doesn't exist.
 #
@@ -511,6 +517,20 @@ nextest_only() {
     return 0
 }
 
+# The libtest arguments that run exactly the tests `AURA_QUEUE_TESTS`
+# names, one per line (`--`, `--exact`, then each name); nothing when it
+# names none. Every project's `cargo test` takes them, so a diagnosis
+# rerun runs only those tests everywhere: a project without them runs
+# none and passes, instead of running its whole suite, where a flaky
+# test of its own would fail the rerun for tests nobody asked about.
+only_named() {
+    local names=()
+    read -ra names <<<"${AURA_QUEUE_TESTS:-}"
+    [[ ${#names[@]} -gt 0 ]] || return 0
+    printf -- '--\n--exact\n'
+    printf '%s\n' "${names[@]}"
+}
+
 # Run `$check` in the harness over the crates `$@` picks.
 check_harness() {
     local all=() only=()
@@ -523,8 +543,8 @@ check_harness() {
             mapfile -t only < <(nextest_only)
             run cargo nextest run "${LINTED[@]}" --no-tests=pass "$@" "${only[@]}"
         else
-            read -ra only <<<"$AURA_QUEUE_TESTS"
-            run cargo test "${LINTED[@]}" "$@" -- --exact "${only[@]}"
+            mapfile -t only < <(only_named)
+            run cargo test "${LINTED[@]}" "$@" "${only[@]}"
         fi
     elif uses_nextest; then
         run cargo nextest run "${LINTED[@]}" --no-tests=pass "${all[@]}" "$@"
@@ -636,7 +656,11 @@ check_fragments() {
     if [[ "$check" == build ]]; then
         run cargo_build cargo build "${LINTED[@]}" -p "$ROOT_CRATE" --test it
     else
-        run cargo test "${LINTED[@]}" -p "$ROOT_CRATE" --test it changelog_fragments::
+        # In a diagnosis rerun `--exact` makes the filter match nothing
+        # of its own, so only the named tests run.
+        local only=()
+        mapfile -t only < <(only_named)
+        run cargo test "${LINTED[@]}" -p "$ROOT_CRATE" --test it changelog_fragments:: "${only[@]}"
     fi
 }
 
@@ -1226,17 +1250,22 @@ if $harness; then
     fi
 fi
 
+# The other projects' test checks run only the named tests in a diagnosis
+# rerun, as the harness's do (`only_named`).
+named=()
+[[ "$check" == test ]] && mapfile -t named < <(only_named)
+
 if $gateway; then
     if [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=("$BUILD_TARGETS")
         all+=("${LINTED[@]}")
-        echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
+        echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace${named[*]:+ ${named[*]}}"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
         else
-            cargo test "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
+            cargo test "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace "${named[@]}"
         fi
     else
         echo "queue-check: gateway: no ${GATEWAY_DIR}/Cargo.toml yet; skipped"
@@ -1249,11 +1278,11 @@ if $db; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=("$BUILD_TARGETS")
         all+=("${LINTED[@]}")
-        echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
+        echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace${named[*]:+ ${named[*]}}"
         if [[ "$check" == build ]]; then
             cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
         else
-            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
+            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace "${named[@]}"
         fi
     else
         echo "queue-check: aura-db: no ${DB_DIR}/Cargo.toml yet; skipped"
@@ -1270,11 +1299,11 @@ if $zui; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=("$BUILD_TARGETS")
         all+=("${LINTED[@]}")
-        echo "queue-check: zui: cargo $check ${all[*]:+${all[*]} }--manifest-path $ZUI_DIR/Cargo.toml --workspace"
+        echo "queue-check: zui: cargo $check ${all[*]:+${all[*]} }--manifest-path $ZUI_DIR/Cargo.toml --workspace${named[*]:+ ${named[*]}}"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
         else
-            cargo test "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
+            cargo test "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace "${named[@]}"
         fi
     else
         echo "queue-check: zui: no ${ZUI_DIR}/Cargo.toml yet; skipped"
@@ -1291,11 +1320,11 @@ if $api; then
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=("$BUILD_TARGETS")
         all+=("${LINTED[@]}")
-        echo "queue-check: aura-api: cargo $check ${all[*]:+${all[*]} }--manifest-path $API_DIR/Cargo.toml --workspace"
+        echo "queue-check: aura-api: cargo $check ${all[*]:+${all[*]} }--manifest-path $API_DIR/Cargo.toml --workspace${named[*]:+ ${named[*]}}"
         if [[ "$check" == build ]]; then
             cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace
         else
-            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace
+            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace "${named[@]}"
         fi
     else
         echo "queue-check: aura-api: no ${API_DIR}/Cargo.toml yet; skipped"
