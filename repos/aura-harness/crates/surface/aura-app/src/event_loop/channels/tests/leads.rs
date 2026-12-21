@@ -115,6 +115,8 @@ fn a_lead_gets_the_lead_tools_and_is_never_a_subagent() {
     );
     assert!(!names.contains(&"queue_cancel"), "{names:?}");
     assert!(!names.contains(&"run_command"), "{names:?}");
+    assert!(!names.contains(&"read_file"));
+    assert!(!names.contains(&"search_code"));
     assert!(!names.contains(&"queue_runner"), "{names:?}");
     assert!(!names.contains(&"local_git"), "{names:?}");
 

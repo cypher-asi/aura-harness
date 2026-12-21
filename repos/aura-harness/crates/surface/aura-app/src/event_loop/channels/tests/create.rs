@@ -102,7 +102,7 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
     );
     assert!(prompt.contains("in <members_now>"), "{prompt}");
     for rule in [
-        "You don't do the work",
+        "Answer questions and follow-ups directly",
         "with `assign`",
         "never how to do it",
         "subagents included, is its own call",
