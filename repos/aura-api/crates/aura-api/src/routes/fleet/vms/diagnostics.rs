@@ -6,6 +6,7 @@ use std::time::Instant;
 
 pub(super) struct Diagnostic {
     pub(super) stage: &'static str,
+    pub(super) operation: Option<&'static str>,
     pub(super) cleanup: &'static str,
     /// The machine the request was about, once known: a server-made name,
     /// shown in the refusal's `message` (`explain`).
@@ -16,6 +17,7 @@ impl Default for Diagnostic {
     fn default() -> Self {
         Self {
             stage: "freshness",
+            operation: None,
             cleanup: "none",
             vm: None,
         }
@@ -135,7 +137,7 @@ impl RequestLog {
         let duration_ms = self.started.elapsed().as_millis();
         let Diagnostic { stage, cleanup, .. } = diagnostic;
         if refused {
-            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, duration_ms, cleanup, "cloud_vm");
+            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, operation=diagnostic.operation, duration_ms, cleanup, "cloud_vm");
         } else {
             tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, cleanup, "cloud_vm");
         }
