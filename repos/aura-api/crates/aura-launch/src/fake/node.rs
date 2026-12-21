@@ -38,6 +38,8 @@ pub struct Script {
     pub answer: Option<Option<NodeAnswer>>,
     /// Every claim's node id and token hash, in order.
     pub claims: Vec<(String, String)>,
+    /// Number of plan templates submitted with each claim.
+    pub claim_plan_counts: Vec<usize>,
 }
 
 impl ScriptedNode {
@@ -52,6 +54,7 @@ impl ScriptedNode {
             log: "aura-node listening on 0.0.0.0:8080\n".into(),
             answer: None,
             claims: Vec::new(),
+            claim_plan_counts: Vec::new(),
         })))
     }
 
@@ -94,6 +97,7 @@ impl NodeHandler for ScriptedNode {
         script
             .claims
             .push((claim.node_id.clone(), claim.node_token.hash().to_hex()));
+        script.claim_plan_counts.push(claim.plans.len());
         if let Some(answer) = &script.answer {
             return answer.clone();
         }

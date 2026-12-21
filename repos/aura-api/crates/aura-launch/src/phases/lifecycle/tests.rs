@@ -236,3 +236,47 @@ async fn invalid_reclaim_features_do_not_replace_the_ready_node() {
     assert!(!failure.message.contains("private value"));
     assert_eq!(f.launch(id).body, before.body);
 }
+
+#[tokio::test]
+async fn reclaim_never_replays_a_superseded_launch_plan() {
+    let mut f = Fixture::new();
+    f.plan = Some(crate::wire::PlanAccess::Claude {
+        access_token: "fixture".into(),
+    });
+    let id = ready(&f).await;
+    reclaim(f.env(), &claim_again(2), &f.owner()).await.unwrap();
+    for revision in ["1", "2"] {
+        {
+            let mut state = f.provider.state();
+            let labels = &mut state.vms.get_mut(BASE).unwrap().labels;
+            labels.insert("aura.model_revision".into(), revision.into());
+            if revision == "2" {
+                labels.remove("aura.plan");
+            }
+        }
+        reclaim(f.env(), &claim_again(3), &f.owner()).await.unwrap();
+    }
+    assert_eq!(f.node.script().claim_plan_counts, [1, 1, 0, 0]);
+    assert_eq!(f.launch(id).body.plan_templates.len(), 1);
+}
+
+#[tokio::test]
+async fn invalid_model_revision_blocks_reclaim_before_exec() {
+    let f = Fixture::new();
+    ready(&f).await;
+    for invalid in ["0", "01", "-1", "broken", "18446744073709551616"] {
+        f.provider
+            .state()
+            .vms
+            .get_mut(BASE)
+            .unwrap()
+            .labels
+            .insert("aura.model_revision".into(), invalid.into());
+        let Err(Failed::Launch(failure)) = reclaim(f.env(), &claim_again(2), &f.owner()).await
+        else {
+            panic!("accepted {invalid}")
+        };
+        assert_eq!(failure.code, Code::SlotConflict);
+    }
+    assert_eq!(f.node.script().claims.len(), 1);
+}
