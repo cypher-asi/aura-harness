@@ -93,8 +93,33 @@ pub(super) async fn claim(
         5,
     )
     .await?;
-    if !out.success() || out.stdout.len() > MAX_ANSWER {
-        return Ok(None);
+    match decode_claim(&out) {
+        Ok(answer) => Ok(Some(answer)),
+        Err(reason) => {
+            // Neither stream nor the JSON error is safe to log.
+            tracing::warn!(vm = %claim.node_id, ?reason, "node claim produced no usable receipt");
+            Ok(None)
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReceiptError {
+    CommandFailed,
+    Empty,
+    Oversized,
+    Undecodable,
+}
+
+fn decode_claim(out: &ExecOut) -> Result<NodeAnswer, ReceiptError> {
+    if !out.success() {
+        return Err(ReceiptError::CommandFailed);
+    }
+    if out.stdout.is_empty() {
+        return Err(ReceiptError::Empty);
+    }
+    if out.stdout.len() > MAX_ANSWER {
+        return Err(ReceiptError::Oversized);
     }
     #[derive(serde::Deserialize)]
     struct Answer {
@@ -109,9 +134,9 @@ pub(super) async fn claim(
         features: Vec<String>,
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(&out.stdout) else {
-        return Ok(None);
+        return Err(ReceiptError::Undecodable);
     };
-    Ok(Some(NodeAnswer {
+    Ok(NodeAnswer {
         node_id: answer.node_id,
         build: answer.build,
         port: answer.port,
@@ -119,5 +144,34 @@ pub(super) async fn claim(
         sealed: answer.sealed,
         tools: answer.tools,
         features: answer.features,
-    }))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claim_stdout_is_one_complete_node_receipt() {
+        let mut out = ExecOut {
+            stdout: br#"{"node_id":"aura-vm-0123456789abcdef0123456789abcdef","port":8080,"sealed":0,"protocol":2,"tools":["git_commit","git_push","git_commit_push","git_ship","git_start_task","git_checkpoint"],"build":"67a3470daf360a6d","features":["turn_input","upload_parts"]}
+"#.to_vec(),
+            stderr: b"plans with a placeholder: 1 of 1\n".to_vec(),
+            exit_code: 0,
+        };
+        let answer = decode_claim(&out).unwrap();
+        assert_eq!(answer.tools.len(), 6);
+        assert_eq!(answer.features, ["turn_input", "upload_parts"]);
+        out.exit_code = 1;
+        assert_eq!(decode_claim(&out), Err(ReceiptError::CommandFailed));
+        out.exit_code = 0;
+        out.stdout.extend_from_slice(b"private value");
+        assert_eq!(decode_claim(&out), Err(ReceiptError::Undecodable));
+        out.stdout = br#"{"node_id":"vm","port":8080,"sealed":0,"protocol":2}"#.to_vec();
+        assert_eq!(decode_claim(&out), Err(ReceiptError::Undecodable));
+        out.stdout.clear();
+        assert_eq!(decode_claim(&out), Err(ReceiptError::Empty));
+        out.stdout.resize(MAX_ANSWER + 1, b' ');
+        assert_eq!(decode_claim(&out), Err(ReceiptError::Oversized));
+    }
 }
