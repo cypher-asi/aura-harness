@@ -755,8 +755,8 @@ Landlock is unavailable the call errors, so the terminal keeps commands on
 `Ask` there. Calls the user typed or approved at a prompt run unconfined.
 
 The one exception is a kernel built with `KernelConfig::host_access_at_yolo`,
-which the terminal sets for every local channel agent (a member, a
-coordinator, or an agent spawned below one) and for no other: at `yolo` or
+which the terminal sets for local channel members and their subagents,
+never coordinators: at `yolo` or
 `xyolo` its calls carry `ExecuteContext::host_access` and no
 `confine_writes`, so commands run unconfined and skip the command
 allowlists, and `ToolExecutor` gives file tools an OS-wide sandbox root

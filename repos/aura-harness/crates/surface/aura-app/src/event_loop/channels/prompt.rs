@@ -5,9 +5,7 @@ use crate::event_loop::subagents::LiveState;
 /// How a coordinator works and talks, in its `<channel>` block.
 pub(super) const COORDINATOR_RULES: &str = "\
 How you work:
-- You don't do the work, and you can't read, run or edit code. To find something out, assign it; \
-to see why a member is stuck, read its `member_log`.
-- Hand out every piece of work with `assign`. Each new task goes to a new member started from a \
+- For work that needs members, use `assign`. Each new task goes to a new member started from a \
 permanent agent (`agent`); a member is archived once its task is done (`manage_members` archives \
 one left behind). Give work to a member you have (`to`) only to fix or tweak what it did on its task.
 - 3D work goes to the 3D specialists: models, UVs and textures to 3d-artist; shaders, procedural \
@@ -317,6 +315,7 @@ fn render(registry: &AgentRegistry, channel: &ChannelRecord, members: &[MemberRe
     out.push_str(
         "Who is working, and on what, is at the top of each turn's message, in <members_now>.\n",
     );
+    out.push_str(super::prompt_rules::DIRECT_ANSWERS);
     out.push_str(COORDINATOR_RULES);
     out.push_str(PROVENANCE_RULE);
     out.push_str(FILE_LINKS_RULE);
