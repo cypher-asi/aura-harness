@@ -5,7 +5,7 @@
 //! the release CI published and downloads nothing.
 use super::super::bootstrap;
 use super::super::channel::Source;
-use super::{verify, Error, Selection, TokenAccess, TokenAsk, VmStatus, RECEIPT};
+use super::{verify, Error, Reason, Selection, TokenAccess, TokenAsk, VmStatus, RECEIPT};
 use crate::cloud_hubs::{boxd::Capture, scripts};
 use serde_json::json;
 use std::time::Duration;
@@ -57,28 +57,32 @@ impl Selection<'_> {
             .github
             .token(&self.link, &ask)
             .await
-            .map_err(|_| Error::Fleet)?;
+            .map_err(|_| Error::Managed(Reason::GithubAccess))?;
         if !token.statuses
             || token.repository_id != self.request.repository_id
             || !token.full_name.eq_ignore_ascii_case(&ask.repo)
             || token.expires_at_ms <= (aura_zauth::unix_now() + 1800) * 1000
         {
-            return Err(Error::Fleet);
+            return Err(Error::Managed(Reason::GithubAccess));
         }
         if let Some(reservation) = &self.reservation {
             if !reservation.bound() {
                 // Only a fresh allocation, which has a source, binds.
-                self.release.source.as_ref().ok_or(Error::Fleet)?;
+                self.release
+                    .source
+                    .as_ref()
+                    .ok_or(Error::Managed(Reason::Release))?;
                 reservation
                     .bind(&self.request, &self.slot.name, &self.release)
-                    .await?;
+                    .await
+                    .map_err(|e| Reason::Binding.classify(e))?;
             }
         }
         self.hubs
             .boxd
             .set_runner_secret(&self.secret(), &token.token)
             .await
-            .map_err(|_| Error::Fleet)
+            .map_err(|_| Error::Managed(Reason::Rotation))
     }
 
     pub(super) async fn install(&self) -> Result<(), Error> {
@@ -91,14 +95,24 @@ impl Selection<'_> {
         }) {
             return Err(Error::Fleet);
         }
-        let fetch = self.fetch().await?;
-        let app = self.github.app().await.map_err(|_| Error::Fleet)?;
+        let fetch = self
+            .fetch()
+            .await
+            .map_err(|e| Reason::Release.classify(e))?;
+        let app = self
+            .github
+            .app()
+            .await
+            .map_err(|_| Error::Managed(Reason::GithubConfig))?;
         let login = format!("{}[bot]", app.slug);
         let email = app
             .bot_id
             .map(|bot| format!("{bot}+{login}@users.noreply.github.com"));
         let remote = format!("https://github.com/{}.git", self.request.repository);
-        let id = self.allocate(&fetch).await?;
+        let id = self
+            .allocate(&fetch)
+            .await
+            .map_err(|e| Reason::Instance.classify(e))?;
         self.start(&id, &fetch).await?;
         let git = json!({"branch":self.request.target,"remote_url":remote,"env":self.secret(),
             "author_name":login,"author_email":email});
@@ -157,7 +171,7 @@ impl Selection<'_> {
         let (made, id) = boxd
             .create_runner(&self.slot, &self.secret(), fetch.snapshot())
             .await
-            .map_err(|_| Error::Fleet)?;
+            .map_err(|_| Error::Managed(Reason::Allocation))?;
         verify(&made, &self.slot)?;
         if id.is_empty() || id == made.name {
             return Err(Error::Fleet);
@@ -175,7 +189,7 @@ impl Selection<'_> {
                 break;
             }
             if attempt == 8 || vm.status != VmStatus::Starting {
-                return Err(Error::Fleet);
+                return Err(Error::Managed(Reason::Startup));
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -231,16 +245,24 @@ impl Selection<'_> {
             4,
         )
         .await?;
-        let answer = self.dispatch(id, json!({"action":"probe"})).await?;
-        if !answer["lease"].is_null() || !answer["result"].is_null() {
-            return Err(Error::Fleet);
+        let answer = self
+            .dispatch(id, json!({"action":"probe"}))
+            .await
+            .map_err(|e| Reason::Dispatch.classify(e))?;
+        if !answer["lease"].is_null() {
+            return Err(Error::Managed(Reason::Lease));
         }
-        let process = answer["process_id"].as_str().ok_or(Error::Fleet)?;
+        if !answer["result"].is_null() {
+            return Err(Error::Managed(Reason::Dispatch));
+        }
+        let process = answer["process_id"]
+            .as_str()
+            .ok_or(Error::Managed(Reason::Dispatch))?;
         let receipt = self.receipt(id, process, aura_zauth::unix_now() + LIFETIME);
         self.github
             .sealer
             .seal(RECEIPT, &receipt)
-            .map_err(|_| Error::Fleet)
+            .map_err(|_| Error::Managed(Reason::Receipt))
     }
 
     async fn schedule(

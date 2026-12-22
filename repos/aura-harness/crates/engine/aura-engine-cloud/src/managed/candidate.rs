@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+use uuid::Uuid;
 
 mod api;
 mod refusal;
@@ -102,7 +103,7 @@ impl ManagedProvider {
             .ok_or_else(refused)
     }
 
-    async fn queue_call(&self, caller: &str, request: Request<'_>) -> CloudResult<Reply> {
+    async fn queue_call(&self, caller: &str, request: Request<'_>) -> CloudResult<(Reply, Uuid)> {
         if self.queue_caller()? != caller {
             return Err(refused());
         }
@@ -110,22 +111,27 @@ impl ManagedProvider {
         if self.queue_caller()? != caller {
             return Err(refused());
         }
+        let trace = Uuid::new_v4();
         let response = self
             .client
             .post(format!("{}/runner/managed", self.endpoint))
+            .header("x-aura-runner-trace", trace.simple().to_string())
             .bearer_auth(token.as_str())
             .json(&request)
             .send()
             .await
-            .map_err(|err| self.request_error(OP, &err))?;
+            .map_err(|_| refusal::failure(trace, None, "Could not reach Aura API. Check connectivity and queue ownership before another switch."))?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(self.candidate_refusal(response).await);
+            return Err(self.candidate_refusal(response, trace).await);
         }
-        let reply: Reply = self.decode(OP, response, MAX_REPLY).await?;
+        let reply: Reply = self
+            .read_json(OP, response, MAX_REPLY)
+            .await
+            .map_err(|_| refusal::invalid(trace))?;
         if self.queue_caller()? != caller || reply.pins.identity_id != caller {
-            return Err(refused());
+            return Err(refusal::invalid(trace));
         }
-        Ok(reply)
+        Ok((reply, trace))
     }
 }
 
@@ -201,20 +207,23 @@ impl ManagedCandidate {
             },
             fence: None,
         };
-        let Reply {
-            pins,
-            lease: observed,
-            result,
-        } = provider.queue_call(caller, request).await?;
+        let (
+            Reply {
+                pins,
+                lease: observed,
+                result,
+            },
+            trace,
+        ) = provider.queue_call(caller, request).await?;
         if !pins.valid_for(repository, repository_id, target) || observed.as_ref() != lease {
-            return Err(refused());
+            return Err(refusal::invalid(trace));
         }
         match lease {
             Some(record) if pins.live(record, record.epoch) => {
-                pins.page(result)?;
+                pins.page(result).map_err(|_| refusal::invalid(trace))?;
             }
             None if result.is_null() => {}
-            _ => return Err(refused()),
+            _ => return Err(refusal::invalid(trace)),
         }
         Ok(Self {
             name: pins.name.clone(),
@@ -241,7 +250,7 @@ impl ManagedCandidate {
                 epoch,
             }),
         };
-        let reply = self
+        let (reply, trace) = self
             .provider
             .queue_call(&self.pins.identity_id, request)
             .await?;
@@ -250,7 +259,7 @@ impl ManagedCandidate {
             Some(record) => !unleased && self.pins.live(record, epoch),
         };
         if reply.pins != self.pins || !valid_lease {
-            return Err(refused());
+            return Err(refusal::invalid(trace));
         }
         Ok(reply.result)
     }

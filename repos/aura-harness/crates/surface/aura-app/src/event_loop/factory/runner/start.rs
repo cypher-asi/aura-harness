@@ -75,17 +75,21 @@ impl RunnerHook {
             return;
         };
         let target = job.target.target();
-        if let Ok(Some(record)) = self.lease.peek().await {
-            if super::managed::candidate_owner(&record.owner) {
+        match self.lease.peek().await {
+            Ok(Some(record)) if super::managed::candidate_owner(&record.owner) => {
                 if let Err(error) = self
                     .resume_managed(cloud, job, &repo, &target, &record)
                     .await
                 {
-                    warn!(%error, "Managed runner could not be verified; leaving ownership unchanged");
-                    self.handoff_held();
+                    self.reconnect_failed(&error);
                 }
                 return;
             }
+            Err(error) => {
+                self.reconnect_failed(&format!("cannot read runner lease: {error}"));
+                return;
+            }
+            Ok(_) => {}
         }
         let boot = BootReporter::none();
         match cloud
@@ -95,13 +99,17 @@ impl RunnerHook {
             Ok(started) if target == job.target.target() => {
                 self.link_to(cloud, started, job, &target).await;
             }
-            Ok(_) => self.handoff_held(),
-            Err(error) => {
-                warn!(%error, "Could not start the merge queue runner; merges wait for the next try");
-                self.show(|shown| shown.failed_start(&error.to_string()));
-                self.handoff_held();
-            }
+            Ok(_) => self.reconnect_failed("queue target changed during reconnect"),
+            Err(error) => self.reconnect_failed(&error.to_string()),
         }
+    }
+
+    fn reconnect_failed(&self, why: &str) {
+        warn!(%why, "Runner could not be verified; leaving ownership unchanged");
+        self.show(|shown| {
+            shown.failed_start(why);
+            shown.troubled(Some(why.to_owned()));
+        });
     }
 
     /// A concurrent stop wins without stopping the incumbent or opening
@@ -120,17 +128,19 @@ impl RunnerHook {
         let record = match self.lease.peek().await {
             Ok(record) => record,
             Err(error) => {
-                warn!(%error, "Cannot verify the managed runner lease");
-                self.handoff_held();
+                self.reconnect_failed(&format!("cannot verify runner lease: {error}"));
                 return;
             }
         };
         if !self.may_attach(slot.as_deref())
             || job.quit.is_cancelled()
             || job.target.target() != target
-            || cloud.verify_incumbent(&started, record.as_ref()).is_err()
         {
             self.handoff_held();
+            return;
+        }
+        if let Err(error) = cloud.verify_incumbent(&started, record.as_ref()) {
+            self.reconnect_failed(&error.to_string());
             return;
         }
         *lock(&self.outdated) = started.outdated;
