@@ -44,13 +44,23 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     } = resume;
     // Routing between members needs their peers before anything runs.
     crate::event_loop::cloud::refresh_reach(state).await;
-    let pace = &state.hub.restart_pace;
+    // A remote turn may still be running. Do not consume its durable
+    // interruption marker or send another prompt before follow_unfinished.
+    let mut schedule = |agent, entry| {
+        if crate::event_loop::cloud::submit::waits_for_connection(state, agent)
+            || state.cloud.placement_pending(agent)
+        {
+            state.cloud.deferred.push(entry);
+        } else {
+            state.hub.restart_pace.push(entry);
+        }
+    };
     let mut resumed = HashSet::new();
     for (agent, _) in running {
         if resumed.insert(agent) && !is_busy(state, agent) {
             // It stays in the file until it carries on, should the app
             // quit before its turn comes.
-            pace.push(Entry::CutShort(agent));
+            schedule(state, agent, Entry::CutShort(agent));
         } else {
             forget_pending(state, agent);
         }
@@ -65,7 +75,7 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     for agent in owing {
         let waits = state.queued.len(agent) > 0;
         if !waits && resumed.insert(agent) && !is_busy(state, agent) {
-            pace.push(Entry::Owing(agent));
+            schedule(state, agent, Entry::Owing(agent));
         }
     }
     crate::event_loop::restart_pace::start_next(state).await;

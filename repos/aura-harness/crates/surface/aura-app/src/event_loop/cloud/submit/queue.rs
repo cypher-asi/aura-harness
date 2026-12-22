@@ -26,7 +26,7 @@ pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent
     }
 }
 
-fn waits_for_connection(state: &LoopState<'_>, agent: AgentId) -> bool {
+pub(in crate::event_loop) fn waits_for_connection(state: &LoopState<'_>, agent: AgentId) -> bool {
     state.cloud.awaiting_connection(agent)
         || (state.cloud.connecting() && lock(&state.hub.cloud_members).contains(&agent))
 }

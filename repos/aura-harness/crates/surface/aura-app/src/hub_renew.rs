@@ -1,7 +1,6 @@
 //! Renewing the user's cloud hub's access from a device: the desktop's
 //! "Renew cloud hub access" (a channel coordinator's right-click menu,
-//! `/cloud renew-hub`), and quietly when the user connects GitHub or
-//! flips a coordinator to the cloud.
+//! `/cloud renew-hub`), and quietly when the user connects GitHub.
 //!
 //! The device extends the hub's grant with the user's own ZID sign-in
 //! (`POST /v1/hub/grants/{hub_id}/extend`). aura-api then gives the grant
@@ -44,7 +43,7 @@ pub enum RenewError {
     SignedOut,
     /// The user has no cloud hub that runs.
     #[error(
-        "you have no cloud hub to renew; flipping a channel coordinator's switch to Cloud makes one"
+        "you have no cloud hub to renew; use `aura cloud activate` to make one"
     )]
     NoCloudHub,
     /// The grant is revoked or expired: only a new hub fixes that.

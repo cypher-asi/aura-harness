@@ -1,4 +1,3 @@
-use super::hub_switch::{self, AfterMove, Go};
 use super::recall_home::{recall, Recall};
 use super::*;
 use aura_engine_cloud::hub::StartClaim;
@@ -37,10 +36,6 @@ pub(in crate::event_loop) async fn handle_set_placement(
     if turned_down(state, agent).await {
         return;
     }
-    let coordinator = hub_switch::applies(state, agent);
-    if placement == PlacementView::Local && coordinator {
-        hub_switch::to_local(state, agent);
-    }
     // A known-local member needs no cloud credentials to stay local. Check
     // before taking the mark: runs_here deliberately excludes moving agents.
     if matches!(placement, PlacementView::Local) && state.cloud.runs_here(agent).await {
@@ -50,26 +45,12 @@ pub(in crate::event_loop) async fn handle_set_placement(
         }
         return;
     }
-    let then = if placement == PlacementView::Cloud && coordinator {
-        match hub_switch::to_cloud(state, agent).await {
-            Go::Stay => return,
-            Go::Move => None,
-            Go::MoveThenMake(then) => Some(then),
-        }
-    } else {
-        None
-    };
-    move_agent(state, agent, placement, then).await;
+    // A coordinator uses the same managed placement as any other agent.
+    // Moving it is not a request to provision or sleep a separate hub.
+    move_agent(state, agent, placement).await;
 }
 
-/// Move `agent` to `placement`, then run `then` told whether it is in the
-/// cloud now.
-async fn move_agent(
-    state: &mut LoopState<'_>,
-    agent: AgentId,
-    placement: PlacementView,
-    then: Option<AfterMove>,
-) {
+async fn move_agent(state: &mut LoopState<'_>, agent: AgentId, placement: PlacementView) {
     // A move shows from the moment it's asked for, connecting included.
     let mark = MoveMark::take(&state.cloud.shared, agent);
     let placed = state.cloud.hub().is_some_and(|hub| hub.is_placed(agent));
@@ -82,13 +63,13 @@ async fn move_agent(
         Ok(hub) => hub,
         Err(err) => {
             refuse(state, console.as_ref(), agent, err).await;
-            run_after(then, false);
+            
             return;
         }
     };
     if let Some(refusal) = foreign_owner(state, &hub, agent) {
         refuse(state, console.as_ref(), agent, refusal).await;
-        run_after(then, false);
+        
         return;
     }
     if matches!(placement, PlacementView::Cloud) == hub.is_placed(agent) {
@@ -102,13 +83,12 @@ async fn move_agent(
         } else if let Err(note) = saved {
             system(state, agent, note).await;
         }
-        run_after(then, true);
         return;
     }
     match placement {
         PlacementView::Cloud => {
             let Some(console) = console else { return };
-            move_to_cloud(state, hub, agent, console, (mark, then)).await;
+            move_to_cloud(state, hub, agent, console, mark).await;
         }
         PlacementView::Local => {
             recall(state, &hub, agent, Recall::Move, mark);
@@ -202,22 +182,13 @@ fn remember_member(agents: &AgentHub, agent: AgentId, placement: Placement) -> a
     Ok(())
 }
 
-/// Run `then`, if any, off the loop, told whether the agent is in the
-/// cloud.
-fn run_after(then: Option<AfterMove>, moved: bool) {
-    if let Some(then) = then {
-        tokio::spawn(then(moved));
-    }
-}
-
-/// Place `agent` on a cloud machine, showing the move on `console` and
-/// holding its `mark` until the move ends, then running `then`.
+/// Hold the move mark through the single placement attempt.
 async fn move_to_cloud(
     state: &mut LoopState<'_>,
     hub: Arc<CloudHub>,
     agent: AgentId,
     console: BootConsoleUi,
-    (mark, then): (MoveMark, Option<AfterMove>),
+    mark: MoveMark,
 ) {
     let Some(request) = place_request(state, &hub, agent, false) else {
         console
@@ -226,10 +197,10 @@ async fn move_to_cloud(
                 "This agent has no project folder to run in the cloud.".to_string(),
             )
             .await;
-        run_after(then, false);
+        
         return;
     };
-    place(state, hub, request, console, (mark, Start::Move, then));
+    place(state, hub, request, console, (mark, Start::Move));
 }
 
 /// Bring the reach of every placed channel member up to date
@@ -241,8 +212,8 @@ pub(in crate::event_loop) async fn refresh_reach(state: &LoopState<'_>) {
 }
 
 /// Place the agent `request` asks for on a cloud machine, showing the
-/// move on `console` and holding its `mark` until the move ends, then
-/// running `then`. Work sent meanwhile waits in its queue; the loop
+/// move on `console` and holding its `mark` until the move ends.
+/// Work sent meanwhile waits in its queue; the loop
 /// starts it once it hears the move ended, in the cloud or, when the
 /// move failed, here.
 pub(super) fn place(
@@ -250,7 +221,7 @@ pub(super) fn place(
     hub: Arc<CloudHub>,
     request: PlaceRequest,
     console: BootConsoleUi,
-    (mark, start, then): (MoveMark, Start, Option<AfterMove>),
+    (mark, start): (MoveMark, Start),
 ) {
     let agent = request.agent;
     let shared = Arc::clone(&state.cloud.shared);
@@ -273,9 +244,6 @@ pub(super) fn place(
             if let Err(refusal) = carry.save(&shared, agent).await {
                 console.end(false, refusal).await;
                 drop(mark);
-                if let Some(then) = then {
-                    then(false).await;
-                }
                 return;
             }
         }
@@ -301,10 +269,6 @@ pub(super) fn place(
         console.end(ok, note).await;
         // After the console's last line, so queued work shows below it.
         drop(mark);
-        // Not holding the agent as moving while it runs.
-        if let Some(then) = then {
-            then(ok).await;
-        }
     });
 }
 
@@ -436,7 +400,9 @@ async fn refuse(
 ) {
     match console {
         Some(console) => {
-            console.end(false, note).await;
+            if !console.end(false, note.clone()).await {
+                system(state, agent, note).await;
+            }
         }
         None => system(state, agent, note).await,
     }

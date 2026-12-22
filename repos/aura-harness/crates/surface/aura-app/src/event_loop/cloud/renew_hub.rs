@@ -26,18 +26,3 @@ pub(super) async fn handle(state: &mut LoopState<'_>, agent: AgentId) {
         .await;
     });
 }
-
-/// Renew the user's cloud hub's access without a word in any chat, as a
-/// coordinator's flip to the cloud does: logged, and nothing when there is
-/// no cloud hub or no sign-in.
-pub(super) async fn quietly(auth: &aura_auth::AuthManager) {
-    use crate::hub_renew::RenewError;
-    match crate::hub_renew::renew_signed_in(auth).await {
-        Ok(renewed) => {
-            let (hub_id, github) = (renewed.hub_id, renewed.github);
-            info!(%hub_id, github, "Renewed the cloud hub's access");
-        }
-        Err(RenewError::NoCloudHub | RenewError::SignedOut) => {}
-        Err(error) => warn!(%error, "Could not renew the cloud hub's access"),
-    }
-}

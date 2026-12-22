@@ -75,7 +75,6 @@ pub(in crate::event_loop) mod follow;
 mod follow_tests;
 pub(in crate::event_loop) mod forward;
 mod host_action;
-pub(in crate::event_loop) mod hub_switch;
 mod local_fallback;
 mod machine;
 mod member_start;
@@ -218,8 +217,6 @@ struct Shared {
     confirms: move_anyway::Confirms,
     /// Member starts under way, each cancellable ([`cancel_start`])
     starts: Starts,
-    /// The coordinator's switch's hooks for tests ([`hub_switch`])
-    hub_switch: hub_switch::SwitchHooks,
 }
 
 impl Shared {
@@ -266,6 +263,8 @@ pub(crate) struct CloudState {
     shared: Arc<Shared>,
     publisher: Option<tokio::task::JoinHandle<()>>,
     connecting: Option<connection::Connection>,
+    /// Restart prompts withheld until unfinished remote turns are accounted for.
+    pub(super) deferred: Vec<super::restart_pace::Entry>,
     /// The hub's folder, whose saved placements name the cloud agents
     /// while the hub is down ([`offline`])
     saved: Option<PathBuf>,
@@ -279,6 +278,7 @@ impl CloudState {
             shared: Arc::default(),
             publisher: None,
             connecting: None,
+            deferred: Vec::new(),
             saved: Some(cloud_home()),
         }
     }

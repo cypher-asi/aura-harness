@@ -91,7 +91,12 @@ pub(in crate::event_loop) async fn finish_connection(
     hub: Option<Arc<CloudHub>>,
     resume_pending: bool,
 ) {
-    let Some(hub) = hub else { return };
+    let Some(hub) = hub else {
+        let _ = state.commands.send(UiCommand::ShowWarning(
+            "Managed cloud reconnection failed. Cloud work is still pending; retry the connection.".into()
+        )).await;
+        return;
+    };
     install_hub(state, &hub).await;
     if !resume_pending {
         // One agent at a time, as after a restart.

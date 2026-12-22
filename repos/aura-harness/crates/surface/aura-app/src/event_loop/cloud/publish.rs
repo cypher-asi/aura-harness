@@ -13,18 +13,16 @@ const PUBLISH_EVERY: Duration = Duration::from_secs(3);
 /// The cloud agents the hub saved are marked from the start, before the
 /// hub connects and whether or not it does ([`super::offline::load_saved`]).
 pub(in crate::event_loop) async fn start(state: &mut LoopState<'_>) {
-    mark_saved_agents(state).await;
     if state.cloud.publisher.is_none() {
         start_publisher(state);
     }
-    // Read now: the integrations' first refresh may not have noted a
-    // stored key yet, and a repo's merge queue runner waits for this hub.
-    let configured = tokio::task::spawn_blocking(crate::integrations::cloud::cloud_configured_now)
-        .await
-        .unwrap_or(false);
-    if configured {
+    // Managed placement uses Aura sign-in, not a local boxd key. A saved
+    // placement still needs reconciliation even if sign-in has expired.
+    let saved = !state.cloud.shared.saved.lock().is_empty();
+    if !state.hub.is_cloud_hub() && (saved || matches!(state.auth.owner(), aura_core_auth::Owner::Zid { .. })) {
         if let Err(err) = super::connection::begin_connection(state).await {
             warn!(error = %err, "cloud agents unavailable");
+            let _ = state.commands.send(UiCommand::ShowWarning(format!("Managed cloud unavailable: {err}"))).await;
         }
     }
 }

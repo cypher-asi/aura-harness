@@ -47,8 +47,10 @@ async fn switch_during_reconnection(
     // only once the connection's result has been installed.
     assert!(!fixture.hub.is_running(fixture.second));
     subagents::lock(&fixture.hub.cloud_members).remove(&fixture.second);
-    release.send(()).unwrap();
+    // StartupDone is independent of the still-blocked connection. The
+    // test finishes the connection explicitly after the loop returns.
     until(commands, |c| matches!(c, UiCommand::StartupDone)).await;
+    drop(release);
     quit.cancel();
 }
 

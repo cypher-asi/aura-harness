@@ -14,7 +14,7 @@ mod queue;
 pub(super) use model::plan_of_model;
 pub(super) use model::runs_on_machine;
 mod terminal;
-pub(in crate::event_loop) use queue::start_queued;
+pub(in crate::event_loop) use queue::{start_queued, waits_for_connection};
 #[cfg(test)]
 mod terminal_tests;
 

@@ -31,6 +31,12 @@ pub enum CloudError {
         "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."
     )]
     FleetDenied(&'static str),
+    /// A recognized runner denial. Only local guidance is safe to display.
+    #[error("Managed runner {action} refused (403). {reason}")]
+    RunnerRefused {
+        action: &'static str,
+        reason: &'static str,
+    },
     /// Why a managed VM request was refused: the API's own message when it
     /// sent one (`docs/cloud-boot/errors.md`), else a fixed one per code.
     #[error("Cloud VM {action} refused (403). {reason}")]

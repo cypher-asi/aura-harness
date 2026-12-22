@@ -23,8 +23,8 @@
 //! - The last step tells the UI startup is done
 //!   ([`UiCommand::StartupDone`]).
 //!
-//! Cloud machine lookups run in the background. Later startup steps wait
-//! for them, while the loop keeps handling UI events and queues cloud work.
+//! Cloud lookups run in the background. Only work for the affected agents
+//! waits for reconnection; local startup and StartupDone are independent.
 
 use super::inbox::{self, Resume};
 use super::{agents, cloud, handlers, hud, modes, plan_mode, policies, LoopState};
@@ -87,7 +87,7 @@ impl Startup {
     /// Whether the next step may run now: one is left and no UI event
     /// waits, as the user's input always goes first.
     pub(super) fn may_run(&self, state: &LoopState<'_>) -> bool {
-        !self.steps.is_empty() && state.events.is_empty() && !state.cloud.connecting()
+        !self.steps.is_empty() && state.events.is_empty()
     }
 
     pub(super) fn resume_pending(&self) -> bool {
