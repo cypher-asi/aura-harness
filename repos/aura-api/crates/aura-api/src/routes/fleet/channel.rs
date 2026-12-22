@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub(super) enum Catalog {
     Fixed(CloudBuildSource),
+    Image(BuildSnapshot),
     Main(FleetChannel),
 }
 
@@ -52,20 +53,24 @@ impl Catalog {
     pub fn pin(&self) -> &str {
         match self {
             Self::Fixed(r) => &r.sha256,
+            Self::Image(r) => &r.sha256,
             Self::Main(c) => &c.pin,
         }
     }
 
-    pub fn holder(&self) -> &str {
+    pub fn check_slot(&self, name: &str, snapshot: &str) -> Result<(), Error> {
         match self {
-            Self::Fixed(r) => &r.holder,
-            Self::Main(c) => &c.holder,
+            Self::Image(r) if r.snapshot.id != snapshot => Err(Error::RunnerReleaseUnavailable),
+            Self::Fixed(r) if r.holder == name => Err(Error::Fleet),
+            Self::Main(c) if c.holder == name => Err(Error::Fleet),
+            _ => Ok(()),
         }
     }
 
     pub fn installed(&self, name: &str) -> Result<Version, Error> {
         let (build, sha256) = match self {
             Self::Fixed(r) => (&r.build, &r.sha256),
+            Self::Image(r) => (&r.build, &r.sha256),
             Self::Main(c) => {
                 let pair = c
                     .versions
@@ -81,10 +86,11 @@ impl Catalog {
         })
     }
 
-    pub async fn latest(&self, hubs: &CloudHubs) -> Result<CloudBuildSource, Error> {
+    pub async fn latest(&self, hubs: &CloudHubs) -> Result<Version, Error> {
         match self {
-            Self::Fixed(r) => Ok(r.clone()),
-            Self::Main(c) => read_published(hubs, c).await,
+            Self::Fixed(r) => Ok(r.clone().into()),
+            Self::Image(r) => Ok(r.clone().into()),
+            Self::Main(c) => read_published(hubs, c).await.map(Version::from),
         }
     }
 

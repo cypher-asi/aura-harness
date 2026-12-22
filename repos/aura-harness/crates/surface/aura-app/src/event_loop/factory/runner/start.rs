@@ -78,7 +78,7 @@ impl RunnerHook {
         if let Ok(Some(record)) = self.lease.peek().await {
             if super::managed::candidate_owner(&record.owner) {
                 if let Err(error) = self
-                    .resume_managed(cloud, job, &repo, &target, &record)
+                    .resume_managed(cloud, job, &repo, &target, &record, None)
                     .await
                 {
                     warn!(%error, "Managed runner could not be verified; leaving ownership unchanged");

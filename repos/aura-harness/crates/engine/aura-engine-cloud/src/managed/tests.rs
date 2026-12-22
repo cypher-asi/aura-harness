@@ -432,3 +432,30 @@ async fn extra_slot_pins_the_exact_name_across_bootstrap() {
 }
 
 mod launch_refusals;
+
+#[tokio::test]
+async fn only_known_runner_codes_select_local_remedies() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = provider(&dir);
+    for (code, expected) in [
+        ("RUNNER_GRANT_MISSING", "GitHub link"),
+        ("RUNNER_GRANT_CONFLICT", "align"),
+        ("RUNNER_RELEASE_UNAVAILABLE", "snapshot"),
+        ("RUNNER_POOL_UNAVAILABLE", "configure"),
+        ("PRIVATE", "enrollment"),
+    ] {
+        let body =
+            json!({"error":{"code":code,"message":"PRIVATE","phase":"boot","next":"PRIVATE"}});
+        let response = axum::http::Response::builder()
+            .status(403)
+            .body(body.to_string())
+            .unwrap()
+            .into();
+        let error = provider
+            .refusal("candidate", response, candidate::refused())
+            .await;
+        let message = error.to_string();
+        assert!(message.contains(expected), "{message}");
+        assert!(!message.contains("PRIVATE"));
+    }
+}

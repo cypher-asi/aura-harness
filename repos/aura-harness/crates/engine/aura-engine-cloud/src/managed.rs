@@ -229,13 +229,19 @@ impl ManagedProvider {
     ) -> CloudError {
         match response.status() {
             StatusCode::FORBIDDEN
-                if matches!(action, "select" | "bootstrap" | "model" | "wake" | "list") =>
+                if matches!(
+                    action,
+                    "select" | "bootstrap" | "model" | "wake" | "list" | "candidate" | "reconnect"
+                ) =>
             {
                 let body = self
                     .read_json::<serde_json::Value>("refusal", response, 4096)
                     .await
                     .ok();
                 let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
+                if matches!(action, "candidate" | "reconnect") {
+                    return candidate::denial(action, code);
+                }
                 let explained = body.as_ref().and_then(model::explanation);
                 model::refusal(action, code, explained)
             }

@@ -115,20 +115,21 @@ pub(super) async fn candidate<'a>(
     link: &GithubLink,
     request: &Request,
 ) -> Result<(NewHubVm, Version, Option<Reservation<'a>>), Error> {
-    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
+    let database = state
+        .runner_pool
+        .as_ref()
+        .ok_or(Error::RunnerPoolUnavailable)?;
     let catalog = catalog::for_pool(state, hubs, account, link.github_user_id).await?;
     let rows = capacity(database, account, link, &catalog).await?;
     let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
     let repo = request.repository.to_ascii_lowercase();
     let grant = pick(rows, request, id, &repo)?;
     let name = machine(&repo, &grant);
-    if name == catalog.holder() {
-        return Err(Error::Fleet);
-    }
+    catalog.check_slot(&name, &grant.snapshot)?;
     let release = if grant.repository.is_some() {
         catalog.installed(&name)?
     } else {
-        catalog.latest(hubs).await?.into()
+        catalog.latest(hubs).await?
     };
     let mut slots = Slots::new();
     add(&mut slots, &grant, id, name, link.github_user_id, &release)?;
@@ -157,9 +158,7 @@ pub(in crate::routes::fleet) async fn append_inventory(
     for row in rows {
         if let Some((id, repo)) = &row.repository {
             let name = machine(repo, &row);
-            if name == catalog.holder() {
-                return Err(super::super::enrollment_refused("runner_binding_invalid"));
-            }
+            catalog.check_slot(&name, &row.snapshot)?;
             let release = catalog.installed(&name)?;
             add(slots, &row, *id, name, link.github_user_id, &release)?;
         }

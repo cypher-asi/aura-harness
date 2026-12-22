@@ -100,7 +100,7 @@ impl RunnerHook {
             .ok_or("waiting for a live landing lease")?;
         if candidate_owner(&local.owner) && !self.lease.holds().await {
             return self
-                .recover_candidate(cloud, job, &repo, &local, generation)
+                .resume_managed(cloud, job, &repo, &target, &local, Some(generation))
                 .await;
         }
         if !self.lease.holds().await
@@ -127,37 +127,13 @@ impl RunnerHook {
             generation,
             epoch,
         };
-        self.publish_candidate(cloud, job, peer, &attempt)
+        self.publish_candidate(cloud, job, peer, &attempt, false)
             .await
             .map_err(|why| {
                 format!(
                     "Git lease transferred; readiness unconfirmed: {why}; do not repeat transfer"
                 )
             })
-    }
-
-    async fn recover_candidate(
-        &self,
-        cloud: &CloudHub,
-        job: &PollJob,
-        repo: &RepoRef,
-        local: &LeaseRecord,
-        generation: u64,
-    ) -> Result<(), String> {
-        let target = job.target.target();
-        let attempt = Attempt {
-            target: &target,
-            repo,
-            generation,
-            epoch: local.epoch,
-        };
-        let peer = cloud
-            .resume_candidate(repo, &target, local)
-            .await
-            .map_err(|e| format!("existing managed owner; readiness unconfirmed: {e}"))?;
-        self.publish_candidate(cloud, job, peer, &attempt)
-            .await
-            .map_err(|why| format!("existing managed owner; readiness unconfirmed: {why}"))
     }
 
     async fn stage_candidate(
@@ -265,6 +241,7 @@ impl RunnerHook {
         job: &PollJob,
         peer: ManagedCandidate,
         attempt: &Attempt<'_>,
+        reconnect: bool,
     ) -> Result<(), String> {
         let mut slot = self.link.write().await;
         if slot.is_some() {
@@ -277,6 +254,11 @@ impl RunnerHook {
             peer.page(0).await,
         )
         .await?;
+        // Background recovery must never undo a local choice. Explicit
+        // switches already hold the operation and submission locks.
+        if reconnect && !self.may_attach(slot.as_deref()) {
+            return Err("managed reconnect cancelled".into());
+        }
         self.show(status::Shown::resumed);
         *lock(&self.local) = CancellationToken::new();
         self.install_link(
@@ -343,6 +325,8 @@ impl RunnerHook {
         Ok(())
     }
 
+    /// Reuse the incumbent for both an explicit retry and startup recovery.
+    /// A retry never prepares a second candidate or transfers the lease.
     pub(super) async fn resume_managed(
         &self,
         cloud: &CloudHub,
@@ -350,32 +334,21 @@ impl RunnerHook {
         repo: &RepoRef,
         target: &str,
         lease: &LeaseRecord,
+        requested: Option<u64>,
     ) -> Result<(), String> {
         let attempt = Attempt {
             target,
             repo,
-            generation: self.stop_generation.load(Ordering::SeqCst),
+            generation: requested.unwrap_or_else(|| self.stop_generation.load(Ordering::SeqCst)),
             epoch: lease.epoch,
         };
         let peer = cloud
             .resume_candidate(repo, target, lease)
             .await
-            .map_err(|e| e.to_string())?;
-        let mut slot = self.link.write().await;
-        self.confirm_peer(job, &attempt, &lease.owner, peer.page(0).await)
-            .await?;
-        if !self.may_attach(slot.as_deref()) {
-            return Err("managed reconnect cancelled".into());
-        }
-        self.install_link(
-            cloud,
-            peer.name.clone(),
-            MachineSize::S2x8,
-            Arc::new(peer),
-            job,
-            &mut slot,
-        );
-        Ok(())
+            .map_err(|e| format!("existing managed owner; readiness unconfirmed: {e}"))?;
+        self.publish_candidate(cloud, job, peer, &attempt, requested.is_none())
+            .await
+            .map_err(|why| format!("existing managed owner; readiness unconfirmed: {why}"))
     }
 }
 

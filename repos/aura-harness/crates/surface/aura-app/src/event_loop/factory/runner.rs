@@ -151,10 +151,8 @@ pub(super) struct PollJob {
 }
 
 impl RunnerHook {
-    /// The hook of `repo`, on GitHub, when `AURA_QUEUE_RUNNER` isn't off
-    /// and a boxd key is set; its lease signs in with `credentials`, as
-    /// the hub's pushes do. `None` leaves the queue as it was: it lands on
-    /// this computer.
+    /// One fenced hook for both placements. Resolve the saved choice once,
+    /// before consulting any legacy cloud credentials.
     pub(super) async fn from_env(
         repo: &RepoPaths,
         credentials: Arc<dyn GitCredentials>,
@@ -166,17 +164,10 @@ impl RunnerHook {
                 ..QueueRunnerConfig::default()
             }
         });
-        config.enabled &= boxd_key_set().await;
-        let local = !switch::saved_cloud(repo).await.unwrap_or(config.enabled);
-        // `enabled` picks the initial placement, not whether an explicit
-        // start is allowed. All placements still use the same lease.
+        let start_cloud = switch::initial_cloud(repo, config.enabled, boxd_key_set).await;
+        // Placement governs startup, not authorization for a later explicit switch.
         config.enabled = true;
-        let hook = Arc::new(Self::new(config, repo, Some(credentials)));
-        if local {
-            hook.local_token().cancel();
-            hook.open_gate();
-            hook.show(status::Shown::stopped);
-        }
+        let hook = Arc::new(Self::new(config, repo, Some(credentials), start_cloud));
         host::register(&hook);
         Some(hook)
     }
@@ -185,12 +176,13 @@ impl RunnerHook {
         config: QueueRunnerConfig,
         repo: &RepoPaths,
         credentials: Option<Arc<dyn GitCredentials>>,
+        start_cloud: bool,
     ) -> Self {
-        // Shut: merges wait for the runner, even before it is up.
-        let local = local::requested(&repo.queue_dir());
-        let gate = Arc::new(AtomicBool::new(local.is_cancelled()));
+        let local = CancellationToken::new();
+        let gate = Arc::new(AtomicBool::new(!start_cloud));
         let mut shown = status::Shown::new(repo_name(repo));
-        if local.is_cancelled() {
+        if !start_cloud {
+            local.cancel();
             shown.stopped();
         }
         let mut lease = RemoteLease::new(

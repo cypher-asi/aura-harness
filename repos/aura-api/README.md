@@ -532,6 +532,25 @@ target branch, release SHA-256 or channel pin and reviewed clean snapshot (below
 Grants default to disabled. Use a separate trusted administrative role;
 never give the runtime role permission to issue grants or bypass RLS.
 
+**Release choice.** To use an existing CI build, approve its executable
+SHA-256 and exact first-version capture ID as `release_sha` and `snapshot`.
+The pool reads the immutable `cloud-images/v2/builds/<sha>.json` receipt,
+not the moving main head. This needs no second private receipt, publisher
+VM or download capability. The image must already contain the runner tools.
+The API checks restore readiness before and after creation and verifies the
+binary. A registered channel still takes precedence (disabled means denied),
+then an existing private receipt for a toolchain snapshot (invalid means
+denied). Only an absent private receipt permits the CI path. Keep the approved
+receipt available across restarts. Static rosters never fall through to grants.
+
+`RUNNER_GRANT_MISSING` means no enabled grant matches the signed-in tenant
+and linked GitHub user; check the link and have the operator enable capacity.
+`RUNNER_GRANT_CONFLICT` means their enabled grants disagree on the pin.
+`RUNNER_POOL_UNAVAILABLE` requires server-side pool setup;
+`RUNNER_RELEASE_UNAVAILABLE` requires checking the channel or approved
+receipt and snapshot. These are not reasons to retry a lease transfer.
+A signed release alone never grants access to a runner.
+
 For a new repository under that owner, give the GitHub App access and
 explicitly choose the cloud runner. `prepare` checks live GitHub permissions
 before permanently binding an enabled slot to the repository ID, name and

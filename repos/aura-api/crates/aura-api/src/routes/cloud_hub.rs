@@ -35,6 +35,18 @@ pub enum CloudHubError {
     /// No matching authorized slot.
     #[error("Cloud machine unavailable or access denied.")]
     Fleet,
+    /// Ask an operator to enable a runner grant for this account and GitHub link.
+    #[error("Ask an operator to enable a runner grant for this account and GitHub link.")]
+    RunnerGrantMissing,
+    /// Ask an operator to align the enabled runner grants on one approved release.
+    #[error("Ask an operator to align the enabled runner grants on one approved release.")]
+    RunnerGrantConflict,
+    /// Ask an operator to check the approved runner release and snapshot.
+    #[error("Ask an operator to check the approved runner release and snapshot.")]
+    RunnerReleaseUnavailable,
+    /// Ask an operator to configure the managed runner pool.
+    #[error("Ask an operator to configure the managed runner pool.")]
+    RunnerPoolUnavailable,
     /// Invalid or conflicting coordinator slot request.
     #[error("coordinator slot refused")]
     SlotRefused,
@@ -94,6 +106,10 @@ impl IntoResponse for CloudHubError {
         let message = self.to_string();
         let (status, code) = match self {
             Self::Fleet => (StatusCode::FORBIDDEN, "FLEET_REFUSED"),
+            Self::RunnerGrantMissing => (StatusCode::FORBIDDEN, "RUNNER_GRANT_MISSING"),
+            Self::RunnerGrantConflict => (StatusCode::FORBIDDEN, "RUNNER_GRANT_CONFLICT"),
+            Self::RunnerReleaseUnavailable => (StatusCode::FORBIDDEN, "RUNNER_RELEASE_UNAVAILABLE"),
+            Self::RunnerPoolUnavailable => (StatusCode::FORBIDDEN, "RUNNER_POOL_UNAVAILABLE"),
             Self::SlotRefused => (StatusCode::CONFLICT, "COORDINATOR_REFUSED"),
             Self::Api(error) => return error.into_response(),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "CLOUD_HUBS_UNAVAILABLE"),

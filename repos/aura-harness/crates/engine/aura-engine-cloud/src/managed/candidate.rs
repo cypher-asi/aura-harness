@@ -20,6 +20,18 @@ const REFRESH: Duration = Duration::from_secs(30 * 60);
 // The fleet relays up to 4 MiB of node output and adds the caller fields.
 const MAX_REPLY: usize = 4 * 1024 * 1024 + 4096;
 
+/// Runner errors never display server text, even a launch-shaped error.
+pub(super) fn denial(action: &'static str, code: Option<&str>) -> CloudError {
+    let reason = match code {
+        Some("RUNNER_GRANT_MISSING") => "Check the GitHub link and ask an operator to enable a runner grant for this account.",
+        Some("RUNNER_GRANT_CONFLICT") => "Ask an operator to align this account’s enabled grants on one approved release.",
+        Some("RUNNER_RELEASE_UNAVAILABLE") => "Ask an operator to check the approved runner channel, receipt and snapshot.",
+        Some("RUNNER_POOL_UNAVAILABLE") => "Ask an operator to configure the managed runner pool.",
+        _ => "Check GitHub App access and ask an operator to verify runner enrollment for this repository and target.",
+    };
+    CloudError::RunnerRefused { action, reason }
+}
+
 pub(crate) fn refused() -> CloudError {
     CloudError::InvalidResponse {
         op: OP,

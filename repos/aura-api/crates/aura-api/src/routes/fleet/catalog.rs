@@ -4,7 +4,7 @@
 //! private build receipt. No release is ever configured.
 use super::{binding, channel::Catalog, AppState, Error, Slots};
 use crate::cloud_hubs::{release, CloudHubs};
-use aura_db::{Tenant, TenantTx};
+use aura_db::{FleetSelection, Tenant, TenantTx};
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
@@ -32,7 +32,15 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Unique<T> {
     }
 }
 
-/// Only for privileged runners. Agent and hub launches do not use runner policy.
+fn approved_pin(selection: FleetSelection) -> Result<String, Error> {
+    match selection {
+        FleetSelection::Missing => Err(Error::RunnerGrantMissing),
+        FleetSelection::Conflict => Err(Error::RunnerGrantConflict),
+        FleetSelection::Selected(pin) => Ok(pin),
+    }
+}
+
+/// Only for privileged runners. No release source can grant capacity.
 pub(super) async fn for_pool(
     state: &AppState,
     hubs: &CloudHubs,
@@ -42,41 +50,47 @@ pub(super) async fn for_pool(
     if hubs.slots.is_some() {
         return Err(super::enrollment_refused("static_slots_configured"));
     }
-    let github_id = i64::try_from(github_id)
-        .map_err(|_| super::enrollment_refused("github_id_out_of_range"))?;
+    let github_id = i64::try_from(github_id).map_err(|_| Error::Fleet)?;
+    let db = state
+        .runner_pool
+        .as_ref()
+        .ok_or(Error::RunnerPoolUnavailable)?;
     let pin = {
-        let db = state
-            .runner_pool
-            .as_ref()
-            .ok_or_else(|| super::enrollment_refused("pool_missing"))?;
         let mut tx = TenantTx::begin(db, account).await?;
-        let pin = aura_db::fleet_pin(&mut tx, Some(github_id))
-            .await?
-            .ok_or(Error::Fleet)?;
+        let pin = approved_pin(aura_db::fleet_selection(&mut tx, Some(github_id)).await?)?;
         if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
             return channel
                 .enabled
                 .then_some(Catalog::Main(channel))
-                .ok_or_else(|| super::enrollment_refused("channel_disabled"));
+                .ok_or(Error::RunnerReleaseUnavailable);
         }
         pin
     };
     let store = state
         .uploads
-        .as_ref()
-        .ok_or_else(|| super::enrollment_refused("receipt_store_missing"))?;
-    let key = release::key(&pin).ok_or_else(|| super::enrollment_refused("receipt_key_invalid"))?;
-    let bytes = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        store.get(&key, release::MAX_RECEIPT),
-    )
-    .await
-    .map_err(|_| Error::NoRelease)?
-    .map_err(|_| Error::NoRelease)?
-    .ok_or_else(|| super::enrollment_refused("receipt_missing"))?;
-    release::checked(&bytes, &pin)
-        .map(Catalog::Fixed)
-        .ok_or_else(|| super::enrollment_refused("receipt_invalid"))
+        .as_deref()
+        .ok_or(Error::RunnerReleaseUnavailable)?;
+    tokio::time::timeout(std::time::Duration::from_secs(3), fixed(store, &pin))
+        .await
+        .map_err(|_| Error::NoRelease)?
+}
+
+/// A configured private receipt takes precedence, even when invalid.
+async fn fixed(store: &crate::blob::BlobStore, pin: &str) -> Result<Catalog, Error> {
+    let key = release::key(pin).ok_or(Error::RunnerReleaseUnavailable)?;
+    match store
+        .get(&key, release::MAX_RECEIPT)
+        .await
+        .map_err(|_| Error::NoRelease)?
+    {
+        Some(bytes) => release::checked(&bytes, pin)
+            .map(Catalog::Fixed)
+            .ok_or(Error::RunnerReleaseUnavailable),
+        None => super::images::approved(store, pin)
+            .await
+            .map(Catalog::Image)
+            .map_err(|_| Error::RunnerReleaseUnavailable),
+    }
 }
 
 /// The caller's slots in the static roster, validated as a whole: a
@@ -130,6 +144,65 @@ pub(super) const BUILD: &str = "aura.build";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{http::StatusCode, response::IntoResponse, routing::get, Json, Router};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn grant_refusals_are_distinct_private_and_actionable() {
+        for (selection, code) in [
+            (FleetSelection::Missing, "RUNNER_GRANT_MISSING"),
+            (FleetSelection::Conflict, "RUNNER_GRANT_CONFLICT"),
+        ] {
+            let response = approved_pin(selection).unwrap_err().into_response();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["error"]["code"], code);
+            assert!(body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("operator"));
+        }
+    }
+
+    async fn store(app: Router) -> crate::blob::BlobStore {
+        use crate::config::{BlobConfig, Secret};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let config = BlobConfig {
+            read_write_token: Secret::new("fixture"),
+            store_id: "Store01".into(),
+            timeout: std::time::Duration::from_secs(3),
+        };
+        crate::blob::BlobStore::with_urls(&config, &origin, &origin).unwrap()
+    }
+
+    #[tokio::test]
+    async fn fixed_grant_reuses_only_an_exact_ci_capture_without_a_private_receipt() {
+        let pin = "b".repeat(64);
+        let image = json!({"build":"a".repeat(16), "commit":"d".repeat(40), "sha256":pin,
+            "snapshot":{"id":"approved", "version":1, "name":"fixture"}});
+        let app = Router::new().route(
+            "/cloud-images/v2/builds/{file}",
+            get(async move || Json(image)),
+        );
+        let blobs = store(app.clone()).await;
+        let catalog = fixed(&blobs, &pin).await.unwrap();
+        assert_eq!(catalog.pin(), pin);
+        catalog.check_slot("runner", "approved").unwrap();
+        assert!(catalog.check_slot("runner", "other").is_err());
+        let installed = catalog.installed("runner").unwrap();
+        assert_eq!(installed.sha256, pin);
+        assert!(installed.source.is_none());
+        assert!(fixed(&blobs, &"c".repeat(64)).await.is_err());
+        let invalid = app.route("/fleet-releases/v1/{file}", get(async || "bad receipt"));
+        assert!(fixed(&store(invalid).await, &pin).await.is_err());
+    }
+
     #[test]
     fn registration_rejects_ambiguous_or_release_labelled_slots() {
         let valid = r#"{"one":{"slot":{"aura.role":"agent"}}}"#;
