@@ -4,6 +4,7 @@
 pub(crate) mod account;
 mod bootstrap;
 pub(crate) mod candidate;
+pub(crate) mod grant;
 pub(crate) mod model;
 pub(crate) mod plan_account;
 
@@ -31,6 +32,7 @@ const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct ManagedProvider {
     auth: Arc<AuthManager>,
+    grant: Option<Arc<dyn grant::AgentGrant>>,
     client: Client,
     endpoint: String,
     /// The launch protocol the API answered, once asked (`launch`).
@@ -109,6 +111,7 @@ impl ManagedProvider {
             })?;
         Ok(Self {
             auth,
+            grant: None,
             client,
             endpoint,
             launch_protocol: parking_lot::Mutex::new(None),
@@ -166,30 +169,19 @@ impl ManagedProvider {
         action: &'static str,
         body: &(impl Serialize + Sync),
     ) -> CloudResult<T> {
-        let token = self.zid_token().await?;
         let endpoint = if vm {
             self.endpoint.replace("/v1/cloud/fleet", "/v1/cloud/vms")
         } else {
             self.endpoint.clone()
         };
         let response = self
-            .client
-            .post(endpoint)
-            .bearer_auth(token.as_str())
+            .agent_request(reqwest::Method::POST, endpoint)
+            .await?
             .json(body)
             .send()
             .await
             .map_err(|err| self.request_error(action, &err))?;
         self.decode(action, response, MAX_RESPONSE_BYTES).await
-    }
-
-    async fn zid_token(&self) -> CloudResult<zeroize::Zeroizing<String>> {
-        self.auth
-            .zid_access_token(330)
-            .await
-            .map_err(|_| CloudError::Auth("could not renew ZID session".into()))?
-            .filter(|token| !token.trim().is_empty())
-            .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))
     }
 
     async fn decode<T: DeserializeOwned>(

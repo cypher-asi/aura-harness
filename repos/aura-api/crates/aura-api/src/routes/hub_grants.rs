@@ -2,7 +2,7 @@
 //!
 //! | Route | Auth | What |
 //! |---|---|---|
-//! | `POST /v1/hub/grants` | user, fresh sign-in | Grant the caller's hub's key: `{"hub_id","public_key":{JWK}}`. |
+//! | `POST /v1/hub/grants` | user, fresh sign-in | Grant the caller's hub's key: `{"hub_id","public_key":{JWK}}`. Set `agent_launch:true` only for an existing cloud key to delegate account agent VM access. |
 //! | `GET /v1/hub/grants/{hub_id}` | user | The grant, live or not, or 404. |
 //! | `POST /v1/hub/grants/{hub_id}/extend` | user | Extend a live grant within 30 days of its end to 90 days from now, and add any scope a new grant gets that it lacks (`hub:github`). |
 //! | `DELETE /v1/hub/grants/{hub_id}` | user | Revoke it (204, there or not). |
@@ -37,6 +37,8 @@ pub const TOKEN_PATH: &str = "/v1/hub/token";
 struct NewGrant {
     hub_id: Uuid,
     public_key: Jwk,
+    #[serde(default)]
+    agent_launch: bool,
 }
 
 /// Grant the caller's hub's key. Needs a sign-in under 10 minutes old,
@@ -62,12 +64,17 @@ pub(super) async fn create(
         return Err(ApiError::NotFound("no such hub of yours").into());
     }
     let now = now_ms();
+    let mut granted: Vec<_> = scopes::GRANTED.iter().map(ToString::to_string).collect();
+    if asked.agent_launch {
+        grant_agents(&state, tenant, asked.hub_id, &jkt, &caller).await?;
+        granted.push(scopes::AGENT_LAUNCH.to_owned());
+    }
     let grant = Grant {
         hub_id: asked.hub_id,
         user: caller.user.to_string(),
         public_key: asked.public_key,
         jkt,
-        scopes: scopes::GRANTED.iter().map(ToString::to_string).collect(),
+        scopes: granted,
         session_id: caller.session_id.clone(),
         created_at_ms: now,
         expires_at_ms: now + GRANT_MS,
@@ -77,6 +84,31 @@ pub(super) async fn create(
     state.hub_auth.forget(grant.hub_id);
     audit(&state, tenant, "grant.created", &grant, &caller).await?;
     Ok(private(json!({ "grant": grant })))
+}
+
+/// Opting in cannot replace the key, resurrect a grant or delegate to a desktop.
+/// Each agent request also verifies the running private machine and binding.
+async fn grant_agents(
+    state: &AppState,
+    tenant: Tenant,
+    id: Uuid,
+    jkt: &str,
+    caller: &Caller,
+) -> Result<(), HubError> {
+    let hub = state.hubs.get(tenant).await?;
+    let grant = state.grants.get(tenant, id).await?;
+    if hub.is_some_and(|h| {
+        h.hub_id == id
+            && h.registration.kind == crate::hubs::HubKind::Cloud
+            && h.registration.state != HubState::Retired
+    }) && grant.is_some_and(|g| {
+        g.hub_id == id && g.jkt == jkt && g.user == caller.user.as_str() && g.is_live(now_ms())
+    }) {
+        return Ok(());
+    }
+    Err(HubError::Invalid(
+        "Agent launches need the current cloud hub key and a live grant".into(),
+    ))
 }
 
 /// The grant of one of the caller's hubs.

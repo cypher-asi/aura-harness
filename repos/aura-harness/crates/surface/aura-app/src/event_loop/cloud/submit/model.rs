@@ -37,6 +37,15 @@ fn receiver_models(state: &LoopState<'_>, agent: AgentId) -> ModelSelection {
     state.models.for_choice(choice.as_deref())
 }
 
+/// A launch grant delegates Gateway requests, not desktop subscriptions.
+/// Preserve plan refusals: never silently turn a subscription into billed use.
+pub(super) fn linked_plans(state: &LoopState<'_>, owner: &Owner) -> Vec<ProviderKind> {
+    if state.hub.is_cloud_hub() {
+        return Vec::new();
+    }
+    state.auth.linked_plans(owner)
+}
+
 /// Only managed machines need a model at placement. An empty id makes
 /// preparation fail; `None` would allow a machine without a selected route.
 pub(in crate::event_loop::cloud) fn placement(
@@ -46,7 +55,7 @@ pub(in crate::event_loop::cloud) fn placement(
     owner: &Owner,
 ) -> Option<String> {
     hub.managed_fleet().then(|| {
-        let linked = state.auth.linked_plans(owner);
+        let linked = linked_plans(state, owner);
         machine_model(&receiver_models(state, agent), &linked, true).unwrap_or_default()
     })
 }

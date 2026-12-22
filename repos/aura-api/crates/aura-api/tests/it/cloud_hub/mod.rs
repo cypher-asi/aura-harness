@@ -66,6 +66,23 @@ impl World {
         coordinator_slots: bool,
         configure: impl FnOnce(&mut CloudHubs),
     ) -> Self {
+        Self::with_stores(
+            origin,
+            coordinator_slots,
+            Arc::default(),
+            Arc::default(),
+            configure,
+        )
+        .await
+    }
+
+    async fn with_stores(
+        origin: &str,
+        coordinator_slots: bool,
+        accounts: Arc<FakeAccounts>,
+        grants: Arc<aura_api::hub_auth::MemoryHubGrants>,
+        configure: impl FnOnce(&mut CloudHubs),
+    ) -> Self {
         let zauth = StubZauth::start().await;
         let boxd = FakeBoxd::new();
         boxd.put_machine(FakeBoxd::holder(HOLDER));
@@ -92,7 +109,7 @@ impl World {
         };
         configure(&mut hubs);
         let parts = HubParts {
-            grants: Arc::default(),
+            grants,
             signs: true,
             origin: Some(origin.to_string()),
             cloud: Some(Arc::new(hubs)),
@@ -100,7 +117,7 @@ impl World {
         };
         let app = app_with_hubs(
             zauth.identity(),
-            Arc::new(FakeAccounts::default()),
+            accounts,
             Some(blob.store(Duration::from_secs(2))),
             aura_api::uploads::FILE_LIMIT,
             &parts,

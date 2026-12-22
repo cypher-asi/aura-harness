@@ -212,7 +212,7 @@ fn verify_reservation(account: &Account, agent: &str, generation: &str) -> Resul
 
 pub(super) async fn authorize(
     state: &AppState,
-    caller: &Caller,
+    caller: &AgentCaller,
     account: &Account,
     agent: &str,
     generation: &str,
@@ -266,7 +266,7 @@ pub(super) async fn authorize(
     }
 }
 
-fn gateway(state: &AppState, caller: &Caller, agent: &str) -> Result<Value, Error> {
+fn gateway(state: &AppState, caller: &AgentCaller, agent: &str) -> Result<Value, Error> {
     let signer = state.hub_auth.signer.as_ref().ok_or(Error::Fleet)?;
     let now = aura_zauth::unix_now();
     let claims = json!({

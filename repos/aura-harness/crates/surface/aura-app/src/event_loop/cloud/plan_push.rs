@@ -63,7 +63,7 @@ pub(super) fn install_owner(auth: &AuthManager, hub: &CloudHub) {
 pub(in crate::event_loop) fn restore_owner(state: &LoopState<'_>) {
     if let Some(hub) = state.cloud.available_hub() {
         if matches!(hub.current_owner(), aura_core_auth::Owner::Local) {
-            update_owner(&hub, state.auth.owner());
+            update_owner(&hub, super::owners::current(state));
         }
     }
 }
@@ -90,6 +90,9 @@ pub(in crate::event_loop) fn on_auth_change(state: &LoopState<'_>) {
     let Some(hub) = state.cloud.available_hub() else {
         return;
     };
+    if state.hub.is_cloud_hub() {
+        return;
+    }
     let owner = state.auth.owner();
     update_owner(&hub, owner.clone());
     if state.cloud.hub().is_some() {

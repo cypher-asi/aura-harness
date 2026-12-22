@@ -1,5 +1,5 @@
 //! `/v1/cloud/launches` (`repos/aura-harness/docs/cloud-boot/`): the
-//! `aura-launch` router, served for ZID callers over aura-api's boxd
+//! `aura-launch` router, served for ZID callers and scoped owner cloud hubs over aura-api's boxd
 //! client and the launch record in Postgres. Dark until a client asks its
 //! capabilities; the old `/v1/cloud/vms` stays beside it, and both see
 //! each other's `account_vms` rows.
@@ -8,7 +8,7 @@ mod caller;
 mod node;
 mod provider;
 
-use crate::auth::Caller as ZidCaller;
+use super::agent_caller::AgentCaller;
 use crate::state::AppState;
 use async_trait::async_trait;
 use aura_launch::env::{Clock, Entropy};
@@ -16,7 +16,7 @@ use aura_launch::phases::{Prerequisites, SCHEMA_NEEDED};
 use aura_launch::record::{Release, Snapshot};
 use aura_launch::routes::{Backend, Session};
 use aura_launch::wire::messages::{self, Prerequisite};
-use aura_launch::wire::{LaunchFailure, Phase};
+use aura_launch::wire::LaunchFailure;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::Router;
@@ -35,7 +35,7 @@ struct ApiBackend {
 #[async_trait]
 impl Backend for ApiBackend {
     async fn session(&self, parts: &mut Parts) -> Result<Session, LaunchFailure> {
-        let zid = ZidCaller::from_request_parts(parts, &self.state)
+        let agent = AgentCaller::from_request_parts(parts, &self.state)
             .await
             .map_err(|_| messages::sign_in_required())?;
         let hubs = self
@@ -43,12 +43,12 @@ impl Backend for ApiBackend {
             .cloud_hubs
             .clone()
             .ok_or_else(|| messages::service_not_ready(&Prerequisite::CloudNotConfigured))?;
-        let tenant = match self.state.accounts.find(&zid.user).await {
-            Ok(Some(tenant)) => tenant,
-            Ok(None) => return Err(messages::sign_in_required()),
-            Err(_) => return Err(messages::record_unavailable(Phase::Authorize)),
-        };
-        let caller = caller::caller(&self.state, &hubs, &zid, tenant).await;
+        let tenant = agent
+            .tenant(&self.state)
+            .await
+            .map_err(|_| messages::record_unavailable(aura_launch::wire::Phase::Authorize))?
+            .ok_or_else(messages::sign_in_required)?;
+        let caller = caller::caller(&self.state, &hubs, &agent, tenant).await;
         let provider = provider::BoxdProvider {
             hubs: Arc::clone(&hubs),
             hub_auth: Arc::clone(&self.state.hub_auth),

@@ -86,7 +86,13 @@ impl Publisher {
         }
         let on_screen = self.hub.record_panel.get();
         self.forget_copied_traces(cloud.as_ref(), on_screen).await;
-        let current = self.auth.owner();
+        let current = if self.hub.is_cloud_hub() {
+            cloud
+                .as_ref()
+                .map_or(aura_core_auth::Owner::Local, |hub| hub.current_owner())
+        } else {
+            self.auth.owner()
+        };
         let view = match on_screen {
             Some(agent) => {
                 if let Some(cloud) = &cloud {

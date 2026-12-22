@@ -40,13 +40,20 @@ pub(super) async fn reserve(
     {
         return Err(Error::SlotRefused);
     }
-    authorize(&state, hubs, &caller).await?;
+    authorize(&state, hubs, &caller, scopes::COORDINATOR).await?;
     let machine = slot(hubs, &caller, agent_id).await?;
     Ok(private(&json!({"machine":machine})))
 }
 
-// Bypass the short liveness cache for a billable operation.
-async fn authorize(state: &AppState, hubs: &CloudHubs, caller: &HubCaller) -> Result<(), Error> {
+// Recheck the requested scope on both the token and the current grant,
+// bypassing the short liveness cache for every billable operation.
+pub(super) async fn authorize(
+    state: &AppState,
+    hubs: &CloudHubs,
+    caller: &HubCaller,
+    scope: &'static str,
+) -> Result<(), Error> {
+    caller.require(scope).map_err(ApiError::from)?;
     let tenant = caller.tenant;
     let name = machine_name(tenant.user_id);
     let grant = state.grants.get(tenant, caller.hub_id).await?;
@@ -56,7 +63,8 @@ async fn authorize(state: &AppState, hubs: &CloudHubs, caller: &HubCaller) -> Re
         g.is_live(super::hub::now_ms())
             && g.user == caller.claims.sub
             && g.jkt == caller.claims.cnf.jkt
-            && g.scopes.iter().any(|s| s == scopes::COORDINATOR)
+            && g.hub_id == caller.hub_id
+            && g.scopes.iter().any(|s| s == scope)
     }) || !current.is_some_and(|h| {
         h.hub_id == caller.hub_id
             && h.registration.kind == HubKind::Cloud

@@ -209,7 +209,7 @@ async fn run_prompt(
         crate::event_loop::inbox::fresh::fresh_cloud(state, agent).await;
     }
     show_prompt(&ui, &prompt, shown).await;
-    let linked = state.auth.linked_plans(&state.auth.owner());
+    let linked = model::linked_plans(state, &owners::current(state));
     let mut ask = match model::request(state, agent, &linked) {
         Ok(ask) => ask,
         Err(note) => {
@@ -443,6 +443,7 @@ async fn legacy_model_token(state: &LoopState<'_>, agent: AgentId) -> Option<Str
             tracing::warn!(%error, "No gateway token for the cloud turn");
             None
         }
+        None if state.hub.is_cloud_hub() => None,
         None => zid_token(state).await,
     }
 }

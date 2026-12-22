@@ -7,6 +7,7 @@
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
 //! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]); the heartbeat takes a hub token too. |
+//! | `/v1/cloud/launches` and account agent actions on `/v1/cloud/vms` | bearer or marked owner cloud hub (`hub:agent-launch`) | Agent launches, claims and account VM operations. Launch capabilities are public. |
 //! | `/v1/hub/cloud` | bearer | The caller's cloud hub, made in Aura's boxd account ([`cloud_hub`]). |
 //! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
 //! | `POST /v1/hub/token` | hub assertion | A hub token for a granted hub (`hub_grants`). |
@@ -39,6 +40,7 @@
 //! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
+mod agent_caller;
 pub mod cloud_hub;
 mod coordinator;
 pub mod devices;
@@ -253,7 +255,7 @@ fn image_routes() -> Router<AppState> {
             "/v1/cloud/recovery/grant",
             post(fleet::vms::recovery::grant),
         )
-        .route("/v1/cloud/vms", post(fleet::vms::handle))
+        .route("/v1/cloud/vms", post(fleet::vms::account_request))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

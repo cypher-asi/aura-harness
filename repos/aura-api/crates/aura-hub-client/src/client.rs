@@ -187,20 +187,52 @@ impl HubApi {
         serde_json::from_value(answer).map_err(|e| HubApiError::Malformed(format!("{op}: {e}")))
     }
 
+    /// Sign a managed agent request using the grant origin, never a caller's host.
+    /// The fleet decodes its own bounded response and typed launch errors.
+    ///
+    /// # Errors
+    /// The path is not a managed agent route or the token exchange failed.
+    pub async fn agent_request(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, HubApiError> {
+        if !(matches!(path, "/v1/cloud/vms" | "/v1/cloud/launches")
+            || path.starts_with("/v1/cloud/launches/"))
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-'))
+        {
+            return Err(HubApiError::Malformed("invalid agent route".into()));
+        }
+        Ok(self
+            .signed_request(method, path)
+            .await?
+            .header("x-aura-cloud-hub", "1"))
+    }
+
+    async fn signed_request(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, HubApiError> {
+        let token = self.token().await?;
+        let url = format!("{}{path}", self.identity.origin);
+        let proof = self.proof(method.as_str(), &url, &token);
+        Ok(self
+            .http
+            .request(method, &url)
+            .header("authorization", format!("DPoP {token}"))
+            .header("dpop", proof))
+    }
+
     async fn call_once(
         &self,
         method: Method,
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, HubApiError> {
-        let token = self.token().await?;
-        let url = format!("{}{path}", self.identity.origin);
-        let proof = self.proof(method.as_str(), &url, &token);
-        let mut request = self
-            .http
-            .request(method, &url)
-            .header("authorization", format!("DPoP {token}"))
-            .header("dpop", proof);
+        let mut request = self.signed_request(method, path).await?;
         if let Some(body) = body {
             request = request.json(body);
         }
