@@ -178,6 +178,18 @@ impl History {
     }
 }
 
+/// What the task failed with when the model refused it for a usage limit.
+const LIMIT_REACHED: &str = "disposable task failed: model usage limit reached";
+
+/// Whether `error` is the readiness task refused for a usage limit of the
+/// plan account its machine was given.
+pub(super) fn met_plan_limit(error: &CloudError) -> bool {
+    matches!(error, CloudError::Node { op: OP, message, .. } if message == LIMIT_REACHED)
+}
+
+/// What the readiness task is called in its failures.
+const OP: &str = "managed readiness task";
+
 // The node stores terminal error frames as "code: message". Neither the
 // provider's message nor an unrecognized code is safe to display or log.
 fn run_failure(error: Option<&str>) -> &'static str {
@@ -189,7 +201,7 @@ fn run_failure(error: Option<&str>) -> &'static str {
     match code {
         Some(ERROR_UNAUTHORIZED) => "disposable task failed: model access denied",
         Some(ERROR_INSUFFICIENT_CREDITS) => "disposable task failed: insufficient model credits",
-        Some(ERROR_LIMIT_REACHED) => "disposable task failed: model usage limit reached",
+        Some(ERROR_LIMIT_REACHED) => LIMIT_REACHED,
         Some("rate_limit") => "disposable task failed: model rate limit reached",
         Some("missing_model") => "disposable task failed: no model selected",
         Some("llm_error") => "disposable task failed: model call failed",
@@ -205,7 +217,7 @@ fn run_failure(error: Option<&str>) -> &'static str {
 fn failure(machine: &MachineInfo, message: impl Into<String>) -> CloudError {
     CloudError::Node {
         node: machine.name.clone(),
-        op: "managed readiness task",
+        op: OP,
         message: message.into(),
     }
 }

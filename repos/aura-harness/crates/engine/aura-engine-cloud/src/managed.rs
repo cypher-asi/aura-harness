@@ -5,6 +5,7 @@ pub(crate) mod account;
 mod bootstrap;
 pub(crate) mod candidate;
 pub(crate) mod model;
+pub(crate) mod plan_account;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,6 +37,7 @@ pub(crate) struct ManagedProvider {
     launch_protocol: parking_lot::Mutex<Option<u32>>,
     /// Machines this provider launched through `/v1/cloud/launches`.
     launched: launch::LaunchedMachines,
+    plan_accounts: plan_account::PlanAccounts,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +113,7 @@ impl ManagedProvider {
             endpoint,
             launch_protocol: parking_lot::Mutex::new(None),
             launched: launch::LaunchedMachines::default(),
+            plan_accounts: plan_account::PlanAccounts::default(),
         })
     }
 

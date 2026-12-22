@@ -68,16 +68,21 @@ impl VmFleet {
             .await?;
         machine_facts(boot, &result.machine, &[]);
         boot.skip(BootStage::Configure, "the fleet API configured the node");
-        boot.run(
-            BootStage::Readiness,
-            boot.wait(
+        let verified = boot
+            .run(
                 BootStage::Readiness,
-                "testing the selected model",
-                None,
-                self.verify_slot(&result, request.model.as_deref()),
-            ),
-        )
-        .await?;
+                boot.wait(
+                    BootStage::Readiness,
+                    "testing the selected model",
+                    None,
+                    self.verify_slot(&result, request.model.as_deref()),
+                ),
+            )
+            .await;
+        if let Err(error) = verified {
+            self.note_plan_limit(&request.agent, &error);
+            return Err(error);
+        }
         tracing::info!(
             operation = "publish",
             "verified disposable work and cleanup; publishing managed claim"
@@ -92,6 +97,17 @@ impl VmFleet {
             }
         }
         Ok(view)
+    }
+
+    /// When `error` is `agent`'s new machine refused for a usage limit,
+    /// tell the server's client, which chose its plan account.
+    fn note_plan_limit(&self, agent: &str, error: &CloudError) {
+        if !super::managed_probe::met_plan_limit(error) {
+            return;
+        }
+        if let Some(api) = self.provider.managed_bootstrap() {
+            api.model_limited(agent);
+        }
     }
 
     async fn verify_slot(&self, slot: &BootstrappedAgent, model: Option<&str>) -> CloudResult<()> {

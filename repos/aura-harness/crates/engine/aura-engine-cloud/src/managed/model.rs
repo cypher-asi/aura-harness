@@ -1,5 +1,6 @@
 //! Only the selected account's inference grant goes to Aura API. Never put
 //! it in a VM request, process config, boot event, or persisted fleet state.
+use super::plan_account::PlanAsk;
 use super::{invalid, CloudError, CloudResult, MachineInfo, ManagedProvider};
 use crate::hub::plans::VaultPlans;
 use crate::plans::PLAN_MARGIN_SECS;
@@ -193,7 +194,7 @@ impl ManagedProvider {
         Ok(owner)
     }
 
-    pub(crate) async fn plan(&self, name: &str, kind: ProviderKind) -> CloudResult<Value> {
+    pub(crate) async fn plan(&self, name: &str, ask: PlanAsk<'_>) -> CloudResult<Value> {
         let owner = self.auth.owner();
         let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
         if !matches!(owner, Owner::Zid { .. })
@@ -203,10 +204,13 @@ impl ManagedProvider {
                 "Managed VM owner changed. Restart placement.".into(),
             ));
         }
-        self.owner_plan(owner, kind).await
+        self.owner_plan(owner, ask).await
     }
 
-    pub(crate) async fn owner_plan(&self, owner: Owner, kind: ProviderKind) -> CloudResult<Value> {
+    /// The grant of the one of `owner`'s accounts `ask`'s machine gets
+    /// ([`Self::pick_account`]).
+    pub(crate) async fn owner_plan(&self, owner: Owner, ask: PlanAsk<'_>) -> CloudResult<Value> {
+        let kind = ask.kind;
         let unavailable = || {
             CloudError::Auth(format!(
                 "No usable {} plan for this VM. Sign in with /login {} or select a Gateway model.",
@@ -215,10 +219,8 @@ impl ManagedProvider {
             ))
         };
         let source = VaultPlans::for_owner(Arc::clone(&self.auth), owner.clone());
-        let account = source
-            .accounts(&owner, kind)
-            .into_iter()
-            .next()
+        let account = self
+            .pick_account(source.accounts(&owner, kind), ask)?
             .ok_or_else(unavailable)?;
         let credential = source
             .account_credential(&owner, kind, &account.id, PLAN_MARGIN_SECS)

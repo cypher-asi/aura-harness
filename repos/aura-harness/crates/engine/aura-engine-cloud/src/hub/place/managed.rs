@@ -3,6 +3,7 @@
 use super::*;
 use crate::delta::HistoryBundle;
 use crate::managed::model::{plan_for, revision, same_allocation};
+use crate::managed::plan_account::PlanAsk;
 use aura_config::BoxdToken;
 use aura_core_types::AgentId;
 
@@ -159,8 +160,9 @@ impl CloudHub {
         let owner = provider.model_owner(&view)?;
         let expected = revision(&view.machine)?;
         // Verify access to the newly selected account before waking the VM.
-        let plan = match plan_for(model)? {
-            Some(kind) => Some(provider.owner_plan(owner.clone(), kind).await?),
+        let member = hex.as_str();
+        let plan = match plan_for(model)?.map(|kind| PlanAsk::new(kind, model, member)) {
+            Some(ask) => Some(provider.owner_plan(owner.clone(), ask).await?),
             None => None,
         };
         let current = || -> CloudResult<MachineView> {

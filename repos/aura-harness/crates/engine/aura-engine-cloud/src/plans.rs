@@ -63,9 +63,11 @@ pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
     }
 }
 
+mod choice;
 mod credentials;
 mod status;
 
+pub use choice::PlanChoice;
 pub use credentials::PlanCredentials;
 pub use status::PlanStatus;
 

@@ -21,6 +21,11 @@ pub enum CloudError {
     /// Exchanging the API key for a token failed.
     #[error("boxd sign-in failed: {0}")]
     Auth(String),
+    /// Every plan account a managed machine could be given is out of
+    /// its usage limit: nothing was asked of the fleet. The text says
+    /// which plan and when it resets.
+    #[error("{0}")]
+    PlanLimit(String),
     /// Managed fleet access was refused; renewing a plan cannot grant it.
     #[error(
         "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."
