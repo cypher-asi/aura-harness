@@ -14,6 +14,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 mod api;
+mod refusal;
 
 const OP: &str = "managed queue runner";
 const REFRESH: Duration = Duration::from_secs(30 * 60);
@@ -118,7 +119,7 @@ impl ManagedProvider {
             .await
             .map_err(|err| self.request_error(OP, &err))?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(self.refusal("candidate", response, refused()).await);
+            return Err(self.candidate_refusal(response).await);
         }
         let reply: Reply = self.decode(OP, response, MAX_REPLY).await?;
         if self.queue_caller()? != caller || reply.pins.identity_id != caller {

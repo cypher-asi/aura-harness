@@ -28,6 +28,7 @@ use crate::proxy_port::ProxyPort;
 use crate::sizes::SizeOffer;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_REFUSAL_BYTES: usize = 4096;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct ManagedProvider {
@@ -224,7 +225,7 @@ impl ManagedProvider {
                 if matches!(action, "select" | "bootstrap" | "model" | "wake" | "list") =>
             {
                 let body = self
-                    .read_json::<serde_json::Value>("refusal", response, 4096)
+                    .read_json::<serde_json::Value>("refusal", response, MAX_REFUSAL_BYTES)
                     .await
                     .ok();
                 let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
@@ -234,7 +235,7 @@ impl ManagedProvider {
             StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
             StatusCode::UNAUTHORIZED => {
                 let body = self
-                    .read_json::<serde_json::Value>("refusal", response, 4096)
+                    .read_json::<serde_json::Value>("refusal", response, MAX_REFUSAL_BYTES)
                     .await
                     .ok();
                 let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
