@@ -41,7 +41,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use stream::Settled;
 pub(crate) use timeline::post_block_key;
-use timeline::{block_runs, interleave_posts, post_message, turn_places};
+use timeline::{block_runs, turn_places, ChannelView};
 pub(crate) use turn_records::RecordsState;
 
 /// How the groups of agent steps in the chat are shown.
@@ -330,8 +330,8 @@ impl ChatLineCache {
         let reflowed = self.reflow(width, theme);
         let history = self.history(messages);
         let posts: &[ChannelPostView] = if self.terminal { &[] } else { posts };
-        let post_messages: Vec<Message> = posts.iter().map(post_message).collect();
-        let shown = interleave_posts(history, posts, &post_messages);
+        let view = ChannelView::new(history, posts, groups.expand_all);
+        let shown = view.messages();
         let (runs, places) = self.places(&shown);
         let now = self.now();
         let layout = Layout {

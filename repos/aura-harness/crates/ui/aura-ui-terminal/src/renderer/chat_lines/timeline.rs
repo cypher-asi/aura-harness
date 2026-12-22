@@ -1,6 +1,9 @@
 //! Which messages a frame shows, in which blocks, and where each block
 //! falls in its turn.
 
+mod channel;
+pub(super) use channel::ChannelView;
+
 use super::TurnPlace;
 use crate::components::{Message, MessageRole};
 use crate::events::{
@@ -155,7 +158,7 @@ pub(crate) const fn post_block_key(seq: u64) -> u64 {
 /// agent's as a reply, each under its author's label. Its id comes from
 /// the post's `seq` and its revision from what it shows, so the lines laid
 /// out for it are reused until it changes.
-pub(super) fn post_message(post: &ChannelPostView) -> Message {
+fn post_message(post: &ChannelPostView, text: &str) -> Message {
     let (role, author) = match &post.author {
         ChannelPostAuthor::User => (MessageRole::User, "You"),
         ChannelPostAuthor::Agent { code, name, .. } => (
@@ -171,7 +174,7 @@ pub(super) fn post_message(post: &ChannelPostView) -> Message {
         author.to_string()
     };
     let mut hasher = std::hash::DefaultHasher::new();
-    (&label, &post.text, post.at_ms).hash(&mut hasher);
+    (&label, text, post.at_ms).hash(&mut hasher);
     let at = i64::try_from(post.at_ms)
         .ok()
         .and_then(chrono::DateTime::from_timestamp_millis)
@@ -180,7 +183,7 @@ pub(super) fn post_message(post: &ChannelPostView) -> Message {
         (POST_ID | post.seq, hasher.finish()),
         role,
         label,
-        (&post.text, at),
+        (text, at),
     )
 }
 

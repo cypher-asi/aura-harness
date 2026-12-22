@@ -5,7 +5,7 @@ use super::{BlockSource, DocBuilder};
 use crate::app::{CodeCopyHit, ToggleRow};
 use crate::components::Message;
 use crate::events::ChannelPostView;
-use crate::renderer::chat_lines::timeline::{interleave_posts, post_message};
+use crate::renderer::chat_lines::timeline::ChannelView;
 use crate::renderer::chat_lines::ChatLineCache;
 use crate::renderer::segments::reply_meta;
 use crate::view::chat::ChatDoc;
@@ -25,8 +25,8 @@ impl ChatLineCache {
     ) -> ChatDoc {
         let history = self.history(messages);
         let posts: &[ChannelPostView] = if self.terminal { &[] } else { posts };
-        let post_messages: Vec<Message> = posts.iter().map(post_message).collect();
-        let shown = interleave_posts(history, posts, &post_messages);
+        let view = ChannelView::new(history, posts, true);
+        let shown = view.messages();
         let (runs, places) = self.places(&shown);
         let sources = runs.iter().zip(&places).filter_map(|(run, place)| {
             let members = shown.get(run.clone())?;
