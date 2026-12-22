@@ -1923,3 +1923,25 @@ margin, and the journal has waiting work and no unresolved run. This
 cannot import cloud-only work. A coordinator request cannot use this path.
 Check `/runner status` for `effective: local` before reporting recovery.
 Local placement persists until an explicit switch back to cloud.
+
+## Recovering a refused managed switch
+
+Keep the current queue owner in place. Record the time, HTTP status and desktop
+trace, not tokens, headers, receipts or raw responses. The desktop generates
+`x-aura-runner-trace` per request; the fleet operator can look for `runner_trace`
+in Aura API refusal logs. An older API, proxy or failed connection may have no
+matching event. A trace identifies a request, never authorizes recovery.
+
+- **Enrollment or capacity:** Ask the operator to verify the signed-in account,
+  linked GitHub user, runner grant, repository and target. Missing eligibility
+  does not prove that a machine was allocated.
+- **Partial allocation:** A grant is bound but boxd reports no VM. Stop. Do not
+  retry, clear the binding, adopt a namesake, or force a lease change. An operator
+  must reconcile the reservation and pinned release with provider create history,
+  outstanding operations, immutable instance identity and current Git lease.
+  If creation is uncertain, leave the reservation fenced and escalate. Only after
+  confirming no pending create or live writer may the operator use the approved
+  recovery procedure to repair the provisioning state. Confirm the Git owner and
+  journal again before any new explicit switch.
+- **Unknown or interrupted operation:** Do not infer success or failure from HTTP
+  alone. Ask support to check the trace and current Git lease before proceeding.

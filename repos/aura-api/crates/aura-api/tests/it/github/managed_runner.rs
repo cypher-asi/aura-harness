@@ -127,7 +127,7 @@ async fn empty_inventory_needs_no_catalog_but_runners_need_slots_or_grants() {
         let before = boxd.calls();
         let refused = world.post_json(MANAGED, &prepare()).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
-        assert_eq!(refused.code(), "FLEET_REFUSED");
+        assert_eq!(refused.json(), refusal("enrollment"));
         assert_eq!(boxd.calls(), before);
     }
 }
@@ -170,8 +170,52 @@ async fn repo_access_and_statuses_are_checked_before_allocating() {
         world.linked(permissions, role).await;
         let refused = world.post_json(MANAGED, &prepare()).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(refused.json(), refusal("github_access"));
         assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
     }
+}
+
+fn refusal(reason: &str) -> Value {
+    json!({"error":{"code":"FLEET_REFUSED", "reason":reason}})
+}
+
+#[tokio::test]
+async fn managed_refusals_only_expose_the_failed_stage() {
+    let (world, boxd) = fixture(true, true).await;
+    world.linked(ALL, "write").await;
+    guest(&boxd, &name(), "fake:2", &prepare());
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.status,
+        StatusCode::OK
+    );
+    let mut page = prepare();
+    page["action"] = json!("page");
+    page["process_id"] = json!("1".repeat(64));
+    page["instance_id"] = json!("fake:2");
+    page["epoch"] = json!(1);
+    let mut wrong_process = page.clone();
+    wrong_process["process_id"] = json!("2".repeat(64));
+    let mut wrong_instance = page.clone();
+    wrong_instance["instance_id"] = json!("private-instance");
+    let mut unbound = prepare();
+    unbound["target"] = json!("other");
+    for (body, reason) in [
+        (json!({"action":"private input"}), "request"),
+        (unbound, "binding"),
+        (wrong_instance, "instance"),
+        (wrong_process, "receipt"),
+        (page, "lease"),
+    ] {
+        let answer = world.post_json(MANAGED, &body).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(answer.json(), refusal(reason));
+    }
+    boxd.state().queue_reply = Some("private upstream failure".into());
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.json(),
+        refusal("dispatch")
+    );
 }
 
 #[tokio::test]

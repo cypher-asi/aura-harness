@@ -1,6 +1,7 @@
 //! A grant is capacity, not a machine. Only a fresh explicit prepare may
 //! bind one, after live GitHub checks and before the first provider write.
 use super::super::channel::{Catalog, Version};
+use super::Reason;
 use super::{
     catalog, AppState, CloudHubs, Error, GithubLink, NewHubVm, Request, Slots, LABEL_ROLE,
     ROLE_QUEUE_RUNNER, ROLLOUT,
@@ -105,7 +106,13 @@ fn pick(
             _ => {}
         }
     }
-    bound.or(free).ok_or(Error::Fleet)
+    bound
+        .or(free)
+        .ok_or(Error::Managed(if request.action == "prepare" {
+            Reason::Capacity
+        } else {
+            Reason::Binding
+        }))
 }
 
 pub(super) async fn candidate<'a>(
@@ -115,10 +122,17 @@ pub(super) async fn candidate<'a>(
     link: &GithubLink,
     request: &Request,
 ) -> Result<(NewHubVm, Version, Option<Reservation<'a>>), Error> {
-    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let catalog = catalog::for_pool(state, hubs, account, link.github_user_id).await?;
-    let rows = capacity(database, account, link, &catalog).await?;
-    let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
+    let database = state
+        .runner_pool
+        .as_ref()
+        .ok_or(Error::Managed(Reason::Enrollment))?;
+    let catalog = catalog::for_pool(state, hubs, account, link.github_user_id)
+        .await
+        .map_err(|e| Reason::Enrollment.classify(e))?;
+    let rows = capacity(database, account, link, &catalog)
+        .await
+        .map_err(|e| Reason::Enrollment.classify(e))?;
+    let id = i64::try_from(request.repository_id).map_err(|_| Error::Managed(Reason::Request))?;
     let repo = request.repository.to_ascii_lowercase();
     let grant = pick(rows, request, id, &repo)?;
     let name = machine(&repo, &grant);
@@ -126,9 +140,15 @@ pub(super) async fn candidate<'a>(
         return Err(Error::Fleet);
     }
     let release = if grant.repository.is_some() {
-        catalog.installed(&name)?
+        catalog
+            .installed(&name)
+            .map_err(|e| Reason::Release.classify(e))?
     } else {
-        catalog.latest(hubs).await?.into()
+        catalog
+            .latest(hubs)
+            .await
+            .map_err(|e| Reason::Release.classify(e))?
+            .into()
     };
     let mut slots = Slots::new();
     add(&mut slots, &grant, id, name, link.github_user_id, &release)?;
