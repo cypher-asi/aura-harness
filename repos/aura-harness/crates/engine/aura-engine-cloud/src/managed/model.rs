@@ -6,6 +6,7 @@ use crate::hub::plans::VaultPlans;
 use crate::plans::PLAN_MARGIN_SECS;
 use aura_config::BoxdToken;
 use aura_core_auth::{Owner, ProviderKind};
+use aura_launch::wire::{Code, LaunchFailure, Next, Phase};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -71,6 +72,26 @@ pub(super) fn explanation(body: &Value) -> Option<String> {
     (!message.is_empty()).then(|| message.to_owned())
 }
 
+/// The launch failure a refusal body carries, as the API wrote it for
+/// the user: who stopped the request, why and what to do next. The old
+/// `code` beside it is replaced by the failure's own (`launch_code`), and
+/// the message is cleaned as [`explanation`] cleans it.
+pub(super) fn launch_failure(body: &Value) -> Option<LaunchFailure> {
+    let message = explanation(body)?;
+    let mut error = body.get("error")?.clone();
+    if let Some(code) = error.get("launch_code").cloned() {
+        error["code"] = code;
+    }
+    let mut failure: LaunchFailure = serde_json::from_value(error).ok()?;
+    failure.message = message;
+    Some(failure)
+}
+
+/// This app declined to select a model, before asking the Aura API.
+fn declined(next: Next, message: impl Into<String>) -> CloudError {
+    CloudError::declined(Phase::FirstTurn, Code::ModelAccess, next, message)
+}
+
 pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
     let valid = |id: &str| {
         !id.is_empty()
@@ -83,8 +104,9 @@ pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
         Some(("chatgpt", id)) if valid(id) => Ok(Some(ProviderKind::Chatgpt)),
         Some(("claude", id)) if valid(id) => Ok(Some(ProviderKind::Claude)),
         None if model != "gate" && valid(model) => Ok(None),
-        _ => Err(CloudError::Auth(
-            "Choose a ChatGPT, Claude, or Aura Gateway model for this managed VM.".into(),
+        _ => Err(declined(
+            Next::None,
+            format!("`{model}` cannot run on a managed VM. Choose a ChatGPT, Claude or Aura Gateway model with `/model`."),
         )),
     }
 }
@@ -187,8 +209,9 @@ impl ManagedProvider {
             || view.owner != hash[..8]
             || view.machine.labels.get(crate::names::LABEL_OWNER) != Some(&view.owner)
         {
-            return Err(CloudError::Auth(
-                "Managed VM owner mismatch. Check your ZID account.".into(),
+            return Err(declined(
+                Next::SignIn,
+                "This VM's name or owner label does not match the ZID account signed in here.",
             ));
         }
         Ok(owner)
@@ -200,8 +223,9 @@ impl ManagedProvider {
         if !matches!(owner, Owner::Zid { .. })
             || !super::bootstrap::account_slot(&format!("aura-vm-{}", &hash[..32]), name)
         {
-            return Err(CloudError::Auth(
-                "Managed VM owner changed. Restart placement.".into(),
+            return Err(declined(
+                Next::SignIn,
+                "This VM is not one of the machines of the ZID account signed in here.",
             ));
         }
         self.owner_plan(owner, ask).await
@@ -212,11 +236,14 @@ impl ManagedProvider {
     pub(crate) async fn owner_plan(&self, owner: Owner, ask: PlanAsk<'_>) -> CloudResult<Value> {
         let kind = ask.kind;
         let unavailable = || {
-            CloudError::Auth(format!(
-                "No usable {} plan for this VM. Sign in with /login {} or select a Gateway model.",
-                kind.label(),
-                kind.id()
-            ))
+            declined(
+                Next::None,
+                format!(
+                    "No {} plan account is linked here for this VM's owner. Link one with `/login {}` or choose a Gateway model with `/model`.",
+                    kind.label(),
+                    kind.id()
+                ),
+            )
         };
         let source = VaultPlans::for_owner(Arc::clone(&self.auth), owner.clone());
         let account = self

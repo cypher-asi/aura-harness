@@ -126,9 +126,9 @@ fn a_failed_phase_keeps_its_cause_as_the_headline() {
     let failure = boot_timeout(&vm, MachineState::Starting, 300)
         .with_cleanup(pending_cleanup(&[Remaining::Vm(vm)]));
     assert_eq!(failure.code, Code::BootTimeout);
-    assert!(failure
-        .to_string()
-        .starts_with("VM `aura-vm-a` did not reach running in 5 minutes"));
+    assert!(failure.to_string().starts_with(
+        "Cloud VM boot failed at boxd: VM `aura-vm-a` did not reach running in 5 minutes"
+    ));
 }
 
 #[test]
@@ -158,5 +158,52 @@ fn every_sample_failure_is_well_formed() {
             failure.next == Next::RetryAfter,
             "{code}"
         );
+    }
+}
+
+/// The error contract: a failure says its stage, who stopped it, what
+/// happened and what to do, and never names a party that did not stop it.
+#[test]
+fn every_sample_failure_names_its_stage_and_the_party_that_stopped_it() {
+    use crate::wire::Party;
+    for failure in crate::fixtures::failures() {
+        let code = &failure.code;
+        let party = failure.party();
+        assert!(Party::NAMED.contains(&party), "{code}");
+        assert_eq!(party, code.party(), "{code}");
+        let place = party.place().unwrap();
+        let shown = failure.to_string();
+        let head = format!("Cloud {} failed {place}: ", failure.phase.label());
+        assert!(shown.starts_with(&head), "{code}: {shown}");
+        assert!(shown.contains(failure.message.trim_end()), "{code}");
+        if failure.request_id.is_some() {
+            assert!(
+                shown.contains("9c1e5d2a7b3f4e60a1b2c3d4e5f60718"),
+                "{shown}"
+            );
+        }
+        // Blaming another party would send the reader to the wrong
+        // place: boxd is said to refuse only when boxd stopped it.
+        let blames = [
+            "boxd refused",
+            "boxd did not",
+            "boxd could not",
+            "boxd sign-in",
+        ];
+        if blames.iter().any(|blame| failure.message.contains(blame)) {
+            assert_eq!(party, Party::Boxd, "{code}: {}", failure.message);
+        }
+    }
+}
+
+#[test]
+fn every_known_code_has_a_party_and_every_phase_a_label() {
+    use crate::wire::Party;
+    for code in Code::ALL {
+        assert!(Party::NAMED.contains(&code.party()), "{code}");
+    }
+    let mut labels = std::collections::BTreeSet::new();
+    for phase in Phase::ALL {
+        assert!(labels.insert(phase.label()), "{phase} shares its label");
     }
 }

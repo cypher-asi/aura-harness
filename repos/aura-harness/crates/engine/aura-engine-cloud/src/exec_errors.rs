@@ -145,6 +145,7 @@ pub fn is_transient(err: &CloudError) -> bool {
             CloudError::SelectionUnavailable(_)
             | CloudError::Timeout { .. }
             | CloudError::Transport { .. } => true,
+            CloudError::Api { fault, .. } => fault.is_transient(),
             CloudError::Rpc { code, message, .. } => is_transient_rpc(code, message),
             _ => false,
         };

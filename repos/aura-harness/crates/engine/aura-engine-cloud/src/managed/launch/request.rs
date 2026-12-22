@@ -8,6 +8,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::super::{invalid, CloudResult, ManagedProvider};
+use crate::error::ApiFault;
 use crate::CloudError;
 
 /// The longest answer read.
@@ -104,9 +105,9 @@ impl ManagedProvider {
         match self.read_json::<ErrorBody>(op, response, MAX_ANSWER).await {
             Ok(body) => Err(CloudError::Launch(Box::new(body.error))),
             Err(_) if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT => {
-                Err(CloudError::Transport {
-                    endpoint: "cloud launches".into(),
-                    message: format!("{op} answered HTTP {status}"),
+                Err(CloudError::Api {
+                    op,
+                    fault: ApiFault::Status(status.as_u16()),
                 })
             }
             Err(error) => Err(error),

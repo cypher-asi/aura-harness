@@ -6,6 +6,7 @@ use crate::managed::model::{plan_for, revision, same_allocation};
 use crate::managed::plan_account::PlanAsk;
 use aura_config::BoxdToken;
 use aura_core_types::AgentId;
+use aura_launch::wire::{Code, Next, Phase};
 
 pub(super) async fn prepare(
     request: &PlaceRequest,
@@ -15,8 +16,11 @@ pub(super) async fn prepare(
     boot: &BootReporter,
 ) -> CloudResult<Prepared> {
     if !matches!(request.owner, aura_core_auth::Owner::Zid { .. }) {
-        return Err(CloudError::Auth(
-            "A managed agent requires a ZID account".into(),
+        return Err(CloudError::declined(
+            Phase::Authorize,
+            Code::SignInRequired,
+            Next::SignIn,
+            "A cloud member needs a ZID account, and none is signed in here.",
         ));
     }
     let branch = workspace::agent_branch(&request.name, request.code.as_deref(), hex);
@@ -62,10 +66,12 @@ async fn report_route(model: Option<&str>, boot: &BootReporter) -> CloudResult<(
     };
     boot.run(BootStage::Plans, async {
         if model.trim().is_empty() {
-            return Err(CloudError::Auth(
-                "The selected model cannot run on this managed machine. Link its plan \
-                 (`/login chatgpt` or `/login claude`) or choose a cloud model with `/model`."
-                    .into(),
+            return Err(CloudError::declined(
+                Phase::Plans,
+                Code::ModelAccess,
+                Next::None,
+                "The selected model cannot run on a managed machine. Link its plan \
+                 (`/login chatgpt` or `/login claude`) or choose a cloud model with `/model`.",
             ));
         }
         let route = match plan_for(model)? {
@@ -101,19 +107,26 @@ async fn history(request: &PlaceRequest) -> CloudResult<HistoryBundle> {
     .map_err(|err| CloudError::io("prepare agent workspace", std::io::Error::other(err)))?
 }
 
+/// The machine or its model revision is not what the selection began
+/// with: another turn, a wake or a reconnect got there first.
 fn stale() -> CloudError {
-    CloudError::Auth(
-        "Managed model access paused: the machine or its route changed. Refresh and retry. \
-                 Keep the VM for file recovery."
-            .into(),
+    CloudError::declined(
+        Phase::FirstTurn,
+        Code::ModelAccess,
+        Next::Retry,
+        "This member's machine or its model revision changed while its model was being \
+         selected, so nothing was sent to it. Its files are untouched.",
     )
 }
 
-fn selection_failed(err: impl std::fmt::Display) -> CloudError {
-    CloudError::Auth(format!(
-        "Managed model access paused: {err}. Refresh and retry or choose a model with \
-         /model. Keep this VM for file recovery."
-    ))
+/// This app will not seed an enrolled machine, for `why`.
+fn recovery_declined(why: &str) -> CloudError {
+    CloudError::declined(
+        Phase::Sync,
+        Code::RequestInvalid,
+        Next::None,
+        format!("This machine is enrolled for recovery and is not seeded from here: {why}."),
+    )
 }
 
 impl CloudHub {
@@ -154,7 +167,7 @@ impl CloudHub {
         let provider = self
             .managed
             .as_ref()
-            .ok_or_else(|| CloudError::Auth("Model grants require a managed fleet.".into()))?;
+            .ok_or(CloudError::NotOnManaged("model selection"))?;
         let hex = agent.to_hex();
         let view = self.bound_machine(&hex)?;
         let owner = provider.model_owner(&view)?;
@@ -187,7 +200,9 @@ impl CloudHub {
             Ok(selected) => selected,
             Err(err) => {
                 self.fleet.refresh_model_revision(&awake).await;
-                return Err(selection_failed(err));
+                // As whoever refused it said it: the Aura API's failure
+                // names its party, and is not this app's or boxd's.
+                return Err(err);
             }
         };
         if provider.model_owner(&awake)? != owner || !self.fleet.record_model_revision(&awake, next)
@@ -217,14 +232,12 @@ impl CloudHub {
                     .flatten()
                     .as_deref()
                     .and_then(RepoRef::from_remote)
-                    .ok_or_else(|| {
-                        CloudError::Auth("Recovery requires a verified project".into())
-                    })?;
+                    .ok_or_else(|| recovery_declined("its project has no GitHub origin"))?;
                 if !self.repo_sync().binding(&repo).await?.is_some_and(|b| {
                     b.id == 1_127_937_869 && b.canonical.full_name() == "cypher-asi/aura-harness"
                 }) {
-                    return Err(CloudError::Auth(
-                        "Recovery project selection mismatch".into(),
+                    return Err(recovery_declined(
+                        "its project is not the repository this machine is enrolled for",
                     ));
                 }
             }

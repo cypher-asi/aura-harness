@@ -4,10 +4,7 @@ use std::time::Duration;
 
 fn transient_read(error: &CloudError) -> bool {
     match error {
-        CloudError::Timeout { .. } | CloudError::Transport { .. } => true,
-        CloudError::Rpc { code, .. } => {
-            matches!(code.as_str(), "408" | "502" | "Unavailable" | "504")
-        }
+        CloudError::Api { fault, .. } => fault.is_transient(),
         _ => false,
     }
 }

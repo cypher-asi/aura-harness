@@ -203,6 +203,21 @@ pub enum Occupier {
     Unassigned { state: MachineState },
 }
 
+/// Why a claim command brought back no receipt to check. Each is told
+/// apart for the user: a command that failed is the node refusing the
+/// claim (or its CLI its arguments), not a receipt that differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoReceipt {
+    /// The command exited with this status. Its output is never kept.
+    CommandFailed { exit_code: i32 },
+    /// It succeeded and printed nothing.
+    Empty,
+    /// It printed more than a receipt holds.
+    Oversized,
+    /// What it printed is not a receipt.
+    Undecodable,
+}
+
 /// A node claim field that differed from what the launch expected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClaimField {
@@ -213,8 +228,6 @@ pub enum ClaimField {
     Sealed,
     Tools,
     Features,
-    /// The receipt as a whole, when the field is not known (old path).
-    Receipt,
 }
 
 impl ClaimField {
@@ -228,7 +241,6 @@ impl ClaimField {
             Self::Sealed => "sealed",
             Self::Tools => "tools",
             Self::Features => "features",
-            Self::Receipt => "receipt",
         }
     }
 }

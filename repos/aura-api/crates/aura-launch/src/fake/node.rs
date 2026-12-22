@@ -3,7 +3,7 @@
 //! (claiming twice with the same values is harmless). aura-app's tests plug
 //! in the real in-process node instead.
 
-use crate::provider::{NodeAnswer, NodeClaim, NodeStart, Vm};
+use crate::provider::{NoReceipt, NodeAnswer, NodeClaim, NodeStart, Vm};
 use crate::wire::MaskedTail;
 use async_trait::async_trait;
 use std::collections::BTreeSet;
@@ -15,6 +15,10 @@ pub trait NodeHandler: Send + Sync {
     async fn health(&self, vm: &Vm) -> bool;
     async fn start(&self, vm: &Vm, sha256: &str) -> NodeStart;
     async fn claim(&self, vm: &Vm, claim: &NodeClaim) -> Option<NodeAnswer>;
+    /// Why a claim that answered `None` brought no receipt.
+    fn no_receipt(&self) -> NoReceipt {
+        NoReceipt::Undecodable
+    }
 }
 
 /// A node whose answers a test sets.
@@ -34,8 +38,10 @@ pub struct Script {
     pub release_mismatch: bool,
     /// The node log the start reports.
     pub log: String,
-    /// Replaces the claim answer when set; `Some(None)` is unreadable.
+    /// Replaces the claim answer when set; `Some(None)` is no receipt.
     pub answer: Option<Option<NodeAnswer>>,
+    /// Why a claim without an answer has none.
+    pub no_receipt: NoReceipt,
     /// Every claim's node id and token hash, in order.
     pub claims: Vec<(String, String)>,
     /// Number of plan templates submitted with each claim.
@@ -53,6 +59,7 @@ impl ScriptedNode {
             release_mismatch: false,
             log: "aura-node listening on 0.0.0.0:8080\n".into(),
             answer: None,
+            no_receipt: NoReceipt::Undecodable,
             claims: Vec::new(),
             claim_plan_counts: Vec::new(),
         })))
@@ -110,5 +117,9 @@ impl NodeHandler for ScriptedNode {
             tools: vec!["git_ship".into(), "git_push".into()],
             features: vec!["turn_input".into()],
         })
+    }
+
+    fn no_receipt(&self) -> NoReceipt {
+        self.script().no_receipt
     }
 }

@@ -103,7 +103,12 @@ impl Refusal {
             op: "destroy it by name (only an account machine with no agent on it can be)",
         };
         match self {
-            Self::SignedOut => CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()),
+            Self::SignedOut => CloudError::declined(
+                aura_launch::wire::Phase::Authorize,
+                aura_launch::wire::Code::SignInRequired,
+                aura_launch::wire::Next::SignIn,
+                aura_config::ZID_REQUIRED_NOTICE,
+            ),
             Self::NotYours => busy("not one of the signed-in account's machines".into()),
             Self::NotListed => CloudError::NotInAccount {
                 machine: name.to_string(),
@@ -192,11 +197,10 @@ impl CloudHub {
     }
 
     fn account_provider(&self) -> CloudResult<&Arc<ManagedProvider>> {
-        self.managed.as_ref().ok_or_else(|| CloudError::Rpc {
-            op: "account machines",
-            code: "Unimplemented".into(),
-            message: "only the signed-in aura-api fleet lists account machines".into(),
-        })
+        // Only the signed-in Aura API fleet lists an account's machines.
+        self.managed
+            .as_ref()
+            .ok_or(CloudError::NotOnManaged("account machines"))
     }
 
     /// The machines this app holds: its fleet's, its placements' (live

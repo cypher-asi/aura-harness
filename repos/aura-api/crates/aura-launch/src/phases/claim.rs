@@ -42,8 +42,8 @@ pub(crate) async fn claim(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch) 
     )
     .await
     {
-        Ok(Some(answer)) => answer,
-        Ok(None) => return Step::Fail(launch, messages::claim_rejected(&vm, ClaimField::Receipt)),
+        Ok(Ok(answer)) => answer,
+        Ok(Err(why)) => return Step::Fail(launch, messages::claim_unanswered(&vm, why)),
         Err(error) => {
             return retry_or_fail(launch, error, |e| {
                 if e.is_unanswered() {

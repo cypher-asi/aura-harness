@@ -12,6 +12,10 @@ use crate::glibc::GlibcVersion;
 /// Result alias for this crate.
 pub type CloudResult<T> = Result<T, CloudError>;
 
+mod fault;
+
+pub use fault::ApiFault;
+
 /// What went wrong talking to boxd or a cloud node.
 #[derive(Debug, Error)]
 pub enum CloudError {
@@ -51,6 +55,22 @@ pub enum CloudError {
     /// message, its next action and what cleanup left, shown as written.
     #[error("{0}")]
     Launch(Box<aura_launch::wire::LaunchFailure>),
+    /// The Aura API could not be asked, or answered without a reason this
+    /// app may show ([`ApiFault`]). Never boxd's failure: boxd is behind
+    /// the API on a managed fleet.
+    #[error("Cloud {op} failed at the Aura API: {fault}.")]
+    Api {
+        /// The request (`model`, `list`, `claim`, ...).
+        op: &'static str,
+        /// How it failed.
+        fault: ApiFault,
+    },
+    /// Managed machines do not offer the operation; nothing was asked.
+    #[error(
+        "Cloud {0} failed in this app: managed machines do not offer it, so nothing was asked \
+         of the Aura API or the machine."
+    )]
+    NotOnManaged(&'static str),
     /// The managed service failed before issuing an allocation request.
     #[error("Managed select failed: {0}. Check fleet availability and connectivity.")]
     SelectionUnavailable(String),

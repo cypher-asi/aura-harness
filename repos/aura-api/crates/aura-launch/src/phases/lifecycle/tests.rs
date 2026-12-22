@@ -197,7 +197,13 @@ async fn a_node_that_refuses_or_does_not_answer_leaves_the_launch_as_it_was() {
         (failure.phase, &failure.code, failure.launch),
         (Phase::Claim, &Code::ClaimRejected, Some(id))
     );
-    assert!(failure.message.contains("`receipt`"));
+    assert!(
+        failure
+            .message
+            .contains("printed something that is not a receipt"),
+        "{}",
+        failure.message
+    );
     f.node.script().answer = None;
     f.provider.fail(Call::Claim, FakeFault::Timeout, 1);
     let Err(Failed::Launch(failure)) = reclaim(f.env(), &claim_again(9), &f.owner()).await else {
