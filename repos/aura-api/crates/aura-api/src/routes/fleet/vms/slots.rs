@@ -30,7 +30,7 @@ impl Bootstrap {
         // next free name.
         if self.name != account.name
             && is_numbered(&base, &self.name)
-            && pin_taken(hubs, tenant, &self.name).await?
+            && pin_taken(hubs, tenant, &base, &self.name).await?
         {
             diagnostic.stage = "reservation_occupied";
             return Err(Error::Fleet);
@@ -285,13 +285,13 @@ impl Account {
 const MAX_UNRESERVED: usize = 4;
 
 /// Whether the pinned `name` is reserved, or held at boxd, now.
-async fn pin_taken(hubs: &CloudHubs, t: Tenant, name: &str) -> Result<bool, Error> {
+async fn pin_taken(hubs: &CloudHubs, t: Tenant, base: &str, name: &str) -> Result<bool, Error> {
     if hubs
         .makings
         .vm_slots(t)
         .await?
         .iter()
-        .any(|r| r.machine == name)
+        .any(|r| r.machine == name || (base == name && r.ordinal == 0))
     {
         return Ok(true);
     }
