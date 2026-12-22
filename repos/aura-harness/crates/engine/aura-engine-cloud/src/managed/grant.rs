@@ -11,7 +11,7 @@ pub trait AgentGrant: Send + Sync {
     /// The origin pinned at activation.
     fn origin(&self) -> &str;
     /// The grant subject, not a local vault identity.
-    fn subject(&self) -> &str;
+    fn owner(&self) -> Owner;
     /// Sign a request to an agent route on the pinned origin.
     ///
     /// # Errors
@@ -21,7 +21,7 @@ pub trait AgentGrant: Send + Sync {
 
 impl ManagedProvider {
     pub(crate) fn with_grant(mut self, grant: Arc<dyn AgentGrant>) -> CloudResult<Self> {
-        if grant.subject().trim().is_empty() || grant.origin().is_empty() {
+        if matches!(grant.owner(), Owner::Local) || grant.origin().is_empty() {
             return Err(CloudError::Auth("Missing cloud hub grant identity".into()));
         }
         self.endpoint = format!("{}/v1/cloud/fleet", grant.origin());
@@ -30,12 +30,9 @@ impl ManagedProvider {
     }
 
     pub(super) fn owner(&self) -> Owner {
-        self.grant.as_ref().map_or_else(
-            || self.auth.owner(),
-            |grant| Owner::Zid {
-                user_id: grant.subject().to_owned(),
-            },
-        )
+        self.grant
+            .as_ref()
+            .map_or_else(|| self.auth.owner(), |grant| grant.owner())
     }
 
     pub(super) async fn agent_request(

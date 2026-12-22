@@ -272,8 +272,14 @@ struct Grant(Arc<aura_hub_client::HubApi>);
 
 #[async_trait::async_trait]
 impl aura_engine_cloud::AgentGrant for Grant {
-    fn subject(&self) -> &str {
-        &self.0.identity().user
+    fn owner(&self) -> aura_core_auth::Owner {
+        let user = &self.0.identity().user;
+        if user.trim().is_empty() {
+            return aura_core_auth::Owner::Local;
+        }
+        aura_core_auth::Owner::Zid {
+            user_id: user.clone(),
+        }
     }
     fn origin(&self) -> &str {
         &self.0.identity().origin
