@@ -1,5 +1,5 @@
 //! Only static labels and server-generated values may cross this boundary.
-use super::explain::explain;
+use super::explain::{explain, Refused};
 use super::{json, private, Error, Request, Response};
 use axum::http::StatusCode;
 use std::time::Instant;
@@ -35,6 +35,16 @@ pub(super) fn invalid_request() -> Response {
 }
 
 impl Diagnostic {
+    fn refused(&self) -> Refused<'_> {
+        Refused {
+            stage: self.stage,
+            operation: self.operation,
+            exit_code: self.exit_code,
+            cleanup: self.cleanup,
+            vm: self.vm.as_deref(),
+        }
+    }
+
     // Expose neither raw Boxd replies nor allocation details. Never imply
     // that it is safe to retry unless rollback was confirmed.
     pub(super) fn refusal(
@@ -67,7 +77,7 @@ impl Diagnostic {
             (_, "none") => "FLEET_REFUSED",
             _ => "VM_START_UNCONFIRMED",
         };
-        let explained = explain(self.stage, self.cleanup, self.vm.as_deref());
+        let explained = explain(self.refused());
         if code == "FLEET_REFUSED" && explained.is_none() {
             return Err(error);
         }
@@ -142,7 +152,10 @@ impl RequestLog {
         let duration_ms = self.started.elapsed().as_millis();
         let Diagnostic { stage, cleanup, .. } = diagnostic;
         if refused {
-            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, operation=diagnostic.operation, exit_code=diagnostic.exit_code, duration_ms, cleanup, "cloud_vm");
+            // Who stopped it, as the refusal's body says: the log and the
+            // message the user quotes name the same party.
+            let party = explain(diagnostic.refused()).map(|failure| failure.party().as_str());
+            tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, operation=diagnostic.operation, exit_code=diagnostic.exit_code, party, duration_ms, cleanup, "cloud_vm");
         } else {
             tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, cleanup, "cloud_vm");
         }

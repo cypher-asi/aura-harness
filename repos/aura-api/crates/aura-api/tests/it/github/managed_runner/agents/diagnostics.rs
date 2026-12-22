@@ -55,6 +55,9 @@ pub(super) struct CaptureLog {
     pub(super) operation: Option<&'static str>,
     /// The exit status the refusal's event must carry, when it has one.
     pub(super) exit_code: Option<i32>,
+    /// Who the refusal's event must say stopped the request, when the
+    /// test says; a refusal that names a party always names a real one.
+    pub(super) party: Option<&'static str>,
     events: Events,
     ids: HashSet<String>,
 }
@@ -118,6 +121,16 @@ impl CaptureLog {
         }
         expected["cleanup"] = json!(cleanup);
         expected["duration_ms"] = json!(elapsed.to_string());
+        let party = events[1].as_object_mut().unwrap().remove("party");
+        let party = party.as_ref().and_then(Value::as_str);
+        if let Some(party) = party {
+            assert!(stage.is_some(), "only a refusal names who refused");
+            let named = aura_launch::wire::Party::NAMED.map(aura_launch::wire::Party::as_str);
+            assert!(named.contains(&party), "{party}");
+        }
+        if self.party.is_some() {
+            assert_eq!(party, self.party);
+        }
         assert_eq!(events[1], expected);
         elapsed
     }

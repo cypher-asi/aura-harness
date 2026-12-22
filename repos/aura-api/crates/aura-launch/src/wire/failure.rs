@@ -1,6 +1,6 @@
 //! [`LaunchFailure`]: the one value every launch failure is.
 
-use super::{Code, Phase};
+use super::{Code, Party, Phase};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
@@ -32,12 +32,17 @@ pub struct LaunchFailure {
     /// value under 128 bytes (`a_failure_stays_under_128_bytes`).
     #[serde(default)]
     pub request_id: Option<Box<str>>,
+    /// Who stopped the request. Read it with [`Self::party`]: a failure
+    /// from a build that sent none has [`Party::Unknown`] here.
+    #[serde(default)]
+    pub party: Party,
 }
 
 impl LaunchFailure {
     /// A failure with nothing to clean and no launch or request yet.
     #[must_use]
     pub fn new(phase: Phase, code: Code, next: Next, message: String) -> Self {
+        let code_party = code.party();
         Self {
             phase,
             code,
@@ -47,6 +52,25 @@ impl LaunchFailure {
             cleanup: CleanupState::Nothing,
             launch: None,
             request_id: None,
+            party: code_party,
+        }
+    }
+
+    /// The same failure, stopped by `party` instead of the one its code
+    /// usually means.
+    #[must_use]
+    pub const fn by(mut self, party: Party) -> Self {
+        self.party = party;
+        self
+    }
+
+    /// Who stopped the request: the party the failure names, else the
+    /// one its code means ([`Code::party`]).
+    #[must_use]
+    pub fn party(&self) -> Party {
+        match self.party {
+            Party::Unknown => self.code.party(),
+            named => named,
         }
     }
 
@@ -85,10 +109,16 @@ impl LaunchFailure {
     }
 }
 
-/// The message, the sentence for `next`, and what cleanup left: what the
-/// client shows, for known and unknown codes alike.
+/// What the client shows, for known and unknown codes alike: the stage
+/// and who stopped it first, then the message, what cleanup left, the
+/// sentence for `next`, and the request id to quote.
 impl fmt::Display for LaunchFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Cloud {} failed", self.phase.label())?;
+        if let Some(place) = self.party().place() {
+            write!(f, " {place}")?;
+        }
+        f.write_str(": ")?;
         f.write_str(self.message.trim_end())?;
         if let CleanupState::Pending { remaining } = &self.cleanup {
             if !remaining.is_empty() {
@@ -101,7 +131,11 @@ impl fmt::Display for LaunchFailure {
         {
             write!(f, " {sentence}")?;
         }
-        Ok(())
+        // Support's sentence quotes the id already.
+        match &self.request_id {
+            Some(id) if self.next != Next::ContactSupport => write!(f, " (request {id})"),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -260,8 +294,45 @@ mod tests {
             let mut failure = failure(next);
             failure.retry_after = retry_after;
             failure.request_id = request_id.map(Into::into);
+            let shown = format!("Cloud VM boot failed at boxd: {shown}");
             assert_eq!(failure.to_string(), shown, "{next:?}");
         }
+    }
+
+    #[test]
+    fn display_leads_with_the_stage_and_party_and_ends_with_the_request() {
+        let mut failure = failure(Next::Retry).by(Party::Node);
+        failure.request_id = Some("r7".into());
+        assert_eq!(
+            failure.to_string(),
+            "Cloud VM boot failed on the node: It broke. Try again. (request r7)"
+        );
+        // A failure that names no party says the stage alone: none is guessed.
+        let mut unnamed = LaunchFailure::new(
+            Phase::Unknown,
+            Code::Other("NEWER".into()),
+            Next::None,
+            "It broke.".into(),
+        );
+        assert_eq!(unnamed.party(), Party::Unknown);
+        assert_eq!(unnamed.to_string(), "Cloud launch failed: It broke.");
+        unnamed.request_id = Some("r8".into());
+        assert_eq!(
+            unnamed.to_string(),
+            "Cloud launch failed: It broke. (request r8)"
+        );
+    }
+
+    #[test]
+    fn a_failure_without_a_party_takes_the_one_its_code_means() {
+        let older: LaunchFailure = serde_json::from_str(
+            r#"{"phase":"claim","code":"CLAIM_REJECTED","message":"m","next":"retry"}"#,
+        )
+        .unwrap();
+        assert_eq!(older.party, Party::Unknown);
+        assert_eq!(older.party(), Party::Node);
+        let sent = serde_json::to_value(failure(Next::Retry)).unwrap();
+        assert_eq!(sent["party"], "boxd");
     }
 
     #[test]
@@ -274,7 +345,8 @@ mod tests {
         });
         assert_eq!(
             failure.to_string(),
-            "It broke. Still to clean up: VM `a` still exists; reservation not yet released. Try again."
+            "Cloud VM boot failed at boxd: It broke. Still to clean up: VM `a` still exists; \
+             reservation not yet released. Try again."
         );
     }
 

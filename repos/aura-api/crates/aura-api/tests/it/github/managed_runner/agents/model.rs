@@ -133,11 +133,12 @@ async fn reserved_legacy_member_can_switch_to_gateway_only_for_its_allocation() 
         let denied = world.post_json(VMS, &wrong).await;
         assert_eq!(denied.code(), "VM_MODEL_DENIED");
         let reason = if field == "route" {
-            "selected plan"
+            "was launched on a different plan or account than the one sent"
         } else {
-            "VM allocation"
+            "does not match this member's reservation"
         };
-        assert!(denied.text.contains(reason));
+        assert!(denied.text.contains(reason), "{}", denied.text);
+        assert_eq!(denied.json()["error"]["party"], "api");
         assert!(!denied.text.contains("synthetic-access"));
         assert!(!denied.text.contains("test-subject"));
     }
@@ -316,12 +317,21 @@ async fn missing_plan_does_not_consent_to_gateway_billing() {
 #[tokio::test]
 async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
     use aura_api::cloud_hubs::BoxdError::PermissionDenied;
-    for (op, operation) in [
-        ("SetPlanSecret", "stage_secret"),
-        ("SwitchPlan", "switch_plan"),
-        ("RemovePlanSecret", "remove_old"),
-        ("Exec", "node_probe"),
-        ("Exec --model-only", "node_exec"),
+    // Each failed call is boxd's, and says which call in its own words.
+    for (op, operation, said) in [
+        ("SetPlanSecret", "stage_secret", "boxd did not store"),
+        ("SwitchPlan", "switch_plan", "boxd did not switch"),
+        (
+            "RemovePlanSecret",
+            "remove_old",
+            "did not remove its previous",
+        ),
+        ("Exec", "node_probe", "boxd could not run a command"),
+        (
+            "Exec --model-only",
+            "node_exec",
+            "could not run the model update",
+        ),
     ] {
         let (_blob, world, boxd, req) = setup().await;
         let receipt = world.post_json(VMS, &req).await.json();
@@ -338,8 +348,9 @@ async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
         let denied = world.post_json(VMS, &switch).await;
         assert_eq!(denied.status, StatusCode::FORBIDDEN);
         assert_eq!(denied.code(), "VM_MODEL_DENIED");
-        assert!(!denied.text.contains("operation"));
+        assert!(denied.text.contains(said), "{}", denied.text);
         assert!(!denied.text.contains("synthetic"));
+        log.party = Some("boxd");
         log.check("model", Some("model_plan"));
     }
 }
@@ -364,8 +375,14 @@ async fn a_node_without_model_only_claims_is_refused_before_its_plan_is_touched(
         let denied = world.post_json(VMS, &model).await;
         assert_eq!(denied.status, StatusCode::FORBIDDEN);
         assert_eq!(denied.code(), "VM_MODEL_DENIED");
-        assert!(denied.text.contains("too old"), "{}", denied.text);
+        assert!(
+            denied.text.contains("This machine needs replacing"),
+            "{}",
+            denied.text
+        );
+        assert_eq!(denied.json()["error"]["party"], "node");
         assert!(!denied.text.contains("synthetic"));
+        log.party = Some("node");
         log.check("model", Some("model_node"));
     }
     let made = boxd.calls()[before..].to_vec();
@@ -401,7 +418,14 @@ async fn a_model_update_the_node_fails_is_logged_with_its_exit_status() {
     let _capture = log.capture();
     let denied = world.post_json(VMS, &switch).await;
     assert_eq!(denied.code(), "VM_MODEL_DENIED");
-    assert!(denied.text.contains("selected plan"), "{}", denied.text);
-    assert!(!denied.text.contains("exit"));
+    // The status is a number; the command's output is never repeated.
+    assert!(
+        denied
+            .text
+            .contains("refused the model update: its command exited with status 1"),
+        "{}",
+        denied.text
+    );
+    log.party = Some("node");
     log.check("model", Some("model_plan"));
 }

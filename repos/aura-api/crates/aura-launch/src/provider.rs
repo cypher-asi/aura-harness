@@ -8,6 +8,7 @@
 //! pure logic.
 
 use crate::record::Snapshot;
+pub use crate::wire::messages::NoReceipt;
 use crate::wire::messages::{ProviderOp, ProviderStatus};
 use crate::wire::{MaskedTail, NodeToken, PlanAccess};
 use async_trait::async_trait;
@@ -174,12 +175,13 @@ pub trait Provider: Send + Sync {
         generation: &str,
         plan: crate::wire::PlanChoice,
     ) -> Result<(), ProviderError>;
-    /// Claim the node. `None`: its answer could not be read.
+    /// Claim the node: its receipt, or why the claim command brought
+    /// none back ([`NoReceipt`]).
     async fn claim(
         &self,
         instance: &str,
         claim: &NodeClaim,
-    ) -> Result<Option<NodeAnswer>, ProviderError>;
+    ) -> Result<Result<NodeAnswer, NoReceipt>, ProviderError>;
     async fn pin_port(&self, instance: &str) -> Result<(), ProviderError>;
     async fn disable_challenge(&self, instance: &str) -> Result<(), ProviderError>;
     async fn retain(&self, instance: &str) -> Result<(), ProviderError>;

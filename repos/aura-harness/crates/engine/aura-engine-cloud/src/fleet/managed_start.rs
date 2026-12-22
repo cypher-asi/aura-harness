@@ -121,14 +121,16 @@ impl VmFleet {
             .transpose()?
             .flatten();
         if machine.labels.get("aura.plan").map(String::as_str) != plan.map(|p| p.id()) {
-            return Err(CloudError::Auth(
-                "Managed VM did not confirm the selected plan.".into(),
-            ));
+            return Err(CloudError::Api {
+                op: "launch",
+                fault: crate::error::ApiFault::Unreadable,
+            });
         }
         let gateway = if model.is_some() && plan.is_none() {
-            let api = self.provider.managed_bootstrap().ok_or_else(|| {
-                CloudError::Auth("Managed Gateway authorization unavailable.".into())
-            })?;
+            let api = self
+                .provider
+                .managed_bootstrap()
+                .ok_or(CloudError::NotOnManaged("Gateway grant"))?;
             Some(api.gateway_token(machine).await?)
         } else {
             None

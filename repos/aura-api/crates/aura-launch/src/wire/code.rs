@@ -1,5 +1,6 @@
 //! [`Code`]: the stable, machine-readable cause of a launch failure.
 
+use super::Party;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 
@@ -113,6 +114,43 @@ impl Code {
             .find(|code| code.as_str() == text)
             .cloned()
             .unwrap_or_else(|| Self::Other(text.to_owned()))
+    }
+
+    /// Who stops a request with this code, unless its failure names
+    /// another ([`super::LaunchFailure::by`]).
+    #[must_use]
+    pub const fn party(&self) -> Party {
+        match self {
+            Self::SignInRequired
+            | Self::AccessDenied
+            | Self::AccessUnavailable
+            | Self::ServiceNotReady
+            | Self::RequestInvalid
+            | Self::MemberAlreadyPlaced
+            | Self::CapacityExhausted
+            | Self::SlotContended
+            | Self::SlotConflict
+            | Self::PlanSetupFailed
+            | Self::NodeTokenMismatch
+            | Self::CleanupPending
+            | Self::ApiUnreachable
+            | Self::UpdateApp
+            | Self::LaunchNotFound => Party::Api,
+            Self::ProviderRefused
+            | Self::ProviderUnavailable
+            | Self::BootTimeout
+            | Self::SecureFailed => Party::Boxd,
+            Self::NodeStartFailed
+            | Self::ReleaseMismatch
+            | Self::ClaimRejected
+            | Self::NodeUnreachable
+            | Self::WorkspaceSyncFailed
+            | Self::ShellProbeFailed => Party::Node,
+            Self::HubStateConflict => Party::App,
+            // A model request can be stopped by any of them; its failure
+            // says which, and one that does not is not guessed.
+            Self::ModelAccess | Self::Other(_) => Party::Unknown,
+        }
     }
 
     /// Whether this build knows the code.

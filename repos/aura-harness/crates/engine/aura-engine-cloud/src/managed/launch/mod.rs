@@ -231,10 +231,7 @@ fn unreachable(phase: Phase) -> CloudError {
 
 /// A request the API did not answer, which may have taken effect.
 fn is_unanswered(error: &CloudError) -> bool {
-    matches!(
-        error,
-        CloudError::Timeout { .. } | CloudError::Transport { .. }
-    )
+    error.is_unanswered_api()
 }
 
 /// 32 random bytes for the node token, from the OS through UUIDv4.

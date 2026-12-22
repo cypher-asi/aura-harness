@@ -7,11 +7,11 @@
 mod values;
 
 pub use values::{
-    AccessRule, ClaimField, MachineState, Occupant, Occupier, Prerequisite, ProviderFault,
-    ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
+    AccessRule, ClaimField, MachineState, NoReceipt, Occupant, Occupier, Prerequisite,
+    ProviderFault, ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
 };
 
-use super::{CleanupState, Code, Ident, LaunchFailure, MaskedTail, Next, Phase};
+use super::{CleanupState, Code, Ident, LaunchFailure, MaskedTail, Next, Party, Phase};
 use std::fmt::Write as _;
 
 /// How long a client waits before retrying while a snapshot builds.
@@ -306,6 +306,8 @@ pub fn node_token_mismatch() -> LaunchFailure {
     )
 }
 
+/// The node took the claim and its receipt differs from the launch in
+/// `field`. For a claim that brought no receipt, [`claim_unanswered`].
 #[must_use]
 pub fn claim_rejected(vm: &Ident, field: ClaimField) -> LaunchFailure {
     LaunchFailure::new(
@@ -316,6 +318,41 @@ pub fn claim_rejected(vm: &Ident, field: ClaimField) -> LaunchFailure {
             "The node on VM `{vm}` answered its claim with a `{}` other than the launch expected.",
             field.as_str()
         ),
+    )
+}
+
+/// The old one-request launch's claim failed, and that path does not
+/// keep why: the command failed, or its receipt did not match.
+#[must_use]
+pub fn claim_unconfirmed(vm: &Ident) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Claim,
+        Code::ClaimRejected,
+        Next::ContactSupport,
+        format!(
+            "The node on VM `{vm}` did not take its claim: the claim command failed, or its receipt did not match the launch."
+        ),
+    )
+}
+
+/// The claim command on the node brought back no receipt, for `why`. A
+/// command that exited non-zero is the node (or its CLI) refusing the
+/// claim: nothing was compared, so no receipt "differs".
+#[must_use]
+pub fn claim_unanswered(vm: &Ident, why: NoReceipt) -> LaunchFailure {
+    let what = match why {
+        NoReceipt::CommandFailed { exit_code } => format!(
+            "exited with status {exit_code} without a receipt, so the node did not take the claim"
+        ),
+        NoReceipt::Empty => "succeeded but printed no receipt".to_owned(),
+        NoReceipt::Oversized => "printed more than a receipt holds".to_owned(),
+        NoReceipt::Undecodable => "printed something that is not a receipt".to_owned(),
+    };
+    LaunchFailure::new(
+        Phase::Claim,
+        Code::ClaimRejected,
+        Next::ContactSupport,
+        format!("The claim command on VM `{vm}`'s node {what}."),
     )
 }
 
@@ -451,6 +488,7 @@ pub fn model_access(reconnect: bool) -> LaunchFailure {
         next,
         "The model or plan this agent uses could not be reached; its VM is kept.".into(),
     )
+    .by(Party::Model)
 }
 
 #[cfg(test)]

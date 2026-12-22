@@ -76,6 +76,33 @@ impl Phase {
     }
 }
 
+impl Phase {
+    /// What the phase is called in a failure's first words (`Cloud node
+    /// claim failed ...`).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Authorize => "authorization",
+            Self::Preflight => "preflight",
+            Self::Reserve => "reservation",
+            Self::Create => "VM creation",
+            Self::Boot => "VM boot",
+            Self::Node => "node start",
+            Self::Plans => "plan setup",
+            Self::Claim => "node claim",
+            Self::Secure => "VM securing",
+            Self::Register => "registration",
+            Self::Sync => "workspace sync",
+            Self::Probe => "shell check",
+            Self::Sleep => "sleep",
+            Self::Wake => "wake",
+            Self::Cleanup => "cleanup",
+            Self::FirstTurn => "model selection",
+            Self::Unknown => "launch",
+        }
+    }
+}
+
 impl fmt::Display for Phase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())

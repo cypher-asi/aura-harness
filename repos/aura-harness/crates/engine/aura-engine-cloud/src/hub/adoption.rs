@@ -29,6 +29,7 @@ pub struct BroughtHome {
 pub(super) fn refused_for_good(err: &CloudError) -> bool {
     err.is_permission_denied()
         || matches!(err, CloudError::Rpc { code, .. } if code == "Unimplemented")
+        || matches!(err, CloudError::NotOnManaged(_))
 }
 
 impl CloudHub {

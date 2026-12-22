@@ -89,11 +89,12 @@ async fn a_failed_launch_shows_the_servers_message_and_is_retryable_once_clean()
     let shown = error.to_string();
     assert!(
         shown.starts_with(&format!(
-            "The Aura node on VM `{BASE}` failed to start with exit code 1."
+            "Cloud node start failed on the node: The Aura node on VM `{BASE}` failed to start \
+             with exit code 1."
         )),
         "{shown}"
     );
-    assert!(shown.ends_with("Try again."), "{shown}");
+    assert!(shown.contains(" Try again."), "{shown}");
     assert!(error.is_retryable_launch(), "cleaned and asks for a retry");
     assert!(backend.provider.state().vms.is_empty());
 }
@@ -106,9 +107,11 @@ async fn a_refusal_before_anything_is_made_is_shown_and_waits_for_the_user() {
     let fleet = serve(&dir, backend.router()).await;
     let error = launch(&fleet).await.err().unwrap();
     assert!(
-        error
+        error.to_string().starts_with(
+            "Cloud authorization failed at the Aura API: This account has no cloud VM slot grant"
+        ) && error
             .to_string()
-            .ends_with("Ask an administrator of this account."),
+            .contains(" Ask an administrator of this account."),
         "{error}"
     );
     assert!(!error.is_retryable_launch());
@@ -176,7 +179,8 @@ async fn an_unknown_code_from_a_newer_server_shows_its_message() {
     assert_eq!(failure.next, Next::Unknown);
     assert_eq!(
         error.to_string(),
-        "boxd is recalibrating this account's quota. Launches resume within the hour."
+        "Cloud launch failed: boxd is recalibrating this account's quota. Launches resume \
+         within the hour. (request 9c1e5d2a7b3f4e60a1b2c3d4e5f60718)"
     );
     assert!(!error.is_retryable_launch());
 }

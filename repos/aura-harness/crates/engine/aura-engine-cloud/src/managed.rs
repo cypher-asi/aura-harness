@@ -14,10 +14,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use aura_auth::AuthManager;
 use aura_config::{aura_api_env::DEFAULT_AURA_API_URL, MachineSize};
-use reqwest::{Client, StatusCode};
+use aura_launch::wire::{Code, Next, Phase};
+use reqwest::Client;
+#[cfg(test)]
+use reqwest::StatusCode;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::error::{CloudError, CloudResult};
+use self::answer::{invalid, signed_out, unsupported};
+use crate::error::{ApiFault, CloudError, CloudResult};
 use crate::provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
     ManagedBootstrap, NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
@@ -93,6 +97,7 @@ impl From<Slot> for MachineInfo {
 #[cfg(test)]
 pub(crate) use tests::runner_fixture;
 
+mod answer;
 pub(crate) mod launch;
 pub(crate) mod reconnect;
 
@@ -103,9 +108,9 @@ impl ManagedProvider {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(TIMEOUT)
             .build()
-            .map_err(|_| CloudError::Transport {
-                endpoint: "managed fleet".into(),
-                message: "could not build managed fleet client".into(),
+            .map_err(|_| CloudError::Api {
+                op: "client setup",
+                fault: ApiFault::Unreachable,
             })?;
         Ok(Self {
             auth,
@@ -129,11 +134,12 @@ impl ManagedProvider {
         let vm = action == "vm-list" || name.starts_with("aura-vm-");
         let action = if action == "vm-list" { "list" } else { action };
         if action != "list" && name.trim().is_empty() {
-            return Err(CloudError::Rpc {
-                op: action,
-                code: "InvalidArgument".into(),
-                message: "a managed slot name is required".into(),
-            });
+            return Err(CloudError::declined(
+                Phase::Unknown,
+                Code::RequestInvalid,
+                Next::None,
+                format!("`{action}` needs the name of a managed machine, and none was given."),
+            ));
         }
         let fleet: Fleet = self
             .request_to(
@@ -187,107 +193,9 @@ impl ManagedProvider {
         self.auth
             .zid_access_token(330)
             .await
-            .map_err(|_| CloudError::Auth("could not renew ZID session".into()))?
+            .map_err(|_| signed_out("This app could not renew its ZID session."))?
             .filter(|token| !token.trim().is_empty())
-            .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))
-    }
-
-    async fn decode<T: DeserializeOwned>(
-        &self,
-        action: &'static str,
-        response: reqwest::Response,
-        max_bytes: usize,
-    ) -> CloudResult<T> {
-        let status = response.status();
-        if !status.is_success() {
-            return Err(self
-                .refusal(
-                    action,
-                    response,
-                    CloudError::Rpc {
-                        op: action,
-                        code: if status == StatusCode::SERVICE_UNAVAILABLE {
-                            "Unavailable".into()
-                        } else {
-                            status.as_u16().to_string()
-                        },
-                        message: format!("managed fleet request failed: HTTP {status}"),
-                    },
-                )
-                .await);
-        }
-        self.read_json(action, response, max_bytes).await
-    }
-
-    // Only trust known status/code pairs. Response text is shown only as
-    // the message of a launch failure (`model::explanation`).
-    async fn refusal(
-        &self,
-        action: &'static str,
-        response: reqwest::Response,
-        other: CloudError,
-    ) -> CloudError {
-        match response.status() {
-            StatusCode::FORBIDDEN
-                if matches!(action, "select" | "bootstrap" | "model" | "wake" | "list") =>
-            {
-                let body = self
-                    .read_json::<serde_json::Value>("refusal", response, 4096)
-                    .await
-                    .ok();
-                let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
-                let explained = body.as_ref().and_then(model::explanation);
-                model::refusal(action, code, explained)
-            }
-            StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
-            StatusCode::UNAUTHORIZED => {
-                let body = self
-                    .read_json::<serde_json::Value>("refusal", response, 4096)
-                    .await
-                    .ok();
-                let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
-                match code {
-                    Some("FRESH_SIGN_IN_REQUIRED") => CloudError::FreshSignInRequired(action),
-                    _ => CloudError::Auth(format!(
-                        "managed fleet {action} rejected the session; sign in to ZID again"
-                    )),
-                }
-            }
-            _ => other,
-        }
-    }
-
-    async fn read_json<T: DeserializeOwned>(
-        &self,
-        action: &'static str,
-        mut response: reqwest::Response,
-        max_bytes: usize,
-    ) -> CloudResult<T> {
-        let mut bytes = zeroize::Zeroizing::new(Vec::new());
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|err| self.request_error(action, &err))?
-        {
-            if chunk.len() > max_bytes - bytes.len() {
-                return Err(invalid(action));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        serde_json::from_slice(&bytes).map_err(|_| invalid(action))
-    }
-
-    fn request_error(&self, op: &'static str, err: &reqwest::Error) -> CloudError {
-        if err.is_timeout() {
-            CloudError::Timeout { op, after: TIMEOUT }
-        } else if err.is_decode() {
-            invalid(op)
-        } else {
-            CloudError::Transport {
-                endpoint: "managed fleet".into(),
-                message: format!("{op} failed; check your connection and fleet availability"),
-            }
-        }
+            .ok_or_else(|| signed_out(aura_config::ZID_REQUIRED_NOTICE))
     }
 
     async fn named(&self, action: &'static str, name: &str) -> CloudResult<Option<MachineInfo>> {
@@ -297,21 +205,6 @@ impl ManagedProvider {
             Some(slot) if slot.name == name && slots.is_empty() => Ok(Some(slot.into())),
             Some(_) => Err(invalid(action)),
         }
-    }
-}
-
-fn invalid(op: &'static str) -> CloudError {
-    CloudError::InvalidResponse {
-        op,
-        message: "invalid managed fleet response".into(),
-    }
-}
-
-fn unsupported(op: &'static str) -> CloudError {
-    CloudError::Rpc {
-        op,
-        code: "Unimplemented".into(),
-        message: "operation unavailable for managed slots".into(),
     }
 }
 

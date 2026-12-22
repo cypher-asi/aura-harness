@@ -142,7 +142,10 @@ async fn only_action_and_name_leave_the_client() {
     assert!(provider.get("missing").await.unwrap().is_none());
     assert!(matches!(
         provider.get("wrong").await,
-        Err(CloudError::InvalidResponse { .. })
+        Err(CloudError::Api {
+            fault: ApiFault::Unreadable,
+            ..
+        })
     ));
     check_requests(&mut rx);
     provider.endpoint = format!("{origin}/redirect");
@@ -187,7 +190,17 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
             _ if code == "FRESH_SIGN_IN_REQUIRED" && message.len() < 4096 => {
                 assert!(matches!(error, CloudError::FreshSignInRequired("list")));
             }
-            _ => assert!(matches!(error, CloudError::Auth(_))),
+            // The API refusing the session is the API's refusal, with
+            // a sign-in as its next step: not "boxd sign-in failed".
+            _ => {
+                assert_eq!(error.party(), Some(aura_launch::wire::Party::Api));
+                let text = error.to_string();
+                assert!(
+                    text.starts_with("Cloud authorization failed at the Aura API: ")
+                        && text.ends_with("Sign in to ZID again, then retry."),
+                    "{text}"
+                );
+            }
         }
     }
 }
@@ -196,7 +209,14 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
 async fn refuses_unsupported_operations_before_authentication() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(&dir);
-    assert!(matches!(provider.list(&[]).await, Err(CloudError::Auth(_))));
+    let signed_out = provider.list(&[]).await.expect_err("no ZID session");
+    assert_eq!(signed_out.party(), Some(aura_launch::wire::Party::App));
+    assert!(
+        signed_out
+            .to_string()
+            .starts_with("Cloud authorization failed in this app: "),
+        "{signed_out}"
+    );
     let mut spec = NewMachine::named("one");
     for origin in [
         MachineOrigin::Fork("other".into()),
@@ -204,19 +224,19 @@ async fn refuses_unsupported_operations_before_authentication() {
     ] {
         assert!(matches!(
             provider.create(&spec, &origin).await,
-            Err(CloudError::Rpc { .. })
+            Err(CloudError::NotOnManaged(_))
         ));
     }
     spec.shared = true;
     assert!(matches!(
         provider.create(&spec, &MachineOrigin::Fresh).await,
-        Err(CloudError::Rpc { .. })
+        Err(CloudError::NotOnManaged(_))
     ));
     spec.shared = false;
     spec.isolated = false;
     assert!(matches!(
         provider.create(&spec, &MachineOrigin::Fresh).await,
-        Err(CloudError::Rpc { .. })
+        Err(CloudError::NotOnManaged(_))
     ));
     assert!(provider.machine_sizes().await.is_err());
     assert!(provider.set_auto_hibernate("one", 0).await.is_err());
@@ -283,7 +303,10 @@ async fn cancel_rejects_invalid_generations_locally_and_nonempty_replies_without
         }
         assert!(matches!(
             provider.cancel(&machine).await,
-            Err(CloudError::InvalidResponse { op: "cancel", .. })
+            Err(CloudError::Api {
+                op: "cancel",
+                fault: ApiFault::Unreadable
+            })
         ));
         assert!(calls.try_recv().is_err());
     }
@@ -292,7 +315,10 @@ async fn cancel_rejects_invalid_generations_locally_and_nonempty_replies_without
         .insert("aura.generation".into(), "c".repeat(64));
     assert!(matches!(
         provider.cancel(&machine).await,
-        Err(CloudError::InvalidResponse { op: "cancel", .. })
+        Err(CloudError::Api {
+            op: "cancel",
+            fault: ApiFault::Unreadable
+        })
     ));
     assert_eq!(
         calls.try_recv().unwrap().1,
@@ -431,4 +457,5 @@ async fn extra_slot_pins_the_exact_name_across_bootstrap() {
     }
 }
 
+mod contract;
 mod launch_refusals;

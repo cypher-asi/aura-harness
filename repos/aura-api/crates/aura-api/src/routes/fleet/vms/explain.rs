@@ -4,16 +4,56 @@
 //! following `errors.md`, "Old codes, mapped". Removed with the old path.
 
 use aura_launch::wire::messages::{
-    self, AccessRule, ClaimField, MachineState, Prerequisite, ProviderFault, ProviderOp,
-    ProviderStatus, Remaining, RequestField, SecureStep,
+    self, AccessRule, MachineState, Prerequisite, ProviderFault, ProviderOp, ProviderStatus,
+    Remaining, RequestField, SecureStep,
 };
 use aura_launch::wire::{CleanupState, Ident, LaunchFailure, Next, Phase};
 
-/// The failure a refusal at `stage` stands for, with what `cleanup` left;
-/// `None` for a stage that is not part of launching. `vm` is the machine
-/// the request was about, when one was known.
-pub(super) fn explain(stage: &str, cleanup: &str, vm: Option<&str>) -> Option<LaunchFailure> {
+mod model;
+
+/// Where and how a request was refused: what [`explain`] reads.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Refused<'a> {
+    /// The stage reached.
+    pub(super) stage: &'a str,
+    /// The operation within a model stage, when one was begun.
+    pub(super) operation: Option<&'a str>,
+    /// The exit status of the command on the node that failed, if one did.
+    pub(super) exit_code: Option<i32>,
+    /// What the rollback left.
+    pub(super) cleanup: &'a str,
+    /// The machine the request was about, when one was known.
+    pub(super) vm: Option<&'a str>,
+}
+
+impl<'a> Refused<'a> {
+    /// A refusal at `stage` that began no operation and ran no command.
+    #[cfg(test)]
+    pub(super) const fn at(stage: &'a str, cleanup: &'a str, vm: Option<&'a str>) -> Self {
+        Self {
+            stage,
+            operation: None,
+            exit_code: None,
+            cleanup,
+            vm,
+        }
+    }
+}
+
+/// The failure `refused` stands for, with what its cleanup left; `None`
+/// for a stage that is not part of launching or selecting a model.
+pub(super) fn explain(refused: Refused<'_>) -> Option<LaunchFailure> {
+    let Refused {
+        stage,
+        operation,
+        exit_code,
+        cleanup,
+        vm,
+    } = refused;
     let vm = vm.and_then(|name| Ident::parse(name).ok());
+    if let Some(failure) = model::failure(stage, operation, exit_code, vm.as_ref()) {
+        return Some(failure);
+    }
     let failure = match &vm {
         Some(vm) => machine_stage(stage, vm).or_else(|| account_stage(stage))?,
         None => account_stage(stage)?,
@@ -39,22 +79,8 @@ fn account_stage(stage: &str) -> Option<LaunchFailure> {
         }
         "plan_validation" => messages::plan_setup_failed(&selected(), true),
         "plan_setup" | "plan_attachment" => messages::plan_setup_failed(&selected(), false),
-        "model_access" => model_denied("Could not verify this member’s VM allocation."),
-        "model_readiness" => model_denied("The member’s VM is not running."),
-        "model_plan" => model_denied("Could not verify or renew the selected plan for this VM."),
-        "model_node" => model_denied(
-            "The node on this VM is too old to select a model. Start this member on a new VM.",
-        ),
-        "model_gateway" => model_denied("Could not issue a Gateway grant. Try again later."),
         _ => return None,
     })
-}
-
-fn model_denied(message: &'static str) -> LaunchFailure {
-    LaunchFailure {
-        message: message.into(),
-        ..messages::model_access(false)
-    }
 }
 
 /// Stages about one machine, whose message names it.
@@ -86,7 +112,7 @@ fn machine_stage(stage: &str, vm: &Ident) -> Option<LaunchFailure> {
         "node_exec" | "node_start" => {
             messages::node_start_failed(vm, None, &aura_launch::wire::MaskedTail::default())
         }
-        "claim" | "plan_claim" => messages::claim_rejected(vm, ClaimField::Receipt),
+        "claim" | "plan_claim" => messages::claim_unconfirmed(vm),
         "proxy_port" => messages::secure_failed(vm, SecureStep::PortPin),
         "proxy_challenge" => messages::secure_failed(vm, SecureStep::Challenge),
         "retain" => messages::secure_failed(vm, SecureStep::Retain),

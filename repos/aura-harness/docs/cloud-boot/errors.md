@@ -27,6 +27,9 @@ pub struct LaunchFailure {
     pub launch: Option<Uuid>,
     /// The server's request id, matching its log line.
     pub request_id: Option<String>,
+    /// Who stopped the request: this app, the Aura API, boxd, the node
+    /// on the machine, or the model provider.
+    pub party: Party,
 }
 
 pub enum Next { Retry, RetryAfter, Wait, SignIn, AskAdmin, UpdateApp, ContactSupport, None }
@@ -44,12 +47,32 @@ On the wire:
   "retry_after": null,
   "cleanup": {"state": "nothing"},
   "launch": null,
-  "request_id": "9c1e…"
+  "request_id": "9c1e…",
+  "party": "api"
 }}
+```
+
+Shown to the user it reads, stage and party first:
+
+```text
+Cloud model selection failed on the node: The node on VM `aura-vm-…-21` is a build from
+before model selection: its `aura node claim` has no `--model-only`. Nothing changed on
+the VM. This machine needs replacing: start this member on a new VM. (request 532a…)
 ```
 
 ## Rules
 
+- **It names who stopped the request.** `party` is one of `app`, `api`,
+  `boxd`, `node` and `model`. A request passes all of them, and a failure
+  reported under another's name sends its reader to the wrong place: a
+  node too old for a command once read as "boxd sign-in failed". A code
+  has a usual party (`Code::party`); a model request, which any of them
+  can stop, always names its own. A failure from a build older than
+  parties shows its stage alone: none is guessed. The contract tests
+  (`every_sample_failure_names_its_stage_and_the_party_that_stopped_it`
+  in aura-launch, `model_refusals` in aura-api, `managed::tests::contract`
+  in the hub) fail a failure that names no party, shares a catch-all
+  sentence, or says boxd refused when boxd is not its party.
 - **Built where the failure happens.** A phase returns a `LaunchFailure`.
   There is no stage string to set and no table that maps one error into
   another afterwards.
@@ -102,7 +125,7 @@ On the wire:
 | `RELEASE_MISMATCH` | node | retry | The VM's binary is not the pinned release. |
 | `PLAN_SETUP_FAILED` | plans | sign_in or retry | Which plan could not be attached. |
 | `NODE_TOKEN_MISMATCH` | claim | none | The client sent a different node token (a bug; reported, not retried). The request is refused and the launch is unchanged. |
-| `CLAIM_REJECTED` | claim | contact_support | Which claim field differed (build, protocol, port, sealed). |
+| `CLAIM_REJECTED` | claim | contact_support | Which claim field differed (build, protocol, port, sealed), or, when the claim command brought no receipt back, what it did instead: exited with a status (the node did not take the claim), printed nothing, too much, or something that is no receipt. A failed command is never reported as a receipt that differs. |
 | `NODE_UNREACHABLE` | claim, wake | retry | The node did not answer. |
 | `SECURE_FAILED` | secure | retry | The sub-step: port pin, challenge, retain, recovery enrollment. |
 | `HUB_STATE_CONFLICT` | register | contact_support | The hub already records another machine for this agent. |
@@ -155,10 +178,10 @@ the new phases do, so some rows are coarser there than on the new path:
 | `plan_*` → `VM_PLAN_*` | plans, `PLAN_SETUP_FAILED` (claim with plans: `CLAIM_REJECTED`) |
 | `restore`, `running`, `running_timeout` | create, `PROVIDER_*`; boot, `BOOT_TIMEOUT` |
 | `node_exec`, `node_start`, `domain` | node, `NODE_START_FAILED`; boot, `SLOT_CONFLICT` for a wrong domain |
-| `claim` → `VM_CLAIM_FAILED` | claim, `CLAIM_REJECTED` (field `receipt` on the old path) / `NODE_UNREACHABLE` |
+| `claim` → `VM_CLAIM_FAILED` | claim, `CLAIM_REJECTED` (the old path does not keep whether the command failed or its receipt differed, and says so) / `NODE_UNREACHABLE` |
 | `proxy_port`, `proxy_challenge`, `retain` | secure, `SECURE_FAILED` |
 | any `*_uncertain` cleanup | `CLEANUP_PENDING` attached to the original failure; on the old path, which never retries a cleanup, `next` becomes `contact_support` |
-| `model_access` → `VM_MODEL_DENIED` | first turn, `MODEL_ACCESS` |
+| `model_access`, `model_readiness`, `model_plan`, `model_node`, `model_gateway` → `VM_MODEL_DENIED` | first turn, `MODEL_ACCESS`, with a message and party of its own for each stage and each of `model_plan`'s operations (`routes/fleet/vms/explain/model.rs`): boxd for a call of its that failed, the node for a command that ran and failed or acknowledged something else, the API for a check of its own. The hub shows it as written (`CloudError::Launch`), not wrapped |
 
 Stages outside launching (`account_lookup`, `configuration`, `lifecycle_*`,
 `generation`, `reservation`) keep today's body with no added fields.

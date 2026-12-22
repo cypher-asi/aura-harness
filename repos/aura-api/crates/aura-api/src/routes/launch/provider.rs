@@ -10,8 +10,8 @@ use crate::routes::fleet::vms::recovery::launched;
 use async_trait::async_trait;
 use aura_db::Tenant;
 use aura_launch::provider::{
-    Enrollment, Fault, NodeAnswer, NodeClaim, NodeStart, Provider, ProviderError, Vm, VmSpec,
-    VmStatus, GENERATION,
+    Enrollment, Fault, NoReceipt, NodeAnswer, NodeClaim, NodeStart, Provider, ProviderError, Vm,
+    VmSpec, VmStatus, GENERATION,
 };
 use aura_launch::record::Snapshot;
 use aura_launch::wire::messages::{ProviderOp, ProviderStatus};
@@ -210,7 +210,7 @@ impl Provider for BoxdProvider {
         &self,
         instance: &str,
         claim: &NodeClaim,
-    ) -> Result<Option<NodeAnswer>, ProviderError> {
+    ) -> Result<Result<NodeAnswer, NoReceipt>, ProviderError> {
         node::claim(&*self.hubs.boxd, instance, claim).await
     }
 

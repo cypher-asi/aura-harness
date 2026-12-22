@@ -4,8 +4,8 @@
 
 use super::node::{NodeHandler, ScriptedNode};
 use crate::provider::{
-    Enrollment, Fault, NodeAnswer, NodeClaim, NodeStart, Provider, ProviderError, Vm, VmSpec,
-    VmStatus,
+    Enrollment, Fault, NoReceipt, NodeAnswer, NodeClaim, NodeStart, Provider, ProviderError, Vm,
+    VmSpec, VmStatus,
 };
 use crate::record::Snapshot;
 use crate::wire::messages::{ProviderOp, ProviderStatus};
@@ -375,12 +375,13 @@ impl Provider for FakeProvider {
         &self,
         instance: &str,
         claim: &NodeClaim,
-    ) -> Result<Option<NodeAnswer>, ProviderError> {
+    ) -> Result<Result<NodeAnswer, NoReceipt>, ProviderError> {
         let fault = self.peek(Call::Claim);
         let answer = match self.vm_by_instance(instance) {
             Some(vm) if !fault_prevents(fault) => self.node.claim(&vm, claim).await,
             _ => None,
         };
+        let answer = answer.ok_or_else(|| self.node.no_receipt());
         self.act(Call::Claim, instance, |_| answer).await
     }
 

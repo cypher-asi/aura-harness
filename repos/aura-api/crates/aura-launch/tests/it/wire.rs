@@ -115,8 +115,11 @@ fn an_unknown_code_still_shows_the_server_message() {
     assert_eq!(failure.phase, Phase::Unknown);
     assert_eq!(failure.next, Next::Unknown);
     assert_eq!(failure.cleanup, CleanupState::Unknown);
+    // No party is guessed for a code this build does not know.
+    assert_eq!(failure.party(), aura_launch::wire::Party::Unknown);
     assert_eq!(
         failure.to_string(),
-        "boxd is recalibrating this account's quota. Launches resume within the hour."
+        "Cloud launch failed: boxd is recalibrating this account's quota. Launches resume \
+         within the hour. (request 9c1e5d2a7b3f4e60a1b2c3d4e5f60718)"
     );
 }

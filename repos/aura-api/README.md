@@ -1230,6 +1230,10 @@ malformed JSON can fail before these events. Interpret `stage` as follows:
   before any explicit retry; never automatically replay a paid turn.
   Boot success does not verify API `select` support, Boxd expected-spec
   updates or `--model-only` support in the running listener.
+- A refused `action=model` also logs `party`: who stopped it, the same
+  word its body carries and its message opens with (`api`, `boxd`, `node`
+  or `app`). Every stage and operation above has a message of its own, so
+  the text a user quotes names the operation without the log.
 - For `action=model`, `stage=model_node` means the machine's node build is
   older than model-only claims: its CLI help does not list the flag. Nothing
   was changed on the machine, so its launch plan, labels and claim are as

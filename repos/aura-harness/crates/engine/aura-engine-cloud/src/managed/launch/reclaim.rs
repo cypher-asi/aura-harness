@@ -30,12 +30,16 @@ use crate::machine_env::NODE_PORT;
 use crate::names::LABEL_AGENT;
 use crate::CloudError;
 
-fn refused(message: &str) -> CloudError {
-    CloudError::Rpc {
-        op: "claim",
-        code: "Unimplemented".into(),
-        message: message.into(),
-    }
+/// The Aura API in use is older than node claims by launch.
+fn too_old() -> CloudError {
+    CloudError::Launch(Box::new(aura_launch::wire::LaunchFailure::new(
+        aura_launch::wire::Phase::Claim,
+        aura_launch::wire::Code::ServiceNotReady,
+        aura_launch::wire::Next::ContactSupport,
+        "The Aura API in use does not renew a cloud node's claim yet, so this app cannot \
+             reach the machine again until the API is updated."
+            .into(),
+    )))
 }
 
 impl ManagedProvider {
@@ -51,10 +55,7 @@ impl ManagedProvider {
         agent: &str,
     ) -> CloudResult<(BoxdToken, NodeClaimed)> {
         if !self.capabilities().await.is_ok_and(|api| api.claim) {
-            return Err(refused(
-                "the Aura API does not renew a cloud node's claim yet, so this app can't reach \
-                 the machine again; it needs the API update that serves it",
-            ));
+            return Err(too_old());
         }
         let token = NodeToken::from_bytes(random_bytes());
         let request = ClaimRequest {

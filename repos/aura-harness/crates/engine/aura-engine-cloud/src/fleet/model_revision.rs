@@ -4,10 +4,10 @@ use std::time::Duration;
 
 fn transient_read(error: &CloudError) -> bool {
     match error {
+        CloudError::Api { fault, .. } => fault.is_transient(),
+        // A provider that is boxd itself, as in tests and unmanaged use.
         CloudError::Timeout { .. } | CloudError::Transport { .. } => true,
-        CloudError::Rpc { code, .. } => {
-            matches!(code.as_str(), "408" | "502" | "Unavailable" | "504")
-        }
+        CloudError::Rpc { code, .. } => code == "Unavailable",
         _ => false,
     }
 }
