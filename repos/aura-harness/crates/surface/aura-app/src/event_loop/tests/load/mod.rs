@@ -47,6 +47,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 mod budget;
 mod cast;
+mod channel_refresh;
 mod content;
 mod cpus;
 mod frames;

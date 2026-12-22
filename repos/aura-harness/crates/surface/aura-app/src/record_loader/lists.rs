@@ -91,42 +91,46 @@ pub(crate) struct ListRows {
 }
 
 impl ListRows {
-    /// The rows of every list, in one walk of each. `running` holds the
-    /// agents currently working on a task for their parent. `active`, the
-    /// open agent, is marked active in whichever list it is in, since an
-    /// archived agent can be opened without leaving the Archive.
+    /// One walk per tree. Mark running children and the open agent, even
+    /// if opened from the Archive.
     pub(crate) fn build(
+        registry: &AgentRegistry,
+        running: &HashSet<AgentId>,
+        active: AgentId,
+    ) -> Self {
+        let mut rows = Self::agents(registry, running, active);
+        let count = |rows: &[(AgentId, AgentSummary)], project: &str| {
+            rows.iter()
+                .filter(|(_, row)| row.project_id.as_deref() == Some(project))
+                .count()
+        };
+        rows.projects = registry
+            .listed_projects()
+            .into_iter()
+            .map(|project| {
+                project_summary(
+                    project,
+                    count(&rows.listed, &project.id),
+                    count(&rows.archived, &project.id),
+                )
+            })
+            .collect();
+        rows
+    }
+
+    /// Same trees, without project counts or folder probes for a panel
+    /// that a channel-only refresh will not send.
+    pub(crate) fn agents(
         registry: &AgentRegistry,
         running: &HashSet<AgentId>,
         active: AgentId,
     ) -> Self {
         let mut names = ProjectNames::default();
         let listed = rows(registry, registry.tree(), active, running, &mut names);
-        let archived = rows(
-            registry,
-            registry.archived_tree(),
-            active,
-            running,
-            &mut names,
-        );
-        let count = |rows: &[(AgentId, AgentSummary)], project: &str| {
-            rows.iter()
-                .filter(|(_, row)| row.project_id.as_deref() == Some(project))
-                .count()
-        };
-        let projects = registry
-            .listed_projects()
-            .into_iter()
-            .map(|project| {
-                project_summary(
-                    project,
-                    count(&listed, &project.id),
-                    count(&archived, &project.id),
-                )
-            })
-            .collect();
+        let tree = registry.archived_tree();
+        let archived = rows(registry, tree, active, running, &mut names);
         Self {
-            projects,
+            projects: Vec::new(),
             listed,
             archived,
             members: Vec::new(),

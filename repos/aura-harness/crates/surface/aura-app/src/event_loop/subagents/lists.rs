@@ -1,6 +1,7 @@
 use super::*;
 use crate::event_loop::programmed;
 use crate::event_loop::titles;
+use crate::record_loader::ListRows;
 
 /// What [`AgentHub::send_agent_list`] sends, laid out in one walk of the
 /// registry.
@@ -238,23 +239,8 @@ impl AgentHub {
     /// [`Self::agent_lists_with_active`] with `active` marked as the open
     /// agent, or the registry's when `None`.
     pub(super) fn agent_lists_marking(&self, active: Option<AgentId>) -> AgentLists {
-        let running = self.working();
-        let mut rows = {
-            let registry = lock(&self.registry);
-            self.processes.name_agents(
-                registry
-                    .agents()
-                    .iter()
-                    .map(|agent| (agent.agent_id(), agent.display_name())),
-            );
-            let active = active.unwrap_or_else(|| registry.current().agent_id());
-            crate::record_loader::ListRows::build(&registry, &running, active)
-        };
-        rows.read_activity(self.factory.store.as_ref(), &mut lock(&self.last_active));
-        for (agent_id, row) in rows.listed.iter_mut().chain(rows.archived.iter_mut()) {
-            self.mark_plan_mode(*agent_id, row);
-            self.mark_status(*agent_id, row);
-        }
+        let mut rows = self.list_rows(active, ListRows::build);
+        self.fill_rows(&mut rows);
         // After the rows are complete, so the members' copies carry the
         // same activity and mode. The member set is copied out so the two
         // sets are never locked together.
@@ -267,9 +253,51 @@ impl AgentHub {
         }
     }
 
-    /// The rows of every channel member that is not archived, built as the
-    /// Agents panel's rows are, for the channels list.
+    fn list_rows(
+        &self,
+        active: Option<AgentId>,
+        build: impl FnOnce(&AgentRegistry, &HashSet<AgentId>, AgentId) -> ListRows,
+    ) -> ListRows {
+        let running = self.working();
+
+        let registry = lock(&self.registry);
+        self.processes.name_agents(
+            registry
+                .agents()
+                .iter()
+                .map(|agent| (agent.agent_id(), agent.display_name())),
+        );
+        let active = active.unwrap_or_else(|| registry.current().agent_id());
+        build(&registry, &running, active)
+    }
+
+    fn fill_rows(&self, rows: &mut ListRows) {
+        rows.read_activity(self.factory.store.as_ref(), &mut lock(&self.last_active));
+        for (agent_id, row) in rows.listed.iter_mut().chain(rows.archived.iter_mut()) {
+            self.mark_plan_mode(*agent_id, row);
+            self.mark_status(*agent_id, row);
+        }
+    }
+
+    /// Only channels need these rows. Keep the whole tree walk for depth
+    /// and comparison ancestry, but do not read records or status for rows
+    /// we will discard. Match `split_members`: hidden takes precedence for
+    /// listed agents only. Never hold both membership locks together.
     pub(crate) fn member_rows(&self) -> HashMap<AgentId, AgentSummary> {
+        let mut rows = self.list_rows(None, ListRows::agents);
+        let members = lock(&self.channel_members).clone();
+        {
+            let hidden = lock(&self.hidden_members);
+            rows.listed
+                .retain(|(id, _)| members.contains(id) || hidden.contains(id));
+        }
+        rows.archived.retain(|(id, _)| members.contains(id));
+        self.fill_rows(&mut rows);
+        rows.listed.into_iter().chain(rows.archived).collect()
+    }
+
+    #[cfg(test)]
+    pub(in crate::event_loop) fn full_list_members(&self) -> HashMap<AgentId, AgentSummary> {
         self.agent_lists_with_active().members
     }
 
