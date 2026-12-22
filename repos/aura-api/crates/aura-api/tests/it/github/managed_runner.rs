@@ -127,7 +127,7 @@ async fn empty_inventory_needs_no_catalog_but_runners_need_slots_or_grants() {
         let before = boxd.calls();
         let refused = world.post_json(MANAGED, &prepare()).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
-        assert_eq!(refused.code(), "FLEET_REFUSED");
+        assert_eq!(refused.code(), "RUNNER_POOL_UNAVAILABLE");
         assert_eq!(boxd.calls(), before);
     }
 }
