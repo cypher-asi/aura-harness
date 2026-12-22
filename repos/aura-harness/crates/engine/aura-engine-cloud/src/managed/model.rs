@@ -169,7 +169,7 @@ impl ManagedProvider {
     /// Legacy slots do not encode the account hash. Require both the fleet
     /// owner and the machine's owner label even for those names.
     pub(crate) fn model_owner(&self, view: &crate::fleet::MachineView) -> CloudResult<Owner> {
-        let owner = self.auth.owner();
+        let owner = self.owner();
         let name = &view.machine.name;
         let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
         let valid_name = if name.starts_with("aura-vm-") {
@@ -195,7 +195,7 @@ impl ManagedProvider {
     }
 
     pub(crate) async fn plan(&self, name: &str, ask: PlanAsk<'_>) -> CloudResult<Value> {
-        let owner = self.auth.owner();
+        let owner = self.owner();
         let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
         if !matches!(owner, Owner::Zid { .. })
             || !super::bootstrap::account_slot(&format!("aura-vm-{}", &hash[..32]), name)
@@ -218,6 +218,9 @@ impl ManagedProvider {
                 kind.id()
             ))
         };
+        if self.grant.is_some() {
+            return Err(unavailable());
+        }
         let source = VaultPlans::for_owner(Arc::clone(&self.auth), owner.clone());
         let account = self
             .pick_account(source.accounts(&owner, kind), ask)?
@@ -227,7 +230,7 @@ impl ManagedProvider {
             .await
             .map_err(|_| unavailable())?
             .ok_or_else(unavailable)?;
-        if self.auth.owner() != owner {
+        if self.owner() != owner {
             return Err(unavailable());
         }
         let mut plan = json!({"provider":kind.id(), "access_token":credential.bearer});

@@ -4,21 +4,17 @@ use super::*;
 
 pub(super) async fn authorize<'a>(
     state: &'a AppState,
-    caller: &Caller,
+    caller: &AgentCaller,
     request: &Request,
     diagnostic: &mut Diagnostic,
 ) -> Result<(&'a CloudHubs, aura_db::Tenant), Error> {
-    if !caller.is_fresh() {
+    if !caller.fresh {
         return Err(Error::NotFresh);
     }
     diagnostic.stage = "configuration";
     let hubs = configured(state)?;
     diagnostic.stage = "account_lookup";
-    let tenant = state
-        .accounts
-        .find(&caller.user)
-        .await?
-        .ok_or(Error::Fleet)?;
+    let tenant = caller.tenant(state).await?.ok_or(Error::Fleet)?;
     if matches!(
         request,
         Request::Bootstrap(_) | Request::Wake { .. } | Request::Model { .. }

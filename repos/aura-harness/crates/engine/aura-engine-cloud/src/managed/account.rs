@@ -23,7 +23,7 @@ impl ManagedProvider {
     /// digits; slots 1 to 63 add `-1` to `-63`. `None` when no ZID owner
     /// is signed in.
     pub(crate) fn account_base(&self) -> Option<String> {
-        let owner = self.auth.owner();
+        let owner = self.owner();
         if !matches!(owner, Owner::Zid { .. }) {
             return None;
         }

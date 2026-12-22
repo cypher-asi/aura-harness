@@ -13,6 +13,7 @@ use super::{
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
 };
 use crate::cloud_hubs::boxd::BuildSnapshot;
+use crate::routes::agent_caller::AgentCaller;
 use axum::{extract::State, response::Response, Json};
 use diagnostics::Diagnostic;
 #[cfg(test)]
@@ -187,6 +188,14 @@ pub(in crate::routes) async fn handle(
     caller: Caller,
     body: Result<Json<Request>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, Error> {
+    account_request(State(state), caller.into(), body).await
+}
+
+pub(in crate::routes) async fn account_request(
+    State(state): State<AppState>,
+    caller: AgentCaller,
+    body: Result<Json<Request>, axum::extract::rejection::JsonRejection>,
+) -> Result<Response, Error> {
     // Never echo malformed credentials or account headers in extractor errors.
     let Ok(Json(request)) = body else {
         return Ok(diagnostics::invalid_request());
@@ -201,10 +210,11 @@ pub(in crate::routes) async fn handle(
 
 async fn dispatch(
     state: &AppState,
-    caller: Caller,
+    caller: AgentCaller,
     request: Request,
     diagnostic: &mut Diagnostic,
 ) -> Result<Response, Error> {
+    check_delegation(&caller, &request)?;
     let (hubs, tenant) = lifecycle::authorize(state, &caller, &request, diagnostic).await?;
     let mut account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     diagnostic.vm = Some(account.name.clone());
@@ -249,6 +259,20 @@ async fn dispatch(
         action => lifecycle::named(hubs, tenant, account, action, diagnostic).await?,
     };
     Ok(private(&result))
+}
+
+fn check_delegation(caller: &AgentCaller, request: &Request) -> Result<(), Error> {
+    // Hub launches go through the launch protocol, never legacy bootstrap
+    // or operator diagnostics. Account actions still verify reservations.
+    if caller.delegated()
+        && matches!(
+            request,
+            Request::Diagnose {} | Request::Bootstrap(_) | Request::Select { .. }
+        )
+    {
+        return Err(Error::Fleet);
+    }
+    Ok(())
 }
 
 async fn writer(

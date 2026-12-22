@@ -125,6 +125,7 @@ pub use github::{
     ApiRepoTokens, BrokerAccess, BrokerApp, BrokerAsk, BrokerError, BrokerToken, GithubApp,
     TokenBroker,
 };
+pub use managed::grant::AgentGrant;
 pub use provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
     NamedProxy, NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,

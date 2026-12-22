@@ -36,6 +36,8 @@ pub mod scopes {
     pub const GATEWAY: &str = "hub:gateway";
     /// Reserve a single coordinator machine (not a default scope).
     pub const COORDINATOR: &str = "hub:coordinator";
+    /// Launch and reclaim the owner's agents (never granted by default).
+    pub const AGENT_LAUNCH: &str = "hub:agent-launch";
     /// One-repository GitHub installation tokens and the user's GitHub
     /// link (`/v1/github/token`, `/v1/github/connections`).
     pub const GITHUB: &str = "hub:github";

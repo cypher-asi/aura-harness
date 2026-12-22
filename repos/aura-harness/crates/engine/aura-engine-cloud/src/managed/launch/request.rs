@@ -75,11 +75,7 @@ impl ManagedProvider {
             Call::Claim => (Method::POST, format!("{base}/claim")),
             Call::Cancel(id) => (Method::DELETE, format!("{base}/{id}")),
         };
-        let token = self.zid_token().await?;
-        let mut request = self
-            .client
-            .request(method.clone(), url)
-            .bearer_auth(token.as_str());
+        let mut request = self.agent_request(method.clone(), url).await?;
         if method == Method::POST {
             request = request.json(body);
         }

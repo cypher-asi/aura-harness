@@ -1,8 +1,8 @@
-//! Who is launching: the ZID caller, their tenant, and whether they may
-//! launch cloud VMs, read as `phases::authorize` decides on it.
+//! Who is launching: the account or its cloud hub, their tenant, and
+//! whether they may launch cloud VMs, as `phases::authorize` decides.
 
-use crate::auth::Caller as ZidCaller;
 use crate::cloud_hubs::CloudHubs;
+use crate::routes::agent_caller::AgentCaller;
 use crate::state::AppState;
 use aura_db::Tenant;
 use aura_launch::phases::{Access, Caller};
@@ -11,12 +11,12 @@ use aura_launch::phases::{Access, Caller};
 pub(super) async fn caller(
     state: &AppState,
     hubs: &CloudHubs,
-    caller: &ZidCaller,
+    caller: &AgentCaller,
     tenant: Tenant,
 ) -> Caller {
     let (machine_base, owner) = crate::routes::fleet::vms::account_names(caller.user.as_str());
     Caller {
-        fresh: caller.is_fresh(),
+        fresh: caller.fresh,
         access: access(state, hubs, tenant).await,
         user: tenant.user_id.to_string(),
         owner,

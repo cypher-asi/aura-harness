@@ -1,12 +1,16 @@
 //! A made hub reserves its coordinator over HTTP with its own DPoP key.
 
-use super::World;
+mod launches;
+
+use super::{FakeAccounts, MemoryMakings, World};
 use crate::support::{token_for, OTHER_USER, USER};
 use aura_api::cloud_hubs::fake::FakeBoxd;
+use aura_api::hub_auth::MemoryHubGrants;
 use aura_hub_client::{DeviceApi, HubApi, HubApiError, HubIdentity, HubKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::json;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const AGENT: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
@@ -19,9 +23,44 @@ struct Made {
 }
 
 async fn made(coordinator_slots: bool) -> Made {
+    made_with(coordinator_slots, &Stores::default()).await
+}
+
+#[derive(Default)]
+struct Stores {
+    accounts: Arc<FakeAccounts>,
+    grants: Arc<MemoryHubGrants>,
+    makings: Arc<MemoryMakings>,
+    agent_launch: bool,
+}
+
+async fn opt_in(world: &World, stores: &Stores, identity: &HubIdentity, key: &HubKey) {
+    use aura_api::hub_auth::{scopes, HubGrants};
+    let tenant = stores.accounts.tenants.lock().unwrap()[USER];
+    let id = identity.hub_id.parse().unwrap();
+    let grant = stores.grants.get(tenant, id).await.unwrap().unwrap();
+    assert!(!grant.scopes.iter().any(|s| s == scopes::AGENT_LAUNCH));
+    let body = serde_json::json!({"hub_id":id,"public_key":key.jwk(),"agent_launch":true});
+    let (status, reply) = world.post_to(USER, &body, "/v1/hub/grants", 0).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{reply}");
+}
+
+async fn made_with(coordinator_slots: bool, stores: &Stores) -> Made {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let world = World::configured(&origin, coordinator_slots).await;
+    let world = World::with_stores(
+        &origin,
+        coordinator_slots,
+        stores.accounts.clone(),
+        stores.grants.clone(),
+        |hubs| {
+            hubs.makings = stores.makings.clone();
+            hubs.launches = Arc::new(aura_api::launches::MakingsLaunches::new(
+                stores.makings.clone(),
+            ));
+        },
+    )
+    .await;
     // Token validation checks the grant's expiry against wall time.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     world
@@ -38,6 +77,9 @@ async fn made(coordinator_slots: bool) -> Made {
         hub_id: hub["hub_id"].as_str().unwrap().to_string(),
         user: USER.to_string(),
     };
+    if stores.agent_launch {
+        opt_in(&world, stores, &identity, &key).await;
+    }
     let app = world.app.clone();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let api = HubApi::new(identity.clone(), key, TIMEOUT).unwrap();

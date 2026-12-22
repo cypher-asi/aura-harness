@@ -383,7 +383,7 @@ pub(super) fn place_request(
     agent: AgentId,
     clean: bool,
 ) -> Option<PlaceRequest> {
-    let owner = state.auth.owner();
+    let owner = owners::current(state);
     // Model inheritance can lock the registry itself.
     let model = submit::model::placement(state, hub, agent, &owner);
     let registry = lock(&state.hub.registry);

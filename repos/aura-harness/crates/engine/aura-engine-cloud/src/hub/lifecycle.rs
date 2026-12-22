@@ -119,7 +119,32 @@ impl CloudHub {
         store: Arc<dyn Store>,
         home: PathBuf,
     ) -> CloudResult<Arc<Self>> {
-        let provider = Arc::new(crate::managed::ManagedProvider::new(auth)?);
+        Self::from_managed(crate::managed::ManagedProvider::new(auth)?, store, home)
+    }
+
+    /// Start a managed agent fleet using a cloud grant, not a desktop session.
+    ///
+    /// # Errors
+    /// Invalid grant identity or local hub state.
+    pub fn granted(
+        auth: Arc<aura_auth::AuthManager>,
+        grant: Arc<dyn crate::AgentGrant>,
+        store: Arc<dyn Store>,
+        home: PathBuf,
+    ) -> CloudResult<Arc<Self>> {
+        Self::from_managed(
+            crate::managed::ManagedProvider::new(auth)?.with_grant(grant)?,
+            store,
+            home,
+        )
+    }
+
+    fn from_managed(
+        provider: crate::managed::ManagedProvider,
+        store: Arc<dyn Store>,
+        home: PathBuf,
+    ) -> CloudResult<Arc<Self>> {
+        let provider = Arc::new(provider);
         let mut config = CloudConfig::defaults();
         config.fork_on_spawn = false;
         config.size = aura_config::MachineSize::S2x8;

@@ -133,19 +133,23 @@ pub(super) async fn prepare_hub(
     state: &LoopState<'_>,
     _boot: &BootReporter,
 ) -> Result<Arc<CloudHub>, String> {
-    if state.hub.is_cloud_hub() {
-        return Err(
-            "This operation is unavailable on a cloud hub; desktop credentials are not used."
-                .into(),
-        );
-    }
     let store = state
         .cloud
         .store
         .clone()
         .ok_or_else(|| "cloud agents need the main store".to_string())?;
-    let hub = CloudHub::managed(Arc::clone(&state.auth), store, cloud_home())
-        .map_err(|err| err.to_string())?;
+    let hub = if state.hub.is_cloud_hub() {
+        let api = crate::hub_access::client().ok_or("Cloud hub needs an agent launch grant.")?;
+        CloudHub::granted(
+            Arc::clone(&state.auth),
+            Arc::new(Grant(api)),
+            store,
+            cloud_home(),
+        )
+    } else {
+        CloudHub::managed(Arc::clone(&state.auth), store, cloud_home())
+    }
+    .map_err(|err| err.to_string())?;
     attach_app(state, &hub);
     // Machines' commits credit the user, once their account is known.
     if let Some(integrations) = crate::integrations::get() {
@@ -197,7 +201,11 @@ async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
 /// inbox members' requests from their machines are filed in, the session
 /// checkpoints, the record observer, the trace store and the current owner.
 fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
-    plan_push::install_owner(&state.auth, hub);
+    if state.hub.is_cloud_hub() {
+        hub.set_current_owner(owners::current(state));
+    } else {
+        plan_push::install_owner(&state.auth, hub);
+    }
     crate::event_loop::factory::runner::attach_cloud(hub);
     crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
     if let Some(agents) = &state.hub.agents {
@@ -235,21 +243,9 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
 /// start as its first stage with each machine taken back.
 pub(super) async fn connect(
     state: &mut LoopState<'_>,
-    agent: AgentId,
+    _agent: AgentId,
     console: Option<&BootConsoleUi>,
 ) -> Result<Arc<CloudHub>, String> {
-    // A keyless cloud hub authenticates coordinator starts with its grant,
-    // not a desktop sign-in. Only a new placement has a boot console.
-    if let Some(console) = console {
-        if state.hub.is_cloud_hub()
-            && crate::event_loop::channels::is_coordinator_agent(&state.hub, agent)
-        {
-            console.begin().await;
-            return console
-                .within(keyless_coordinator(crate::hub_access::client(), agent))
-                .await;
-        }
-    }
     if let Some(why) = zid_refusal(state) {
         return Err(why.to_string());
     }
@@ -270,23 +266,28 @@ pub(super) async fn connect(
     hub
 }
 
-/// A reservation alone cannot serve work. Keep both moves and first starts
-/// on their failure paths until the reserved machine can be bootstrapped.
-async fn keyless_coordinator(
-    api: Option<Arc<aura_hub_client::HubApi>>,
-    agent: AgentId,
-) -> Result<Arc<CloudHub>, String> {
-    let api = api.ok_or_else(|| {
-        "This cloud hub needs a grant to reserve a coordinator machine.".to_string()
-    })?;
-    // Let normal startup activate the hub; a reservation must not change its state.
-    let machine = api
-        .reserve_coordinator(&agent.to_hex())
-        .await
-        .map_err(|err| err.to_string())?;
-    Err(format!(
-        "Coordinator machine {machine} was reserved but not bootstrapped; the coordinator has not started."
-    ))
+/// Use the same signed client as heartbeats, GitHub and gateway tokens. No
+/// desktop bearer or private reservation receipt can bootstrap a node.
+struct Grant(Arc<aura_hub_client::HubApi>);
+
+#[async_trait::async_trait]
+impl aura_engine_cloud::AgentGrant for Grant {
+    fn subject(&self) -> &str {
+        &self.0.identity().user
+    }
+    fn origin(&self) -> &str {
+        &self.0.identity().origin
+    }
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+    ) -> aura_engine_cloud::CloudResult<reqwest::RequestBuilder> {
+        self.0
+            .agent_request(method, path)
+            .await
+            .map_err(|e| aura_engine_cloud::CloudError::Auth(e.to_string()))
+    }
 }
 
 /// Why new cloud work can't start: no ZID sign-in while the rule is on
@@ -294,6 +295,10 @@ async fn keyless_coordinator(
 /// back and bringing agents home don't come here. Unit tests run signed
 /// out with fake hubs, so the rule is off in them.
 pub(super) fn zid_refusal(state: &LoopState<'_>) -> Option<&'static str> {
+    if state.hub.is_cloud_hub() {
+        return (!matches!(owners::current(state), aura_core_auth::Owner::Zid { .. }))
+            .then_some("Cloud hub needs an agent launch grant.");
+    }
     let mut config = state
         .cloud
         .hub()
@@ -328,28 +333,31 @@ mod tests {
     use axum::{routing::post, Json, Router};
     use serde_json::{json, Value};
 
-    #[tokio::test]
-    async fn a_keyless_coordinator_needs_a_grant_and_a_reservation_is_not_a_placement() {
-        let agent = AgentId::new([0xab; 32]);
-        let missing = keyless_coordinator(None, agent).await.err().unwrap();
-        assert!(missing.contains("grant"));
-
-        let app = Router::new()
+    fn signed_claims() -> Router {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let issued = Arc::new(AtomicUsize::new(0));
+        Router::new()
             .route(
                 "/v1/hub/token",
-                post(|| async { Json(json!({"access_token": "test", "expires_in": 900})) }),
+                post(move || {
+                    let n = issued.fetch_add(1, Ordering::SeqCst);
+                    async move { Json(json!({"access_token":format!("test{n}"), "expires_in":30})) }
+                }),
             )
             .route(
-                "/v1/hub/cloud/coordinator",
-                post(
-                    move |headers: axum::http::HeaderMap, Json(body): Json<Value>| async move {
-                        assert_eq!(headers["authorization"], "DPoP test");
-                        assert!(headers.contains_key("dpop"));
-                        assert_eq!(body, json!({"agent_id": "ab".repeat(32)}));
-                        Json(json!({"machine": "reserved-1"}))
-                    },
-                ),
-            );
+                "/v1/cloud/launches/claim",
+                post(|headers: axum::http::HeaderMap| async move {
+                    assert!(headers.contains_key("dpop"));
+                    assert_eq!(headers["x-aura-cloud-hub"], "1");
+                    Json(json!(headers["authorization"].to_str().unwrap()))
+                }),
+            )
+    }
+
+    #[tokio::test]
+    async fn keyless_coordinator_reexchanges_short_tokens_on_recovery() {
+        use aura_engine_cloud::AgentGrant;
+        let app = signed_claims();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let identity = HubIdentity {
             origin: format!("http://{}", listener.local_addr().unwrap()),
@@ -363,14 +371,24 @@ mod tests {
             Duration::from_secs(5),
         )
         .unwrap();
-        let why = keyless_coordinator(Some(Arc::new(api)), agent)
+        let grant = Grant(Arc::new(api));
+        for n in 0..2 {
+            let response = grant
+                .request(reqwest::Method::POST, "/v1/cloud/launches/claim")
+                .await
+                .unwrap()
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                format!("DPoP test{n}")
+            );
+        }
+        assert!(grant
+            .request(reqwest::Method::POST, "/v1/cloud/fleet/runner/managed")
             .await
-            .err()
-            .unwrap();
+            .is_err());
         server.abort();
-        assert!(
-            why.contains("reserved-1") && why.contains("not bootstrapped"),
-            "{why}"
-        );
     }
 }
