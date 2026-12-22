@@ -103,9 +103,38 @@ async fn the_nodes_tools_and_features_reach_the_client() {
 }
 
 #[tokio::test]
-async fn no_decoded_answer_is_a_receipt_failure() {
-    let f = Fixture::new();
-    f.node.script().answer = Some(None);
-    let (id, _) = f.launched().await;
-    assert!(f.failure(id).message.contains("`receipt`"));
+async fn a_claim_without_a_receipt_says_what_the_command_did_not_a_mismatch() {
+    use crate::provider::NoReceipt;
+    use crate::wire::Party;
+    let table = [
+        (
+            NoReceipt::CommandFailed { exit_code: 1 },
+            "exited with status 1 without a receipt, so the node did not take the claim",
+        ),
+        (NoReceipt::Empty, "succeeded but printed no receipt"),
+        (NoReceipt::Oversized, "printed more than a receipt holds"),
+        (
+            NoReceipt::Undecodable,
+            "printed something that is not a receipt",
+        ),
+    ];
+    for (why, said) in table {
+        let f = Fixture::new();
+        {
+            let mut script = f.node.script();
+            script.answer = Some(None);
+            script.no_receipt = why;
+        }
+        let (id, _) = f.launched().await;
+        let failure = f.failure(id);
+        assert_eq!(failure.code, Code::ClaimRejected, "{why:?}");
+        assert_eq!(failure.party(), Party::Node, "{why:?}");
+        assert!(failure.message.contains(said), "{}", failure.message);
+        // Nothing was compared: no field of a receipt "differs".
+        assert!(
+            !failure.message.contains("other than"),
+            "{}",
+            failure.message
+        );
+    }
 }

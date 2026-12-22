@@ -76,6 +76,9 @@ impl Trouble {
         {
             return Some(Self::PlanLimit(message.to_string()));
         }
+        if aura_engine_cloud::error::names_its_party(message) {
+            return Self::of_cloud_failure(message, &lower);
+        }
         let cloudflare = lower.contains("cloudflare");
         // The machine's provider refusing it is no model sign-in.
         let fleet = has(&["boxd ", "managed fleet"]);
@@ -104,6 +107,25 @@ impl Trouble {
             "stopped answering",
         ]) || cloudflare;
         unreachable.then(|| Self::Transient(message.to_string()))
+    }
+}
+
+impl Trouble {
+    /// The trouble in a cloud failure that says who stopped it. Its
+    /// digits are its own (a machine's name, a request id, the Aura API's
+    /// status), so only its words are read: a refused model selection is
+    /// no model sign-in, and a request id holding `403` is no status.
+    fn of_cloud_failure(message: &str, lower: &str) -> Option<Self> {
+        let unanswered = [
+            "did not answer",
+            "could not be reached",
+            "answered http 5",
+            "answered http 408",
+        ];
+        unanswered
+            .iter()
+            .any(|sign| lower.contains(sign))
+            .then(|| Self::Transient(message.to_string()))
     }
 }
 
@@ -172,6 +194,45 @@ mod tests {
         for (message, expected) in cases {
             assert_eq!(Trouble::of_message(message), expected, "{message}");
         }
+    }
+
+    #[test]
+    fn a_cloud_failure_that_names_its_party_is_read_by_its_words_not_its_digits() {
+        use aura_engine_cloud::error::ApiFault;
+        use aura_engine_cloud::CloudError;
+        // A request id is hex: any status can turn up in one.
+        let refused = "Cloud model selection failed on the node: The node on VM \
+                       `aura-vm-4010000000000000000000000000403a-21` is a build from before \
+                       model selection. This machine needs replacing: start this member on a \
+                       new VM. (request 401403500502503504529a0c1d2e3f40)";
+        assert_eq!(Trouble::of_message(refused), None);
+        let api = |fault| CloudError::Api { op: "model", fault }.to_string();
+        for status in [401, 403, 404, 409] {
+            let text = api(ApiFault::Status(status));
+            assert_eq!(Trouble::of_message(&text), None, "{text}");
+        }
+        let down = [
+            ApiFault::Status(503),
+            ApiFault::Status(500),
+            ApiFault::Status(408),
+            ApiFault::Unreachable,
+            ApiFault::TimedOut(std::time::Duration::from_secs(30)),
+        ];
+        for fault in down {
+            let text = api(fault);
+            assert_eq!(
+                Trouble::of_message(&text),
+                Some(Trouble::Transient(text.clone())),
+                "{text}"
+            );
+        }
+        // A spent plan stays a plan limit, whoever reports it.
+        let spent = "Cloud model selection failed at the model provider: Claude plan limit \
+                     reached (weekly window); it resets in 3d 4h.";
+        assert!(matches!(
+            Trouble::of_message(spent),
+            Some(Trouble::PlanLimit(_))
+        ));
     }
 
     #[test]

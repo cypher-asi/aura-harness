@@ -1,5 +1,5 @@
 //! Old `/vms` refusals carry a launch failure beside their old code (B2).
-use super::explain::explain;
+use super::explain::{explain, Refused};
 use super::*;
 use aura_launch::wire::{CleanupState, Code, Next, Phase};
 
@@ -134,7 +134,8 @@ const STAGES: [(&str, Phase, Code, Next); 22] = [
 #[test]
 fn launch_stages_map_to_the_new_codes() {
     for (stage, phase, code, next) in STAGES {
-        let failure = explain(stage, "none", Some(VM)).unwrap_or_else(|| panic!("{stage}"));
+        let failure =
+            explain(Refused::at(stage, "none", Some(VM))).unwrap_or_else(|| panic!("{stage}"));
         assert_eq!(
             (failure.phase, &failure.code, failure.next),
             (phase, &code, next),
@@ -148,7 +149,7 @@ fn launch_stages_map_to_the_new_codes() {
 #[test]
 fn machine_stages_name_the_machine() {
     for stage in ["namesake_exists", "running_timeout", "claim", "retain"] {
-        let failure = explain(stage, "none", Some(VM)).unwrap();
+        let failure = explain(Refused::at(stage, "none", Some(VM))).unwrap();
         assert!(failure.message.contains(VM), "{stage}: {}", failure.message);
     }
 }
@@ -161,15 +162,18 @@ fn stages_outside_launch_add_nothing() {
         "configuration",
         "generation",
     ] {
-        assert!(explain(stage, "none", Some(VM)).is_none(), "{stage}");
+        assert!(
+            explain(Refused::at(stage, "none", Some(VM))).is_none(),
+            "{stage}"
+        );
     }
     // A machine stage with no known machine has nothing safe to name.
-    assert!(explain("claim", "none", None).is_none());
+    assert!(explain(Refused::at("claim", "none", None)).is_none());
 }
 
 #[test]
 fn rollback_outcomes_become_cleanup_states() {
-    let done = explain("claim", "destroy_confirmed", Some(VM)).unwrap();
+    let done = explain(Refused::at("claim", "destroy_confirmed", Some(VM))).unwrap();
     assert_eq!(done.cleanup, CleanupState::Done);
     assert_eq!(done.next, Next::ContactSupport);
     let table = [
@@ -185,7 +189,7 @@ fn rollback_outcomes_become_cleanup_states() {
         ),
     ];
     for (cleanup, remaining) in table {
-        let failure = explain("retain", cleanup, Some(VM)).unwrap();
+        let failure = explain(Refused::at("retain", cleanup, Some(VM))).unwrap();
         assert_eq!(
             failure.code,
             Code::SecureFailed,

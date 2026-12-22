@@ -124,7 +124,7 @@ pub trait KeyReach: Send + Sync {
 #[must_use]
 pub fn refuses_minting(err: &CloudError) -> bool {
     match err {
-        CloudError::Auth(_) => true,
+        CloudError::Auth(_) | CloudError::NotOnManaged(_) => true,
         CloudError::Rpc { code, .. } => matches!(
             code.as_str(),
             "PermissionDenied" | "Unauthenticated" | "Unimplemented" | "FailedPrecondition"

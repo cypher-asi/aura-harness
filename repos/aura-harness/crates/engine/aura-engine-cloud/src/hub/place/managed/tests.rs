@@ -5,6 +5,21 @@ use axum::{routing::post, Json, Router};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+/// A selection the Aura API did not accept comes back as the API's
+/// failure: not wrapped as a paused sign-in, and never as boxd's.
+fn assert_the_apis_failure(error: &CloudError) {
+    assert!(
+        matches!(error, CloudError::Api { op: "model", .. }),
+        "{error:?}"
+    );
+    let text = error.to_string();
+    assert!(
+        text.starts_with("Cloud model failed at the Aura API: "),
+        "{text}"
+    );
+    assert!(!text.contains("boxd") && !text.contains("paused"), "{text}");
+}
+
 async fn managed_hub() -> (
     Arc<CloudHub>,
     UnboundedReceiver<(serde_json::Value, Option<crate::MachineStatus>)>,
@@ -156,7 +171,7 @@ async fn stale_selection_refreshes_for_next_turn_without_retrying() {
         .unwrap();
     let model = "aura-claude-opus-4-7";
     let error = hub.managed_model_token(agent, model).await.unwrap_err();
-    assert!(error.to_string().contains("file recovery"));
+    assert_the_apis_failure(&error);
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 0);
     assert!(calls.is_empty());
     let (token, authorized) = hub.managed_model_token(agent, model).await.unwrap();
@@ -181,7 +196,7 @@ async fn interrupted_revision_read_recovers_before_next_explicit_selection() {
     fake.timeout_next_get();
     let model = "aura-claude-opus-4-7";
     let error = hub.managed_model_token(agent, model).await.unwrap_err();
-    assert!(error.to_string().contains("file recovery"));
+    assert_the_apis_failure(&error);
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 0);
     assert!(calls.is_empty());
     let next = hub.managed_model_token(agent, model).await;
@@ -308,8 +323,19 @@ async fn an_unresolved_model_fails_before_preparing_history() {
         &BootReporter::none(),
     )
     .await;
-    assert!(matches!(result, Err(CloudError::Auth(why))
-        if why.contains("/login") && why.contains("/model")));
+    let error = result.err().expect("no model, no machine");
+    assert_eq!(error.party(), Some(aura_launch::wire::Party::App));
+    let why = error.to_string();
+    assert!(
+        why.starts_with("Cloud plan setup failed in this app: ")
+            && why.contains("/login")
+            && why.contains("/model"),
+        "{why}"
+    );
+    assert!(
+        !why.contains("boxd") && !why.contains("sign-in failed"),
+        "{why}"
+    );
 }
 
 #[tokio::test]

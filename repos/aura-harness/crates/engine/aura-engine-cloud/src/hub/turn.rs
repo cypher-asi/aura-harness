@@ -384,7 +384,12 @@ pub(super) fn ws_request(
         })?;
     let value = format!("Bearer {}", token.expose())
         .parse()
-        .map_err(|_| CloudError::Auth("node token is not a valid header".into()))?;
+        .map_err(|_| CloudError::Node {
+            node: url.to_string(),
+            op: "connect",
+            message: "this app's token for the node is not valid header text; reconnect the member"
+                .into(),
+        })?;
     request.headers_mut().insert("authorization", value);
     Ok(request)
 }

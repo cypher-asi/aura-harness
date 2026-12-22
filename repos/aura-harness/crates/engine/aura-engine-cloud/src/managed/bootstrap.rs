@@ -9,6 +9,7 @@ use super::{
     invalid, CloudResult, Fleet, MachineInfo, ManagedBootstrap, ManagedProvider, Slot, Status,
 };
 use crate::build_cache::{is_build_id, is_sha256};
+use crate::error::ApiFault;
 use crate::machine_env::NODE_PORT;
 use crate::names::{LABEL_AGENT, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
 use crate::provider::BootstrappedAgent;
@@ -249,9 +250,18 @@ impl ManagedProvider {
 
 fn selection_error(err: CloudError) -> CloudError {
     let reason = match err {
-        CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        CloudError::Transport { .. } => "service unreachable".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "HTTP 503".into(),
+        CloudError::Api {
+            fault: ApiFault::TimedOut(after),
+            ..
+        } => format!("timed out after {after:?}"),
+        CloudError::Api {
+            fault: ApiFault::Unreachable,
+            ..
+        } => "service unreachable".into(),
+        CloudError::Api {
+            fault: ApiFault::Status(503),
+            ..
+        } => "HTTP 503".into(),
         other => return other,
     };
     CloudError::SelectionUnavailable(reason)
@@ -264,11 +274,12 @@ fn unverified_receipt() -> CloudError {
 // A dropped connection or invalid response is not proof that allocation failed.
 fn bootstrap_error(err: CloudError) -> CloudError {
     let reason = match err {
-        CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
-        CloudError::Transport { .. } => "lost contact with the service".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "returned HTTP 503".into(),
-        CloudError::Rpc { code, .. } => format!("returned HTTP {code}"),
-        CloudError::InvalidResponse { .. } => return unverified_receipt(),
+        CloudError::Api { fault, .. } => match fault {
+            ApiFault::TimedOut(after) => format!("timed out after {after:?}"),
+            ApiFault::Unreachable => "lost contact with the service".into(),
+            ApiFault::Status(status) => format!("returned HTTP {status}"),
+            ApiFault::Unreadable => return unverified_receipt(),
+        },
         other => return other,
     };
     CloudError::UnconfirmedBootstrap(reason)

@@ -5,7 +5,7 @@
 
 use super::provider::fault;
 use crate::cloud_hubs::{Boxd, ExecOut};
-use aura_launch::provider::{Fault, NodeAnswer, NodeClaim, NodeStart, ProviderError};
+use aura_launch::provider::{Fault, NoReceipt, NodeAnswer, NodeClaim, NodeStart, ProviderError};
 use aura_launch::wire::messages::{ProviderOp, ProviderStatus};
 use aura_launch::wire::MaskedTail;
 use serde_json::json;
@@ -72,7 +72,7 @@ pub(super) async fn claim(
     boxd: &dyn Boxd,
     instance: &str,
     claim: &NodeClaim,
-) -> Result<Option<NodeAnswer>, ProviderError> {
+) -> Result<Result<NodeAnswer, NoReceipt>, ProviderError> {
     let mut input = json!({
         "node_id": claim.node_id,
         "node_token": claim.node_token.reveal(),
@@ -93,34 +93,26 @@ pub(super) async fn claim(
         5,
     )
     .await?;
-    match decode_claim(&out) {
-        Ok(answer) => Ok(Some(answer)),
-        Err(reason) => {
-            // Neither stream nor the JSON error is safe to log; the exit
-            // status is a number, and tells a refused claim from a crash.
-            tracing::warn!(vm = %claim.node_id, ?reason, exit_code = out.exit_code, "node claim produced no usable receipt");
-            Ok(None)
-        }
+    let answer = decode_claim(&out);
+    if let Err(reason) = answer {
+        // Neither stream nor the JSON error is safe to log; the exit
+        // status is a number, and tells a refused claim from a crash.
+        tracing::warn!(vm = %claim.node_id, ?reason, exit_code = out.exit_code, "node claim produced no usable receipt");
     }
+    Ok(answer)
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ReceiptError {
-    CommandFailed,
-    Empty,
-    Oversized,
-    Undecodable,
-}
-
-fn decode_claim(out: &ExecOut) -> Result<NodeAnswer, ReceiptError> {
+fn decode_claim(out: &ExecOut) -> Result<NodeAnswer, NoReceipt> {
     if !out.success() {
-        return Err(ReceiptError::CommandFailed);
+        return Err(NoReceipt::CommandFailed {
+            exit_code: out.exit_code,
+        });
     }
     if out.stdout.is_empty() {
-        return Err(ReceiptError::Empty);
+        return Err(NoReceipt::Empty);
     }
     if out.stdout.len() > MAX_ANSWER {
-        return Err(ReceiptError::Oversized);
+        return Err(NoReceipt::Oversized);
     }
     #[derive(serde::Deserialize)]
     struct Answer {
@@ -135,7 +127,7 @@ fn decode_claim(out: &ExecOut) -> Result<NodeAnswer, ReceiptError> {
         features: Vec<String>,
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(&out.stdout) else {
-        return Err(ReceiptError::Undecodable);
+        return Err(NoReceipt::Undecodable);
     };
     Ok(NodeAnswer {
         node_id: answer.node_id,
@@ -164,15 +156,18 @@ mod tests {
         assert_eq!(answer.tools.len(), 6);
         assert_eq!(answer.features, ["turn_input", "upload_parts"]);
         out.exit_code = 1;
-        assert_eq!(decode_claim(&out), Err(ReceiptError::CommandFailed));
+        assert_eq!(
+            decode_claim(&out),
+            Err(NoReceipt::CommandFailed { exit_code: 1 })
+        );
         out.exit_code = 0;
         out.stdout.extend_from_slice(b"private value");
-        assert_eq!(decode_claim(&out), Err(ReceiptError::Undecodable));
+        assert_eq!(decode_claim(&out), Err(NoReceipt::Undecodable));
         out.stdout = br#"{"node_id":"vm","port":8080,"sealed":0,"protocol":2}"#.to_vec();
-        assert_eq!(decode_claim(&out), Err(ReceiptError::Undecodable));
+        assert_eq!(decode_claim(&out), Err(NoReceipt::Undecodable));
         out.stdout.clear();
-        assert_eq!(decode_claim(&out), Err(ReceiptError::Empty));
+        assert_eq!(decode_claim(&out), Err(NoReceipt::Empty));
         out.stdout.resize(MAX_ANSWER + 1, b' ');
-        assert_eq!(decode_claim(&out), Err(ReceiptError::Oversized));
+        assert_eq!(decode_claim(&out), Err(NoReceipt::Oversized));
     }
 }

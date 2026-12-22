@@ -316,7 +316,10 @@ async fn managed_selection_mismatch_never_allocates() {
     let agent = req.agent.clone();
     assert!(matches!(
         f.fleet.provision(req).await,
-        Err(CloudError::InvalidResponse { op: "select", .. })
+        Err(CloudError::Api {
+            op: "select",
+            fault: crate::error::ApiFault::Unreadable
+        })
     ));
     assert!(f.calls.try_recv().is_err());
     assert!(f.fleet.view(&agent).is_none());
