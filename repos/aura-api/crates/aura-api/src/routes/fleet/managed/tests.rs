@@ -3,6 +3,28 @@ use crate::cloud_hubs::{fake::FakeBoxd, CloudBuildSource, MemoryMakings};
 use crate::github::fake::FakeGithub;
 use std::sync::Arc;
 
+#[test]
+fn trace_accepts_only_one_lowercase_hex_id() {
+    let mut headers = HeaderMap::new();
+    let key = "x-aura-runner-trace";
+    assert_eq!(trace(&headers), None);
+    for invalid in [
+        "private input",
+        &"a".repeat(31),
+        &"a".repeat(33),
+        &"A".repeat(32),
+        &"g".repeat(32),
+    ] {
+        headers.insert(key, invalid.parse().unwrap());
+        assert_eq!(trace(&headers), None);
+    }
+    let valid = "0123456789abcdef0123456789abcdef";
+    headers.insert(key, valid.parse().unwrap());
+    assert_eq!(trace(&headers), Some(valid));
+    headers.append(key, valid.parse().unwrap());
+    assert_eq!(trace(&headers), None);
+}
+
 fn request() -> Request {
     serde_json::from_value(json!({"action":"prepare","repository":"acme/app",
         "repository_id":11,"target":"main"}))

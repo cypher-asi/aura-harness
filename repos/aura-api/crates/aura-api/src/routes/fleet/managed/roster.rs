@@ -19,7 +19,11 @@ pub(super) async fn release(
     hubs: &CloudHubs,
     mut slot: NewHubVm,
 ) -> Result<(NewHubVm, Version), Error> {
-    let existing = hubs.boxd.get(&slot.name).await.map_err(|_| Error::Fleet)?;
+    let existing = hubs
+        .boxd
+        .get(&slot.name)
+        .await
+        .map_err(|_| Error::Managed(super::Reason::Instance))?;
     let version = match existing {
         Some(vm) => installed(&vm.labels)?,
         None => images::published(state, hubs).await?.into(),

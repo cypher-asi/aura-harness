@@ -67,6 +67,14 @@ async fn two_repositories_share_one_approval_without_redeploying() {
 
 async fn exercise_runner(world: &World, boxd: &FakeBoxd, list: Value) {
     check_scope(world, boxd).await;
+    // An unbound grant cannot adopt a VM that already occupies its name.
+    boxd.state()
+        .machines
+        .insert(name(), FakeBoxd::holder(&name()));
+    let refused = world.post_json(MANAGED, &prepare()).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.json(), refusal("instance"));
+    boxd.state().machines.remove(&name());
     guest(boxd, &name(), "fake:2", &prepare());
     for _ in 0..2 {
         let answer = world.post_json(MANAGED, &prepare()).await;
@@ -82,10 +90,9 @@ async fn exercise_runner(world: &World, boxd: &FakeBoxd, list: Value) {
         2
     );
     boxd.state().machines.remove(&name());
-    assert_eq!(
-        world.post_json(MANAGED, &prepare()).await.status,
-        StatusCode::FORBIDDEN
-    );
+    let refused = world.post_json(MANAGED, &prepare()).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.json(), refusal("partial_allocation"));
     assert_eq!(
         boxd.calls()
             .iter()
