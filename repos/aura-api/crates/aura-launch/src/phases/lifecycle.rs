@@ -10,7 +10,7 @@
 use super::{done, provider_failure, timed, vm_ident, Env, Failed, Step, LEASE_MS, RETRY_SECS};
 use crate::provider::{NodeClaim, Vm, VmStatus};
 use crate::record::Launch;
-use crate::wire::messages::{self, ClaimField, ProviderOp};
+use crate::wire::messages::{self, ProviderOp};
 use crate::wire::{
     ClaimRequest, LaunchState, LaunchView, LifecycleRequest, NodeToken, NodeView, Phase,
 };
@@ -210,9 +210,9 @@ async fn claimed_again(
     };
     let asked = env.provider.claim(&machine.instance, &claim);
     match timed(ProviderOp::Exec, super::claim::CLAIM_SECS, asked).await {
-        Ok(Some(answer)) => super::claim::checked(&answer, launch)
+        Ok(Ok(answer)) => super::claim::checked(&answer, launch)
             .map_err(|field| messages::claim_rejected(&vm, field)),
-        Ok(None) => Err(messages::claim_rejected(&vm, ClaimField::Receipt)),
+        Ok(Err(why)) => Err(messages::claim_unanswered(&vm, why)),
         Err(error) if error.is_unanswered() => Err(unreachable()),
         Err(error) => Err(provider_failure(Phase::Claim, error, &vm)),
     }

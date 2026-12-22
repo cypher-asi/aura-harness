@@ -126,9 +126,9 @@ fn a_failed_phase_keeps_its_cause_as_the_headline() {
     let failure = boot_timeout(&vm, MachineState::Starting, 300)
         .with_cleanup(pending_cleanup(&[Remaining::Vm(vm)]));
     assert_eq!(failure.code, Code::BootTimeout);
-    assert!(failure
-        .to_string()
-        .starts_with("VM `aura-vm-a` did not reach running in 5 minutes"));
+    assert!(failure.to_string().starts_with(
+        "Cloud VM boot failed at boxd: VM `aura-vm-a` did not reach running in 5 minutes"
+    ));
 }
 
 #[test]

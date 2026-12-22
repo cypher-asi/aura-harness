@@ -1,5 +1,5 @@
 //! Only static labels and server-generated values may cross this boundary.
-use super::explain::explain;
+use super::explain::{explain, Refused};
 use super::{json, private, Error, Request, Response};
 use axum::http::StatusCode;
 use std::time::Instant;
@@ -67,7 +67,13 @@ impl Diagnostic {
             (_, "none") => "FLEET_REFUSED",
             _ => "VM_START_UNCONFIRMED",
         };
-        let explained = explain(self.stage, self.cleanup, self.vm.as_deref());
+        let explained = explain(Refused {
+            stage: self.stage,
+            operation: self.operation,
+            exit_code: self.exit_code,
+            cleanup: self.cleanup,
+            vm: self.vm.as_deref(),
+        });
         if code == "FLEET_REFUSED" && explained.is_none() {
             return Err(error);
         }

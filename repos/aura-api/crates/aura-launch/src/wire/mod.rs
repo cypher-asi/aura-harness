@@ -6,12 +6,14 @@
 mod code;
 mod failure;
 pub mod messages;
+mod party;
 mod phase;
 mod requests;
 mod safe;
 
 pub use code::Code;
 pub use failure::{CleanupState, ErrorBody, LaunchFailure, Next};
+pub use party::Party;
 pub use phase::{LaunchState, Phase};
 pub use requests::{
     AdvanceRequest, Capabilities, ClaimRequest, EnrollRequest, LaunchView, LifecycleRequest,
