@@ -6,6 +6,7 @@ use super::{is_busy, AgentView};
 use crate::app::hud::{Hud, SessionStats};
 use crate::app::notifications::Notifications;
 use crate::app::{App, NotificationType, SidePanelTab};
+use crate::components::Activity;
 use crate::events::{QueuedItemView, TodoView, TraceNode, UiCommand};
 use crate::renderer::format_elapsed;
 use crate::PermissionMode;
@@ -74,6 +75,17 @@ impl App {
         if shows_active_agent_only(&command) {
             // The Record and Sandbox panels, the plan strip and the Plans
             // and Tasks tabs show the active agent only.
+            return;
+        }
+        if matches!(
+            command,
+            UiCommand::AppendText(_) | UiCommand::AppendThinking(_)
+        ) && self
+            .switching
+            .views
+            .get_mut(agent_id)
+            .is_some_and(|view| view.extend_stream(&command))
+        {
             return;
         }
         self.process_offscreen_command(agent_id, command, asks);
@@ -239,5 +251,72 @@ impl CardFacts {
             todos: hud.todos.clone(),
             queued: hud.queue.len(),
         }
+    }
+}
+
+impl AgentView {
+    /// A continuation cannot change the HUD, raise a notice or end a turn.
+    /// Keep the view in place instead of removing and swapping it twice per
+    /// token. Leave starts, waits, timer setup and idle view shedding to the
+    /// regular path, including a stream restarted after a history reload.
+    fn extend_stream(&mut self, command: &UiCommand) -> bool {
+        if !self.busy || self.processing_since.is_none() || App::is_wait_status(&self.status) {
+            return false;
+        }
+        let Some(last) = self.messages.back_mut() else {
+            return false;
+        };
+        match command {
+            UiCommand::AppendText(text) if last.is_streaming() => {
+                App::append_reply(last, &mut self.streaming_content, text);
+            }
+            UiCommand::AppendThinking(text) if matches!(last.activity_step(), Some(Activity::Thinking(step)) if step.running) =>
+            {
+                App::append_thought(last, text);
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_back_shows_every_delta_and_clears_the_parked_wait() {
+        let mut app = App::new();
+        app.process_command(UiCommand::SetActiveAgent("front".into()));
+        let send = |app: &mut App, command| {
+            app.process_command(UiCommand::ForAgent {
+                agent_id: "back".into(),
+                command: Box::new(command),
+            });
+        };
+        for command in [
+            UiCommand::TurnStarted { prompt: None },
+            UiCommand::StartThinking,
+            UiCommand::AppendThinking("one".into()),
+            UiCommand::AppendThinking(" two".into()),
+            UiCommand::FinishThinking,
+            UiCommand::StartStreaming,
+            UiCommand::AppendText("hé".into()),
+            UiCommand::SetStatus("Waiting for provider".into()),
+            UiCommand::AppendText("llo".into()),
+            UiCommand::AppendText("!".into()),
+        ] {
+            send(&mut app, command);
+        }
+        assert!(app.messages().is_empty());
+        app.process_command(UiCommand::SetActiveAgent("back".into()));
+        assert_eq!(app.status(), "Working");
+        let Some(Activity::Thinking(step)) = app.messages()[0].activity_step() else {
+            panic!("missing thought");
+        };
+        assert_eq!(step.text, "one two");
+        assert_eq!(app.messages()[1].content(), "héllo!");
+        app.process_command(UiCommand::FinishStreaming);
+        assert_eq!(app.messages()[1].content(), "héllo!");
     }
 }

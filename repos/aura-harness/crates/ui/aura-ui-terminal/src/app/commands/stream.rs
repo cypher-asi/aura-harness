@@ -62,17 +62,24 @@ impl App {
         if self.live_reply().is_none() {
             self.cmd_start_streaming();
         }
-        let before = self.chat.streaming_content.len();
-        self.chat.streaming_content.push_str(text);
-        let Some(at) = self.live_reply() else {
-            return;
-        };
-        let reply = &mut self.messages[at];
-        // Copying the whole reply on every delta grows with its length.
+        if let Some(at) = self.live_reply() {
+            Self::append_reply(
+                &mut self.messages[at],
+                &mut self.chat.streaming_content,
+                text,
+            );
+        }
+    }
+
+    /// Keep the live message (including its layout version) and the text
+    /// used to finalize it in sync, whether on screen or parked.
+    pub(in crate::app) fn append_reply(reply: &mut Message, content: &mut String, text: &str) {
+        let before = content.len();
+        content.push_str(text);
         if reply.content().len() == before {
             reply.append(text);
         } else {
-            reply.set_content(&self.chat.streaming_content);
+            reply.set_content(content);
         }
     }
 
@@ -173,12 +180,16 @@ impl App {
             self.add_thought();
         }
         if let Some(message) = self.live_thinking() {
-            message.update_activity(|activity| {
-                if let Activity::Thinking(step) = activity {
-                    step.text.push_str(text);
-                }
-            });
+            Self::append_thought(message, text);
         }
+    }
+
+    pub(in crate::app) fn append_thought(message: &mut Message, text: &str) {
+        message.update_activity(|activity| {
+            if let Activity::Thinking(step) = activity {
+                step.text.push_str(text);
+            }
+        });
     }
 
     fn cmd_finish_thinking(&mut self) {

@@ -102,6 +102,10 @@ impl App {
     /// Connection and provider waits take precedence over old activity
     /// left on screen. Real progress clears them in `process_command`.
     pub(super) fn has_wait_status(&self) -> bool {
+        Self::is_wait_status(&self.status)
+    }
+
+    pub(super) fn is_wait_status(status: &str) -> bool {
         [
             "Waiting",
             "Reconnecting",
@@ -113,7 +117,7 @@ impl App {
             "Summarizing",
         ]
         .iter()
-        .any(|prefix| self.status.starts_with(prefix))
+        .any(|prefix| status.starts_with(prefix))
     }
 
     pub(super) fn clear_wait_on_progress(&mut self, command: &UiCommand) {
