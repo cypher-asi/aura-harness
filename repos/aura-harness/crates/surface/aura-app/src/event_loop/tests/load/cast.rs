@@ -26,8 +26,12 @@ pub(super) struct Cast {
 /// A channel with `n` members, half of them cloud members, and `n`
 /// archived agents.
 pub(super) async fn cast(fixture: &Fixture, n: usize) -> Cast {
+    named_cast(fixture, n, "load").await
+}
+
+pub(super) async fn named_cast(fixture: &Fixture, n: usize, slug: &str) -> Cast {
     let new = NewChannel {
-        slug: "load".to_string(),
+        slug: slug.to_string(),
         title: "Load".to_string(),
         description: "The load harness's channel.".to_string(),
         ..NewChannel::default()
