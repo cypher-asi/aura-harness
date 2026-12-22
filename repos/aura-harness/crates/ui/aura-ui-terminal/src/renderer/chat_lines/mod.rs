@@ -41,7 +41,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use stream::Settled;
 pub(crate) use timeline::post_block_key;
-use timeline::{block_runs, interleave_posts, post_message, turn_places};
+use timeline::{block_runs, turn_places, ChannelView};
 pub(crate) use turn_records::RecordsState;
 
 /// How the groups of agent steps in the chat are shown.
@@ -110,6 +110,7 @@ pub struct ChatLineCache {
     /// Whether this draws the terminal pane (only shell commands) rather
     /// than the chat (everything else)
     terminal: bool,
+    notices_expanded: bool,
     /// Shell prompt the terminal pane's commands are drawn after
     prompt: String,
     /// Text width the cached lines were wrapped to
@@ -328,10 +329,10 @@ impl ChatLineCache {
     ) -> bool {
         let started = std::time::Instant::now();
         let reflowed = self.reflow(width, theme);
-        let history = self.history(messages);
         let posts: &[ChannelPostView] = if self.terminal { &[] } else { posts };
-        let post_messages: Vec<Message> = posts.iter().map(post_message).collect();
-        let shown = interleave_posts(history, posts, &post_messages);
+        self.notices_expanded = groups.expand_all;
+        let mut view = ChannelView::new(self.history(messages), posts, groups.expand_all);
+        let shown = view.messages();
         let (runs, places) = self.places(&shown);
         let now = self.now();
         let layout = Layout {
@@ -425,8 +426,7 @@ impl ChatLineCache {
         reflowed
     }
 
-    /// The messages of `messages` this pane draws, each notice once
-    /// ([`timeline::without_echoes`]).
+    /// This pane’s messages without notice echoes.
     fn history<'m>(&self, messages: &'m VecDeque<Message>) -> Vec<&'m Message> {
         let history: Vec<&Message> = messages
             .iter()
