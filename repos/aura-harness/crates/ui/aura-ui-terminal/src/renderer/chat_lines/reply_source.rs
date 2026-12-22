@@ -7,7 +7,7 @@
 
 use super::doc::is_rows;
 use super::senders::{sender_of, Names};
-use super::timeline::{block_runs, interleave_posts, post_message};
+use super::timeline::{block_runs, ChannelView};
 use super::ChatLineCache;
 use crate::components::Message;
 use crate::events::ChannelPostView;
@@ -30,8 +30,8 @@ impl ChatLineCache {
             return None;
         }
         let history = self.history(messages);
-        let post_messages: Vec<Message> = posts.iter().map(post_message).collect();
-        let shown = interleave_posts(history, posts, &post_messages);
+        let mut view = ChannelView::new(history, posts, true);
+        let shown = view.messages();
         let runs = block_runs(&shown);
         let run = runs
             .into_iter()

@@ -6,6 +6,22 @@ use aura_ui::events::{MailDelivery, MessageRole};
 use aura_ui::provenance::PromptOrigin;
 
 impl Message {
+    /// A display-only prompt after removing channel echoes from a folded
+    /// harness notice. Keep its block identity but invalidate cached rows
+    /// whenever a different subset of the posts is loaded.
+    #[must_use]
+    pub fn projected_notice(&self, content: &str) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::hash::DefaultHasher::new();
+        (self.revision, content).hash(&mut hash);
+        Self {
+            id: self.id,
+            revision: hash.finish(),
+            timestamp: self.timestamp,
+            ..Self::new(MessageRole::User, content)
+        }
+    }
+
     /// Another agent's inbox message `prompt`, whole, given to the agent's
     /// running turn as `delivery` says. It folds to its headline like any
     /// inbox message ([`Self::inbox_fold`]), but is the harness's line
