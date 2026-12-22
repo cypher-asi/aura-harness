@@ -17,6 +17,7 @@ mod bench;
 mod chat_load;
 mod code_blocks;
 mod fixtures;
+mod interactions;
 mod markdown;
 mod report;
 
