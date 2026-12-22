@@ -1943,5 +1943,9 @@ matching event. A trace identifies a request, never authorizes recovery.
   confirming no pending create or live writer may the operator use the approved
   recovery procedure to repair the provisioning state. Confirm the Git owner and
   journal again before any new explicit switch.
+- **Invalid stage acknowledgement (HTTP 200):** The desktop shows the local
+  stage trace and fixed text, not the raw response. It enables no successor
+  and does not retry automatically. Check the Git lease owner and compare
+  the local journal with the remote queue before proceeding.
 - **Unknown or interrupted operation:** Do not infer success or failure from HTTP
   alone. Ask support to check the trace and current Git lease before proceeding.
