@@ -166,3 +166,83 @@ fn a_local_git_notice_leads_with_its_label_and_sets_its_facts_apart() {
         Some(theme.colors.muted)
     );
 }
+
+fn warning(seq: u64) -> ChannelPostView {
+    ChannelPostView {
+        seq,
+        at_ms: 1000,
+        author: crate::events::ChannelPostAuthor::Agent { id: "abcd".into(), code: Some("RUS1055".into()), name: "Repair and resubmit #1175".into() },
+        text: "Archived, but managed machine aura-vm-5c3ac764ee1e1a8ab75366b9d9100981-13 couldn't be copied home: machine can't be reached (node seal failed: 404 Not Found); moving the agent anyway loses uncommitted work, unpushed commits and what it recorded after entry 289. Committed work that was pushed is safe. The cloud placement was retained for recovery. Check the machine and save its work before retrying.".into(),
+        ..ChannelPostView::default()
+    }
+}
+
+fn timed(role: MessageRole, line: &str) -> Message {
+    Message::new(role, line).with_timestamp(chrono::DateTime::from_timestamp_millis(1000).unwrap())
+}
+
+#[test]
+fn channel_notice_on_narrow_screen_is_one_warning_with_details_on_demand() {
+    let posts = [warning(1)];
+    let line = format!("Repair and resubmit #1175, archived: {}", posts[0].text);
+    for (role, prefix) in [
+        (MessageRole::System, ""),
+        (MessageRole::User, HARNESS_LABEL),
+    ] {
+        let chat = VecDeque::from([timed(role, &format!("{prefix}{line}"))]);
+        let mut cache = ChatLineCache::default();
+        for expand_all in [false, true, false] {
+            let groups = GroupState {
+                plans: &HashMap::new(),
+                records: None,
+                open: &HashMap::new(),
+                expand_all,
+                turn_live: false,
+            };
+            cache.update(
+                (&chat, &posts),
+                (32, Measure::GRID),
+                &Theme::cyber(),
+                "*",
+                &groups,
+            );
+            let blocks: Vec<_> = cache.blocks().collect();
+            assert_eq!(blocks.len(), 1);
+            let rows = &blocks[0].lines;
+            let text = rows
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert_eq!(text.contains("404"), expand_all, "{text}");
+            if !expand_all {
+                assert!(rows.iter().all(|row| row.width() <= 32));
+                for word in ["Archived", "unpushed", "retrying", "Ctrl+O"] {
+                    assert!(text.contains(word), "{text}");
+                }
+                assert!(!text.contains("aura-vm"));
+            }
+        }
+        assert!(chat[0].content().contains("289"));
+    }
+}
+
+#[test]
+fn channel_notice_keeps_other_folded_events_and_ordinary_messages() {
+    let posts = [warning(1), warning(2)];
+    let echo = format!("Repair and resubmit #1175, archived: {}", posts[0].text);
+    let folded = format!("{HARNESS_LABEL}{echo}\n\n{HARNESS_LABEL}Job completed.");
+    let chat = [
+        timed(MessageRole::User, &folded),
+        timed(MessageRole::User, &echo),
+        timed(MessageRole::System, &echo),
+        timed(MessageRole::System, &echo),
+    ];
+    let mut view = ChannelView::new(chat.iter().collect(), &posts, false);
+    let messages = view.messages();
+    assert_eq!(messages.len(), 5);
+    assert_eq!(messages.iter().filter(|m| m.content() == echo).count(), 2);
+    assert!(messages
+        .iter()
+        .any(|m| m.content() == format!("{HARNESS_LABEL}Job completed.")));
+}
