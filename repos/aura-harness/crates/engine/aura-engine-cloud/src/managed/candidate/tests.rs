@@ -36,7 +36,7 @@ struct Stub {
     _dir: tempfile::TempDir,
     provider: Arc<ManagedProvider>,
     replies: UnboundedSender<Value>,
-    calls: UnboundedReceiver<(String, Value)>,
+    calls: UnboundedReceiver<(String, Value, String)>,
 }
 
 impl Stub {
@@ -49,8 +49,12 @@ impl Stub {
             "/v1/cloud/fleet/runner/managed",
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
-                    send.send((headers["authorization"].to_str().unwrap().to_owned(), body))
-                        .unwrap();
+                    send.send((
+                        headers["authorization"].to_str().unwrap().to_owned(),
+                        body,
+                        headers["x-aura-runner-trace"].to_str().unwrap().to_owned(),
+                    ))
+                    .unwrap();
                     let result = answers.lock().await.try_recv().unwrap();
                     Json(result)
                 },
@@ -73,7 +77,7 @@ impl Stub {
     }
 
     fn next(&mut self, action: &str, epoch: Option<u64>, body: Option<Value>) -> String {
-        let (auth, request) = self.calls.try_recv().unwrap();
+        let (auth, request, _) = self.calls.try_recv().unwrap();
         let mut expected =
             json!({"action":action,"repository":"o/r","repository_id":12,"target":"main"});
         if let Some(epoch) = epoch {
@@ -135,6 +139,40 @@ fn ack_requires_exact_pending_order_status_head_and_manual_pause() {
     ack.paused = journal.paused.clone();
     ack.entries[0].head.clear();
     assert!(!acknowledges(&ack, &journal));
+}
+
+#[tokio::test]
+async fn rejected_stage_acknowledgements_use_the_stage_trace_without_secrets() {
+    let mut api = Stub::new().await;
+    api.replies.send(reply(None, Value::Null)).unwrap();
+    let mut candidate = api.open(None).await.unwrap();
+    api.next("prepare", None, None);
+    let local = LeaseRecord {
+        owner: "hub:host".into(),
+        epoch: 7,
+        ..lease()
+    };
+    let journal = journal();
+    let mut mismatch = page();
+    mismatch["paused"] = json!(journal.paused);
+    mismatch["paused"]["reason"] = json!("PRIVATE-reason");
+    for result in [json!("PRIVATE-malformed"), mismatch] {
+        api.replies.send(reply(None, result)).unwrap();
+        let message = candidate
+            .stage(&local, &journal)
+            .await
+            .unwrap_err()
+            .to_string();
+        let (_, request, trace) = api.calls.try_recv().unwrap();
+        assert_eq!(request["action"], "stage");
+        assert!(lower_hex(&trace, 32));
+        assert!(message.contains("staging acknowledgement"));
+        assert!(message.ends_with(&trace));
+        assert!(!message.contains("PRIVATE"));
+        assert!(!message.contains("fixture-zid"));
+        assert!(candidate.page(0).await.is_err());
+        assert!(api.calls.is_empty());
+    }
 }
 
 #[tokio::test]

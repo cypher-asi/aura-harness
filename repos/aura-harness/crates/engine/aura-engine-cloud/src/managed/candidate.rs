@@ -103,7 +103,7 @@ impl ManagedProvider {
             .ok_or_else(refused)
     }
 
-    async fn queue_call(&self, caller: &str, request: Request<'_>) -> CloudResult<(Reply, Uuid)> {
+    async fn queue_call(&self, caller: &str, request: &Request<'_>) -> CloudResult<(Reply, Uuid)> {
         if self.queue_caller()? != caller {
             return Err(refused());
         }
@@ -117,21 +117,33 @@ impl ManagedProvider {
             .post(format!("{}/runner/managed", self.endpoint))
             .header("x-aura-runner-trace", trace.simple().to_string())
             .bearer_auth(token.as_str())
-            .json(&request)
+            .json(request)
             .send()
             .await
             .map_err(|_| refusal::failure(trace, None, "Could not reach Aura API. Check connectivity and queue ownership before another switch."))?;
         if response.status() != reqwest::StatusCode::OK {
             return Err(self.candidate_refusal(response, trace).await);
         }
+        let invalid = || request.action.invalid_reply(trace);
         let reply: Reply = self
             .read_json(OP, response, MAX_REPLY)
             .await
-            .map_err(|_| refusal::invalid(trace))?;
-        if self.queue_caller()? != caller || reply.pins.identity_id != caller {
-            return Err(refusal::invalid(trace));
+            .map_err(|_| invalid())?;
+        if self.queue_caller().map_err(|_| invalid())? != caller || reply.pins.identity_id != caller
+        {
+            return Err(invalid());
         }
         Ok((reply, trace))
+    }
+}
+
+impl Action<'_> {
+    fn invalid_reply(&self, trace: Uuid) -> CloudError {
+        if matches!(self, Self::Stage { .. }) {
+            refusal::invalid_stage(trace)
+        } else {
+            refusal::invalid(trace)
+        }
     }
 }
 
@@ -214,7 +226,7 @@ impl ManagedCandidate {
                 result,
             },
             trace,
-        ) = provider.queue_call(caller, request).await?;
+        ) = provider.queue_call(caller, &request).await?;
         if !pins.valid_for(repository, repository_id, target) || observed.as_ref() != lease {
             return Err(refusal::invalid(trace));
         }
@@ -234,7 +246,7 @@ impl ManagedCandidate {
         })
     }
 
-    async fn pinned(&self, action: Action<'_>, epoch: u64) -> CloudResult<Value> {
+    async fn pinned(&self, action: Action<'_>, epoch: u64) -> CloudResult<(Value, Uuid)> {
         if self.name != self.pins.name {
             return Err(refused());
         }
@@ -252,16 +264,16 @@ impl ManagedCandidate {
         };
         let (reply, trace) = self
             .provider
-            .queue_call(&self.pins.identity_id, request)
+            .queue_call(&self.pins.identity_id, &request)
             .await?;
         let valid_lease = match &reply.lease {
             None => unleased,
             Some(record) => !unleased && self.pins.live(record, epoch),
         };
         if reply.pins != self.pins || !valid_lease {
-            return Err(refusal::invalid(trace));
+            return Err(request.action.invalid_reply(trace));
         }
-        Ok(reply.result)
+        Ok((reply.result, trace))
     }
 
     /// Stage the local journal without transferring the Git lease. Only a
@@ -288,9 +300,16 @@ impl ManagedCandidate {
             entries: &journal.entries,
             paused: journal.paused.as_ref(),
         };
-        let page = self.pins.page(self.pinned(action, local.epoch).await?)?;
-        if !acknowledges(&page, journal) || local.expires_at <= Utc::now() {
-            return Err(refused());
+        let (result, trace) = self.pinned(action, local.epoch).await?;
+        let page = self
+            .pins
+            .page(result)
+            .map_err(|_| refusal::invalid_stage(trace))?;
+        if !acknowledges(&page, journal) {
+            return Err(refusal::invalid_stage(trace));
+        }
+        if local.expires_at <= Utc::now() {
+            return Err(refusal::failure(trace, Some(200), "The local lease expired during staging. Verify the current Git queue owner before another switch."));
         }
         self.epoch = Some(successor);
         Ok(())

@@ -18,11 +18,14 @@ impl ManagedCandidate {
         {
             let mut deadline = self.refresh_at.lock().await;
             if Instant::now() >= *deadline {
-                self.pins.page(self.pinned(Action::Refresh, epoch).await?)?;
+                let (result, trace) = self.pinned(Action::Refresh, epoch).await?;
+                self.pins
+                    .page(result)
+                    .map_err(|_| super::refusal::invalid(trace))?;
                 *deadline = Instant::now() + REFRESH;
             }
         }
-        self.pinned(action, epoch).await
+        self.pinned(action, epoch).await.map(|(result, _)| result)
     }
 
     async fn request<T: DeserializeOwned>(&self, action: Action<'_>) -> Result<T, RunnerError> {

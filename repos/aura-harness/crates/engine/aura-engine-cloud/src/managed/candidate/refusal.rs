@@ -65,6 +65,10 @@ pub(super) fn failure(trace: Uuid, status: Option<u16>, advice: &'static str) ->
     ))
 }
 
+pub(super) fn invalid_stage(trace: Uuid) -> CloudError {
+    failure(trace, Some(200), "Could not verify the managed runner staging acknowledgement. Check the Git queue owner and compare the staged queue with the local journal before another switch.")
+}
+
 pub(super) fn invalid(trace: Uuid) -> CloudError {
     failure(trace, Some(200), "Aura API returned an unverifiable runner, queue or lease. Check the current Git owner and share this reference with support.")
 }
