@@ -4,6 +4,7 @@
 use aura_config::BoxdToken;
 use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
 
+use super::plan_account::PlanAsk;
 use super::{
     invalid, CloudResult, Fleet, MachineInfo, ManagedBootstrap, ManagedProvider, Slot, Status,
 };
@@ -132,6 +133,10 @@ impl ManagedBootstrap for ManagedProvider {
         self.gateway(machine).await
     }
 
+    fn model_limited(&self, agent: &str) {
+        self.machine_limited(agent);
+    }
+
     async fn reclaim(
         &self,
         machine: &MachineInfo,
@@ -148,7 +153,14 @@ impl ManagedBootstrap for ManagedProvider {
         install: &str,
         model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent> {
-        let plan = model.map(super::model::plan_for).transpose()?.flatten();
+        let plan = match model {
+            Some(model) => super::model::plan_for(model)?.map(|kind| PlanAsk {
+                kind,
+                model,
+                member: agent,
+            }),
+            None => None,
+        };
         if self.uses_launches().await {
             return self
                 .bootstrap_launch(name, agent, owner, install, plan)
@@ -166,7 +178,7 @@ impl ManagedProvider {
         agent: &str,
         owner: &str,
         install: &str,
-        plan: Option<aura_core_auth::ProviderKind>,
+        plan: Option<PlanAsk<'_>>,
     ) -> CloudResult<BootstrappedAgent> {
         // Pin the answer across the two requests: a promotion in between
         // must never silently substitute a different executable.
@@ -195,8 +207,8 @@ impl ManagedProvider {
             "action": "bootstrap", "name": name, "agent": agent,
             "owner": owner, "install": install, "sha256": pin.sha256,
         });
-        if let Some(kind) = plan {
-            body["plan"] = self.plan(name, kind).await?;
+        if let Some(ask) = plan {
+            body["plan"] = self.plan(name, ask).await?;
         }
         let receipt = self.request_slot(&body).await?;
         tracing::info!(operation = "receipt", "validating managed slot");
@@ -222,11 +234,11 @@ impl ManagedProvider {
         agent: &str,
         owner: &str,
         install: &str,
-        plan: Option<aura_core_auth::ProviderKind>,
+        plan: Option<PlanAsk<'_>>,
     ) -> CloudResult<BootstrappedAgent> {
         let access = match plan {
-            Some(kind) => {
-                let grant = self.plan(name, kind).await?;
+            Some(ask) => {
+                let grant = self.plan(name, ask).await?;
                 Some(serde_json::from_value(grant).map_err(|_| invalid("plan"))?)
             }
             None => None,

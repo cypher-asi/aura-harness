@@ -12,7 +12,8 @@
 //!   while the merge target's commit is the one that failed to build.
 //!
 //! Access refusals are held for a manual retry, outside this timer. A
-//! machine failure (killed, out of disk, timeout) doesn't block.
+//! machine failure (killed, out of disk, timeout) doesn't block, and
+//! neither does a plan limit, which holds the member until it resets.
 
 use super::*;
 use crate::event_loop::inbox;
@@ -42,6 +43,9 @@ pub(super) enum StartRetry {
     Project,
     CloudBinary,
     Manual,
+    /// A plan or credit limit stopped it: the limit's reset, a linked
+    /// account or a working model call, never the start's own timer
+    PlanLimit,
 }
 
 /// Why a start failed, and what it waits for.
@@ -53,7 +57,16 @@ pub(super) struct StartFailure {
 
 impl From<CloudError> for StartFailure {
     fn from(err: CloudError) -> Self {
+        // What the node said, not its name: a machine's name can hold
+        // any digits.
+        let spent = |message: &str| {
+            crate::event_loop::recover::names_a_spent_limit(&message.to_ascii_lowercase())
+        };
         let retry = match &err {
+            // Every account is out, or the new machine's first model call
+            // was refused for its account's limit: no launch gets past it.
+            CloudError::PlanLimit(_) => StartRetry::PlanLimit,
+            CloudError::Node { message, .. } if spent(message) => StartRetry::PlanLimit,
             CloudError::UnconfirmedBootstrap(_)
             | CloudError::SlotOccupied(_)
             | CloudError::VmRefused { .. }

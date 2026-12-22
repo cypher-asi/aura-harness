@@ -191,6 +191,15 @@ impl CloudHub {
         )));
     }
 
+    /// Give managed machines their owner's plan account by what `choice`
+    /// knows of the accounts' usage, from now on. A hub that is not
+    /// managed chooses no account, and ignores it.
+    pub fn set_plan_choice(&self, choice: Arc<dyn crate::plans::PlanChoice>) {
+        if let Some(provider) = &self.managed {
+            provider.set_plan_choice(choice);
+        }
+    }
+
     pub(super) fn plan_sync(&self) -> Option<Arc<PlanSync>> {
         self.plans.lock().clone()
     }

@@ -57,6 +57,12 @@ pub trait ManagedBootstrap: Send + Sync {
     /// Refuse an unverified, stale or inaccessible slot.
     async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken>;
 
+    /// The model refused `agent`'s new machine for a usage limit of the
+    /// plan account its launch was given: a later launch takes another
+    /// account while this one is thought to be out. Does nothing where
+    /// the launch chooses no account.
+    fn model_limited(&self, _agent: &str) {}
+
     /// Allocate only within the user's finite roster, start a fresh node on
     /// the pinned artifact and return its validated identity and credentials.
     ///

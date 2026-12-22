@@ -15,7 +15,8 @@
 //!   15 minutes or so;
 //! - a plan or credit limit, at the reset its error names, else once any
 //!   model call works again or after 30 minutes, as a probe; either way
-//!   on a sign-in: asked to carry on;
+//!   on a sign-in: asked to carry on, or started on its machine when the
+//!   limit stopped its cloud start ([`start_hold`]);
 //! - a turn that failed on transient trouble while it owed a report,
 //!   after 1, 2 then 4 minutes, then every 30 minutes for 6 hours: asked
 //!   to carry on;
@@ -40,10 +41,14 @@
 pub(crate) mod account;
 mod renewal;
 pub(crate) mod resync;
+mod start_hold;
 mod state;
 mod trouble;
 
 pub(crate) use renewal::Renewal;
+pub(crate) use start_hold::{
+    hold_for_cloud_binary, hold_for_manual_start, hold_start, hold_start_for_plan,
+};
 pub(crate) use state::{reset_in, Recovery};
 pub(crate) use trouble::{names_a_spent_limit, Trouble};
 
@@ -133,62 +138,6 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
     true
 }
 
-/// `agent`'s cloud start failed because of `why`, its project's doing
-/// when `blocked`: hold it for a retry, its work kept. Returns whether it
-/// is held, with what its chat and row say; past the cap it is not, and
-/// fails as before.
-pub(crate) fn hold_start(
-    state: &LoopState<'_>,
-    agent: AgentId,
-    why: &str,
-    blocked: bool,
-) -> Option<String> {
-    let (attempt, wait) = state.hub.recovery.hold_start(agent, why, blocked, now())?;
-    warn!(%agent, %why, attempt, blocked, "A cloud start failed; retrying");
-    state.hub.inbox.park(agent);
-    let cap = state::SLOW_RETRIES
-        + if blocked {
-            state::MAX_BLOCKED_START_RETRIES
-        } else {
-            state::MAX_START_RETRIES
-        };
-    Some(format!(
-        "Retrying the start in {} (try {attempt} of {cap}); its work waits.",
-        minutes(wait)
-    ))
-}
-
-/// Keep the assignment parked without scheduling or spending a retry.
-pub(crate) fn hold_for_manual_start(state: &LoopState<'_>, agent: AgentId, why: &str) -> String {
-    state.hub.recovery.hold_for_manual_start(agent, why);
-    state.hub.inbox.park(agent);
-    warn!(%agent, %why, "Cloud start waiting for manual retry");
-    "Its work is queued. Choose Retry when cloud access is restored.".to_string()
-}
-
-/// `agent`'s cloud start failed because of the cloud build (`why`): hold
-/// it, its work kept, until that build changes. Returns what its chat
-/// and row say of the wait; `rebuild_log` is where the hub's rebuild of
-/// the build writes, while one runs.
-pub(crate) fn hold_for_cloud_binary(
-    state: &LoopState<'_>,
-    agent: AgentId,
-    why: &str,
-    rebuild_log: Option<&std::path::Path>,
-) -> String {
-    state.hub.recovery.hold_for_cloud_binary(agent, why);
-    warn!(%agent, %why, "A cloud start failed for the cloud binary; waiting for it to change");
-    state.hub.inbox.park(agent);
-    match rebuild_log {
-        Some(log) => format!(
-            "Aura is rebuilding the cloud binary now (log: {}); it starts by itself once that \
-             is installed, and its work waits.",
-            log.display()
-        ),
-        None => "It starts by itself once the cloud binary changes; its work waits.".to_string(),
-    }
-}
-
 /// A model call of `agent` worked: every agent waiting for a sign-in may
 /// go on, and does once its cooldown is over. A later hold of `agent`
 /// is news to its channel again.
@@ -264,6 +213,10 @@ pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
         match hold {
             Hold::SignIn { cleared: false, .. } => resume(state, agent, SIGN_IN_PROBE).await,
             Hold::SignIn { .. } => resume(state, agent, SIGNED_IN).await,
+            Hold::PlanLimit { .. } if start_hold::waits_to_start(state, agent) => {
+                info!(%agent, "Starting a member a plan limit kept off its machine");
+                super::cloud::retry_start(state, agent).await;
+            }
             Hold::PlanLimit { cleared, until, .. } => {
                 let opening = match (cleared, until) {
                     (true, _) => PLAN_ROOM,
@@ -320,6 +273,9 @@ pub(crate) async fn retry_now_for(state: &mut LoopState<'_>, agent: AgentId, by:
             super::cloud::start_in_cloud(state, agent, super::cloud::StartCause::Manual).await;
         }
         Hold::Start { .. } | Hold::CloudBinary { .. } => {
+            super::cloud::retry_start(state, agent).await;
+        }
+        Hold::PlanLimit { .. } if start_hold::waits_to_start(state, agent) => {
             super::cloud::retry_start(state, agent).await;
         }
         _ => resume(state, agent, by.opening()).await,

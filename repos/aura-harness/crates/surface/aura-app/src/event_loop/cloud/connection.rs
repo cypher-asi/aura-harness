@@ -218,8 +218,12 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     hub.set_app_tools(Arc::new(
         crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));
-    // Managed VMs renew just the selected plan via Aura API on each turn.
+    // Managed VMs renew just the selected plan via Aura API on each turn,
+    // from the account this app's own calls would take.
     // Only legacy fleets push credentials directly to boxd.
+    hub.set_plan_choice(Arc::new(plan_choice::BookChoice::new(
+        crate::harness::plan_book(),
+    )));
     if !hub.managed_fleet() {
         plan_push::attach(&state.auth, hub);
     }

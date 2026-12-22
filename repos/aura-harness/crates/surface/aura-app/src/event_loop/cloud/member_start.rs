@@ -145,6 +145,12 @@ async fn hold_failed_start(
 ) -> bool {
     let why = &failure.why;
     let retry = match failure.retry {
+        StartRetry::PlanLimit => {
+            // Held as a turn on the limit is: its row says so, not failed.
+            let note = recover::hold_start_for_plan(state, agent, why).await;
+            show_hold(state, agent, note, console).await;
+            return true;
+        }
         StartRetry::Manual => recover::hold_for_manual_start(state, agent, why),
         StartRetry::CloudBinary => {
             let rebuild_log = state
@@ -163,6 +169,18 @@ async fn hold_failed_start(
     };
     let note = format!("{} {retry}", failed_start_note(why));
     state.hub.status.fail(agent, &note);
+    show_hold(state, agent, note, console).await;
+    true
+}
+
+/// Say `note` of `agent`'s held start where its boot is shown, else in
+/// its chat, and show its rows as they are now.
+async fn show_hold(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    note: String,
+    console: Option<&BootConsoleUi>,
+) {
     let shown = match console {
         Some(console) => console.end(false, note.clone()).await,
         None => false,
@@ -173,7 +191,6 @@ async fn hold_failed_start(
             .await;
     }
     state.hub.send_agent_list().await;
-    true
 }
 
 /// Start `agent` on a cloud machine again, its last start having failed:

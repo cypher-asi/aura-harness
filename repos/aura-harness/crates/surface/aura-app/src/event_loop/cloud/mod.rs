@@ -85,6 +85,7 @@ mod new_session;
 mod offline;
 mod owners;
 mod placement;
+mod plan_choice;
 mod plan_push;
 mod publish;
 mod recall_home;

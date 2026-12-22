@@ -1,6 +1,7 @@
 mod cancellation;
 mod launch;
 mod model;
+mod plan_limit;
 mod stages;
 use super::tests::{provider, receipt, sign_in};
 use super::*;
@@ -86,9 +87,20 @@ async fn serve(app: Router, calls: UnboundedReceiver<Value>) -> Fixture {
 
 /// As [`serve`], signed in to ZID with `token`.
 async fn serve_signed(app: Router, calls: UnboundedReceiver<Value>, token: &str) -> Fixture {
+    serve_prepared(app, calls, token, |_| ()).await
+}
+
+/// As [`serve_signed`], with the provider as `prepare` leaves it.
+async fn serve_prepared(
+    app: Router,
+    calls: UnboundedReceiver<Value>,
+    token: &str,
+    prepare: impl FnOnce(&ManagedProvider),
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let mut provider = provider(&dir);
     sign_in(&provider, token);
+    prepare(&provider);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     provider.endpoint = format!("{base}/v1/cloud/fleet");
@@ -234,10 +246,18 @@ fn probe_stub(
     (app, calls)
 }
 
+/// The run a node reports as `status`; `limit` is a failure the model's
+/// usage limit caused, `failure` one its refused sign-in did.
 fn run(status: &str) -> Value {
+    let code = match status {
+        "failure" => Some("unauthorized"),
+        "limit" => Some("limit_reached"),
+        _ => None,
+    };
+    let status = if code.is_some() { "failure" } else { status };
     let mut record = json!({"run_id":RUN,"process_id":PROCESS,"status":status});
-    if status == "failure" {
-        record["error"] = json!(format!("unauthorized: PRIVATE Bearer {}", "a".repeat(64)));
+    if let Some(code) = code {
+        record["error"] = json!(format!("{code}: PRIVATE Bearer {}", "a".repeat(64)));
     }
     record
 }
