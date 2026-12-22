@@ -26,6 +26,9 @@ pub enum CloudError {
     /// which plan and when it resets.
     #[error("{0}")]
     PlanLimit(String),
+    /// Locally worded managed runner diagnostic and request reference.
+    #[error("{0}")]
+    ManagedRunner(String),
     /// Managed fleet access was refused; renewing a plan cannot grant it.
     #[error(
         "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."

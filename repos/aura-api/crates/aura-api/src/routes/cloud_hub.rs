@@ -29,12 +29,71 @@ use axum::Json;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+/// Public managed runner refusal stages. Never include request or upstream data.
+#[derive(Clone, Copy, Debug)]
+pub enum RunnerReason {
+    Request,
+    Session,
+    GithubConfig,
+    Account,
+    GithubLink,
+    Enrollment,
+    Binding,
+    Capacity,
+    Release,
+    GithubAccess,
+    Allocation,
+    PartialAllocation,
+    Instance,
+    Receipt,
+    Startup,
+    Dispatch,
+    Lease,
+    Rotation,
+}
+
+impl RunnerReason {
+    pub(super) fn code(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Session => "session",
+            Self::GithubConfig => "github_config",
+            Self::Account => "account",
+            Self::GithubLink => "github_link",
+            Self::Enrollment => "enrollment",
+            Self::Binding => "binding",
+            Self::Capacity => "capacity",
+            Self::Release => "release",
+            Self::GithubAccess => "github_access",
+            Self::Allocation => "allocation",
+            Self::PartialAllocation => "partial_allocation",
+            Self::Instance => "instance",
+            Self::Receipt => "receipt",
+            Self::Startup => "startup",
+            Self::Dispatch => "dispatch",
+            Self::Lease => "lease",
+            Self::Rotation => "rotation",
+        }
+    }
+
+    /// Add context only to generic fleet refusals from shared helpers.
+    pub(super) fn classify(self, error: CloudHubError) -> CloudHubError {
+        match error {
+            CloudHubError::Fleet => CloudHubError::Managed(self),
+            other => other,
+        }
+    }
+}
+
 /// A cloud hub request that could not be served.
 #[derive(Debug, thiserror::Error)]
 pub enum CloudHubError {
     /// No matching authorized slot.
     #[error("Cloud machine unavailable or access denied.")]
     Fleet,
+    /// A managed runner refused at a known stage.
+    #[error("Managed runner refused.")]
+    Managed(RunnerReason),
     /// Invalid or conflicting coordinator slot request.
     #[error("coordinator slot refused")]
     SlotRefused,
@@ -93,6 +152,13 @@ impl IntoResponse for CloudHubError {
     fn into_response(self) -> Response {
         let message = self.to_string();
         let (status, code) = match self {
+            Self::Managed(reason) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    private(&json!({"error":{"code":"FLEET_REFUSED","reason":reason.code()}})),
+                )
+                    .into_response()
+            }
             Self::Fleet => (StatusCode::FORBIDDEN, "FLEET_REFUSED"),
             Self::SlotRefused => (StatusCode::CONFLICT, "COORDINATOR_REFUSED"),
             Self::Api(error) => return error.into_response(),

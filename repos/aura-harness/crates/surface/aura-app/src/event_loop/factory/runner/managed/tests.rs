@@ -31,7 +31,11 @@ fn transferred_epoch_needs_a_live_matching_page_and_readback() {
         repository_id: Some(7),
         ..RunnerPage::default()
     };
-    assert!(ready(Ok(page.clone()), OWNER, 4, Some(&lease)).is_ok());
+    assert!(verify_page(Ok(page.clone()), OWNER).is_ok());
+    assert!(matches!(
+        verified_lease(OWNER, 4, Some(&lease)),
+        Ok(LeaseSeen::Live { owner, until }) if owner == OWNER && until == lease.expires_at
+    ));
     let missing = Err(RunnerError("unavailable".into()));
     let drained = Ok(RunnerPage {
         drained: true,
@@ -41,8 +45,12 @@ fn transferred_epoch_needs_a_live_matching_page_and_readback() {
         owner: "runner:other".into(),
         ..page.clone()
     });
-    for response in [missing, drained, wrong] {
-        assert!(ready(response, OWNER, 4, Some(&lease)).is_err());
+    let unbound = Ok(RunnerPage {
+        repository_id: None,
+        ..page
+    });
+    for response in [missing, drained, wrong, unbound] {
+        assert!(verify_page(response, OWNER).is_err());
     }
     let expired = LeaseRecord {
         expires_at: chrono::DateTime::<chrono::Utc>::MIN_UTC,
@@ -54,8 +62,17 @@ fn transferred_epoch_needs_a_live_matching_page_and_readback() {
         Some(record(OWNER, 5)),
         Some(record("hub:other", 4)),
     ] {
-        assert!(ready(Ok(page.clone()), OWNER, 4, observed.as_ref()).is_err());
+        assert!(verified_lease(OWNER, 4, observed.as_ref()).is_err());
     }
+}
+
+#[test]
+fn page_failure_keeps_the_provider_diagnosis_without_a_lease() {
+    let failed = Err(RunnerError("account changed".into()));
+    assert!(matches!(
+        verify_page(failed, OWNER),
+        Err(why) if why.contains("account changed")
+    ));
 }
 
 #[tokio::test]

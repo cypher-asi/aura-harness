@@ -141,40 +141,77 @@ impl RunnerHook {
         requested: Option<bool>,
         user_requested: bool,
     ) -> Result<String, String> {
+        let generation = self
+            .stop_generation
+            .load(std::sync::atomic::Ordering::SeqCst);
         let _operation = self.operation.lock().await;
-        let lease = self.lease.seen().await;
-        let mut view = lock(&self.placement).clone().unwrap_or_else(|| Placement {
-            cloud: !lock(&self.status).is_stopped(),
-            effective: String::new(),
-            handoff: String::new(),
-        });
-        view.effective = self.effective(&lease);
+        let mut view = self.current_placement();
         if let Some(to_cloud) = requested {
+            view.effective = "checking".into();
             view.cloud = to_cloud;
             view.handoff = "in progress".into();
             self.publish_placement(&view);
             let _submissions = self.submissions.write().await;
             let result = if to_cloud {
-                self.to_cloud(job, user_requested).await
-            } else {
-                let user_lease = if user_requested { lease.ok() } else { None };
-                self.to_local(&job.queue, user_lease.as_ref()).await
-            };
-            let observed = self.lease.seen().await;
-            view.effective = self.effective(&observed);
-            let result = result.and_then(|()| {
-                if to_cloud && !self.linked_owner(&observed) {
-                    return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
+                let result = self.to_cloud(job, user_requested, generation).await;
+                if user_requested {
+                    job.queue.drain_for(Duration::ZERO);
                 }
-                Ok(())
-            });
+                result
+            } else {
+                let lease = self.recovery_lease(user_requested).await;
+                self.to_local(&job.queue, lease.as_ref())
+                    .await
+                    .map(|()| None)
+            };
+            // Managed verification already read Git after the fenced page. A second
+            // status query cannot improve that proof or undo a completed switch.
+            let result = match result {
+                Ok(Some(seen)) => {
+                    view.effective = self.owner_label(&seen);
+                    Ok(())
+                }
+                other => {
+                    let observed = self.lease.seen().await;
+                    view.effective = self.effective(&observed);
+                    other.and_then(|_| {
+                        if to_cloud && !self.linked_owner(&observed) {
+                            return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
+                        }
+                        Ok(())
+                    })
+                }
+            };
             let result = view.finish(job.queue.repo(), result).await;
             self.publish_placement(&view);
             self.wake.notify_one();
             return result;
         }
+        view.effective = self.effective(&self.lease.seen().await);
         self.publish_placement(&view);
         Ok(view.line())
+    }
+
+    fn current_placement(&self) -> Placement {
+        lock(&self.placement).clone().unwrap_or_else(|| Placement {
+            cloud: !lock(&self.status).is_stopped(),
+            effective: String::new(),
+            handoff: String::new(),
+        })
+    }
+
+    async fn recovery_lease(&self, user_requested: bool) -> Option<LeaseSeen> {
+        if user_requested {
+            match self.lease.seen().await {
+                Ok(seen) => Some(seen),
+                Err(error) => {
+                    tracing::warn!(%error, "Cannot verify expired runner for local recovery");
+                    None
+                }
+            }
+        } else {
+            None
+        }
     }
 
     fn linked_owner(&self, observed: &Result<LeaseSeen, QueueError>) -> bool {
@@ -232,21 +269,24 @@ impl RunnerHook {
         Ok(())
     }
 
-    async fn to_cloud(&self, job: &PollJob, user_requested: bool) -> Result<(), String> {
-        let cloud = cloud().ok_or("cloud hub unavailable")?;
+    async fn to_cloud(
+        &self,
+        job: &PollJob,
+        user_requested: bool,
+        generation: u64,
+    ) -> Result<Option<LeaseSeen>, String> {
         if let Some(link) = self.link.read().await.as_ref() {
-            return self.verify_link(job, link).await
+            return self.verify_link(job, link, generation).await.map(Some)
                 .map_err(|why| format!("linked runner readiness unconfirmed: {why}; inspect ownership before proceeding"));
         }
+        let cloud = cloud().ok_or("cloud hub unavailable")?;
         if cloud.managed_fleet() {
             if !user_requested {
                 return Err("only a desktop user can request a managed queue transfer".into());
             }
-            let result = self.move_managed(&cloud, job).await;
-            job.queue.drain_for(Duration::ZERO);
-            return result;
+            return self.move_managed(&cloud, job, generation).await.map(Some);
         }
-        self.legacy_handoff(job, &cloud).await
+        self.legacy_handoff(job, &cloud).await.map(|()| None)
     }
 
     async fn legacy_handoff(

@@ -1,6 +1,7 @@
 //! Explicit, enrolled transfers. There is no lifecycle authority on the
 //! incumbent relay. A candidate has its own permanent name and starts with
 //! no lease; only the outgoing owner's Git CAS can make it a writer.
+use super::super::cloud_hub::RunnerReason as Reason;
 use super::{
     binding, catalog, configured, private, verify, AppState, Caller, CloudHubs, Error, NewHubVm,
     Slots, VmStatus, LABEL_ROLE, ROLE_QUEUE_RUNNER,
@@ -138,16 +139,48 @@ pub(super) async fn handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Error> {
-    let request: Request = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    request.validate()?;
-    if uri.query().is_some()
-        || headers.get_all(header::AUTHORIZATION).iter().count() != 1
+    execute(&state, &caller, &uri, &headers, &body)
+        .await
+        .inspect_err(|error| log_refusal(&headers, error))
+}
+
+fn trace(headers: &HeaderMap) -> Option<&str> {
+    let mut values = headers.get_all("x-aura-runner-trace").iter();
+    let value = values.next()?.to_str().ok()?;
+    (values.next().is_none()
+        && value.len() == 32
+        && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')))
+    .then_some(value)
+}
+
+fn log_refusal(headers: &HeaderMap, error: &Error) {
+    if let Error::Managed(reason) = error {
+        tracing::warn!(parent: None, reason = reason.code(), runner_trace = trace(headers), "managed runner refused");
+    }
+}
+
+async fn execute(
+    state: &AppState,
+    caller: &Caller,
+    uri: &Uri,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<Response, Error> {
+    let request: Request =
+        serde_json::from_slice(body).map_err(|_| Error::Managed(Reason::Request))?;
+    request
+        .validate()
+        .map_err(|e| Reason::Request.classify(e))?;
+    if uri.query().is_some() {
+        return Err(Error::Managed(Reason::Request));
+    }
+    if headers.get_all(header::AUTHORIZATION).iter().count() != 1
         || caller
             .session_id
             .as_deref()
             .is_none_or(|id| id.trim().is_empty())
     {
-        return Err(Error::Fleet);
+        return Err(Error::Managed(Reason::Session));
     }
     // A refreshed access token is sufficient for normal traffic. Allocation
     // and ownership changes require a recent interactive sign-in.
@@ -158,7 +191,7 @@ pub(super) async fn handle(
     {
         return Err(Error::NotFresh);
     }
-    let selection = select(&state, &caller.user, request).await?;
+    let selection = select(state, &caller.user, request).await?;
     let answer = selection.run().await?;
     Ok(private(&answer))
 }
@@ -166,12 +199,26 @@ pub(super) async fn handle(
 // The guest's timer can request rotation while the desktop is off. This
 // narrowly scoped receipt grants neither a queue operation nor a token:
 // rotation is delivered solely to its original private, enrolled slot.
-pub(super) async fn renew(State(state): State<AppState>, body: Bytes) -> Result<Response, Error> {
+pub(super) async fn renew(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Error> {
+    renew_guest(&state, &body)
+        .await
+        .map_err(|e| Reason::Receipt.classify(e))
+        .inspect_err(|error| log_refusal(&headers, error))
+}
+
+async fn renew_guest(state: &AppState, body: &[u8]) -> Result<Response, Error> {
     if body.len() > 8192 {
         return Err(Error::Fleet);
     }
-    let github = state.github.as_ref().ok_or(Error::Fleet)?;
-    let signed = std::str::from_utf8(&body).map_err(|_| Error::Fleet)?;
+    let github = state
+        .github
+        .as_ref()
+        .ok_or(Error::Managed(Reason::GithubConfig))?;
+    let signed = std::str::from_utf8(body).map_err(|_| Error::Fleet)?;
     let receipt: Receipt = github
         .sealer
         .open(RECEIPT, signed, aura_zauth::unix_now())
@@ -187,7 +234,7 @@ pub(super) async fn renew(State(state): State<AppState>, body: Bytes) -> Result<
         epoch: None,
         body: Value::Null,
     };
-    let selection = select(&state, &user, request).await?;
+    let selection = select(state, &user, request).await?;
     if receipt != selection.receipt(&receipt.instance_id, &receipt.process_id, receipt.exp) {
         return Err(Error::Fleet);
     }
@@ -204,18 +251,36 @@ async fn select<'a>(
 ) -> Result<Selection<'a>, Error> {
     let identity = user.as_str();
     let hubs = configured(state)?;
-    let github = state.github.as_deref().ok_or(Error::Fleet)?;
-    let account = state.accounts.find(user).await?.ok_or(Error::Fleet)?;
+    let github = state
+        .github
+        .as_deref()
+        .ok_or(Error::Managed(Reason::GithubConfig))?;
+    let account = state
+        .accounts
+        .find(user)
+        .await?
+        .ok_or(Error::Managed(Reason::Account))?;
     let tenant = account.user_id.to_string();
-    let link = state.github_links.get(account).await?.ok_or(Error::Fleet)?;
+    let link = state
+        .github_links
+        .get(account)
+        .await?
+        .ok_or(Error::Managed(Reason::GithubLink))?;
     let (slot, release, reservation) = if hubs.slots.is_some() {
         // Never broaden a static roster after an invalid or missing entry.
-        let slots = catalog::enrollment(hubs, identity)?;
-        let slot = request.slot(&slots, &tenant, link.github_user_id)?;
-        let (slot, release) = roster::release(state, hubs, slot).await?;
+        let slots =
+            catalog::enrollment(hubs, identity).map_err(|e| Reason::Enrollment.classify(e))?;
+        let slot = request
+            .slot(&slots, &tenant, link.github_user_id)
+            .map_err(|e| Reason::Binding.classify(e))?;
+        let (slot, release) = roster::release(state, hubs, slot)
+            .await
+            .map_err(|e| Reason::Release.classify(e))?;
         (slot, release, None)
     } else {
-        pool::candidate(state, hubs, account, &link, &request).await?
+        pool::candidate(state, hubs, account, &link, &request)
+            .await
+            .map_err(|e| Reason::Binding.classify(e))?
     };
     Ok(Selection {
         hubs,
@@ -248,32 +313,48 @@ impl Selection<'_> {
         }
     }
 
+    async fn prepare(&self) -> Result<(), Error> {
+        let name = &self.slot.name;
+        let boxd = &self.hubs.boxd;
+        let exists = boxd
+            .get(name)
+            .await
+            .map_err(|_| Error::Managed(Reason::Instance))?
+            .is_some();
+        if let Some(grant) = &self.reservation {
+            // Never retry an ambiguous creation or adopt an existing VM.
+            match (grant.bound(), exists) {
+                (true, false) => return Err(Error::Managed(Reason::PartialAllocation)),
+                (false, true) => return Err(Error::Managed(Reason::Instance)),
+                _ => {}
+            }
+        }
+        if !exists {
+            self.install()
+                .await
+                .map_err(|e| Reason::Startup.classify(e))?;
+        }
+        Ok(())
+    }
+
     async fn installed(&self) -> Result<Receipt, Error> {
         let req = &self.request;
         let name = &self.slot.name;
         let boxd = &self.hubs.boxd;
         if req.action == "prepare" {
-            let exists = boxd.get(name).await.map_err(|_| Error::Fleet)?.is_some();
-            if self
-                .reservation
-                .as_ref()
-                .is_some_and(|r| r.bound() != exists)
-            {
-                // Never adopt an existing VM or retry an ambiguous creation.
-                return Err(Error::Fleet);
-            }
-            if !exists {
-                self.install().await?;
-            }
+            self.prepare().await?;
         }
-        let (vm, id) = boxd.runner_instance(name).await.map_err(|_| Error::Fleet)?;
-        verify(&vm, &self.slot)?;
+        let (vm, id) = boxd
+            .runner_instance(name)
+            .await
+            .map_err(|_| Error::Managed(Reason::Instance))?;
+        verify(&vm, &self.slot).map_err(|e| Reason::Instance.classify(e))?;
         if vm.status != VmStatus::Running
             || id.is_empty()
             || id == *name
             || req.instance_id.as_ref().is_some_and(|pin| pin != &id)
         {
-            return Err(Error::Fleet);
+            return Err(Error::Managed(Reason::Instance));
         }
         // A name/label match alone never establishes installation. Recheck
         // the signed launch receipt on the immutable provider ID, then make
@@ -304,10 +385,13 @@ impl Selection<'_> {
 
     async fn run(&self) -> Result<Value, Error> {
         let req = &self.request;
-        let receipt = self.installed().await?;
+        let receipt = self
+            .installed()
+            .await
+            .map_err(|e| Reason::Receipt.classify(e))?;
         let id = &receipt.instance_id;
         if req.action == "stage" {
-            self.exec(id, "for i in $(seq 1 12); do test -d /workspace/queue/repo/.git && exit 0; sleep 1; done; exit 1", None, 14).await?;
+            self.exec(id, "for i in $(seq 1 12); do test -d /workspace/queue/repo/.git && exit 0; sleep 1; done; exit 1", None, 14).await.map_err(|e| Reason::Startup.classify(e))?;
         }
         let action = match req.action.as_str() {
             "prepare" | "refresh" => "probe",
@@ -315,11 +399,15 @@ impl Selection<'_> {
         };
         let command = json!({"action":action, "process_id":receipt.process_id,
             "epoch":req.epoch, "body":req.body});
-        let mut reply = self.dispatch(id, command).await?;
+        let mut reply = self
+            .dispatch(id, command)
+            .await
+            .map_err(|e| Reason::Dispatch.classify(e))?;
         if reply["process_id"] != receipt.process_id {
-            return Err(Error::Fleet);
+            return Err(Error::Managed(Reason::Dispatch));
         }
-        validate_reply(req, &self.slot.name, &reply, (self.hubs.clock)())?;
+        validate_reply(req, &self.slot.name, &reply, (self.hubs.clock)())
+            .map_err(|e| Reason::Lease.classify(e))?;
         if req.action == "refresh" {
             self.rotate().await?;
         }
@@ -380,7 +468,7 @@ fn validate_reply(req: &Request, name: &str, reply: &Value, now_ms: i64) -> Resu
     let lease = &reply["lease"];
     let owner = format!("runner:{name}");
     match req.action.as_str() {
-        "prepare" if !reply["result"].is_null() => return Err(Error::Fleet),
+        "prepare" if !reply["result"].is_null() => return Err(Error::Managed(Reason::Dispatch)),
         "prepare" | "stage" | "release-if-drained" if lease.is_null() => return Ok(()),
         "prepare" | "stage" | "release-if-drained" => return Err(Error::Fleet),
         _ => {}

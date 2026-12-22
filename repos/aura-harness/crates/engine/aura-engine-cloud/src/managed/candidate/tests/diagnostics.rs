@@ -1,0 +1,111 @@
+use super::*;
+
+async fn diagnostic(provider: &ManagedProvider, status: u16, body: &str) -> String {
+    let response = axum::http::Response::builder()
+        .status(status)
+        .body(body.to_owned())
+        .unwrap();
+    let trace = Uuid::new_v4();
+    let error = provider.candidate_refusal(response.into(), trace).await;
+    assert!(!format!("{error} {error:?}").contains("PRIVATE"));
+    let message = error.to_string();
+    assert!(message.contains(&format!("HTTP {status}")));
+    assert!(message.ends_with(&trace.simple().to_string()));
+    message
+}
+
+#[tokio::test]
+async fn only_known_status_code_pairs_select_advice() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = crate::managed::tests::provider(&dir);
+    for (status, code) in [
+        (403, "FLEET_REFUSED"),
+        (401, "UNAUTHORIZED"),
+        (401, "FRESH_SIGN_IN_REQUIRED"),
+        (503, "AUTH_UNAVAILABLE"),
+        (503, "CLOUD_HUBS_UNAVAILABLE"),
+        (503, "HUB_RELEASE_UNAVAILABLE"),
+        (503, "DATABASE_UNAVAILABLE"),
+        (500, "DATABASE_ERROR"),
+    ] {
+        let body = json!({"error":{"code":code,"message":"Bearer PRIVATE","next":"PRIVATE","details":{"token":"PRIVATE"}}}).to_string();
+        assert!(diagnostic(&provider, status, &body).await.contains(code));
+        let wrong_status = if status == 403 { 401 } else { 403 };
+        assert!(diagnostic(&provider, wrong_status, &body)
+            .await
+            .contains("support"));
+    }
+}
+
+#[tokio::test]
+async fn malformed_and_unknown_refusals_do_not_select_a_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = crate::managed::tests::provider(&dir);
+    for body in [
+        "PRIVATE", r#"{"error":{"code":"FLEET_REFUSED"}"#,
+        r#"{"error":{"code":"PRIVATE","reason":"capacity"}}"#,
+        r#"{"error":{"code":["FLEET_REFUSED"]}}"#,
+        r#"{"error":{"code":"PRIVATE","code":"FLEET_REFUSED"}}"#,
+        r#"{"error":{"code":"FLEET_REFUSED","reason":"PRIVATE"}}"#,
+        r#"{"error":{"code":"FLEET_REFUSED","reason":"capacity","reason":"session"}}"#,
+        &json!({"error":{"code":"FLEET_REFUSED","reason":"capacity","message":"PRIVATE".repeat(600)}}).to_string(),
+    ] {
+        let message = diagnostic(&provider,403,body).await;
+        assert!(message.contains("unrecognized") || message.contains("without a recognized check"));
+        assert!(diagnostic(&provider,502,body).await.contains("support"));
+    }
+}
+
+#[tokio::test]
+async fn prepare_failure_uses_the_sent_trace_not_server_text() {
+    for (status, body, expected) in [
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"partial_allocation"}}"#,
+            "Do not retry",
+        ),
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"enrollment"}}"#,
+            "runner enrollment",
+        ),
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"capacity","message":"PRIVATE","trace":"PRIVATE"}}"#,
+            "eligible runner slot",
+        ),
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"github_link"}}"#,
+            "linked GitHub",
+        ),
+        (502, "PRIVATE", "support"),
+        (200, "PRIVATE", "unverifiable"),
+    ] {
+        let (send, mut calls) = unbounded_channel();
+        let app = Router::new().route(
+            "/v1/cloud/fleet/runner/managed",
+            post(move |headers: HeaderMap| async move {
+                send.send(headers["x-aura-runner-trace"].to_str().unwrap().to_owned())
+                    .unwrap();
+                (axum::http::StatusCode::from_u16(status).unwrap(), body)
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let host = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let provider = Arc::new(runner_fixture(&dir, &origin));
+        let error = ManagedCandidate::open(&provider, "test", "o/r", 12, "main", None)
+            .await
+            .err()
+            .unwrap();
+        let trace = calls.try_recv().unwrap();
+        assert!(lower_hex(&trace, 32));
+        assert!(error.to_string().ends_with(&trace));
+        assert!(error.to_string().contains(expected), "{error}");
+        assert!(!format!("{error:?}").contains("PRIVATE"));
+        assert!(calls.is_empty());
+        host.abort();
+    }
+}
