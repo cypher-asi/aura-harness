@@ -15,13 +15,18 @@ use aura_engine_cloud::CloudError;
 pub(super) enum Recall {
     Move,
     Archive,
+    Managed {
+        generation: i64,
+        now: u64,
+        signed_in: bool,
+    },
 }
 
 impl Recall {
     fn reason(&self) -> &'static str {
         match self {
             Recall::Move => "returned to local",
-            Recall::Archive => "agent archived",
+            Recall::Archive | Recall::Managed { .. } => "agent archived",
         }
     }
 }
@@ -51,6 +56,26 @@ pub(super) fn recall(
         recall,
     };
     tokio::spawn(async move {
+        if let Recall::Managed {
+            generation,
+            now,
+            signed_in,
+        } = recalling.recall
+        {
+            let hub = Arc::clone(&recalling.hub);
+            let reservation = tokio::task::spawn_blocking(move || {
+                hub.reserve_archive(agent, generation, now, signed_in)
+            })
+            .await;
+            match reservation {
+                Ok(Ok(Some(attempt))) => recalling.managed(attempt).await,
+                Ok(Ok(None)) => {}
+                Ok(Err(err)) => tracing::warn!(%agent,%err,"could not persist managed archive"),
+                Err(err) => tracing::warn!(%agent,%err,"archive reservation interrupted"),
+            }
+            drop(mark);
+            return;
+        }
         console.begin().await;
         // The recall copies its work home; a checkpoint first keeps it
         // on the remote too, whatever the copy comes to.
@@ -93,6 +118,57 @@ struct Recalling {
 }
 
 impl Recalling {
+    async fn managed(self, mut attempt: aura_engine_cloud::hub::ArchiveAttempt) {
+        let generation = attempt.generation();
+        let current = || {
+            archives::generation(&self.agents, self.agent) == Some(generation)
+                && !self.shared.running.lock().contains_key(&self.agent)
+                && self
+                    .shared
+                    .hub
+                    .lock()
+                    .as_ref()
+                    .is_some_and(|hub| Arc::ptr_eq(hub, &self.hub))
+        };
+        if !current() {
+            return;
+        }
+        let result = async {
+            self.hub.pin_archive(&mut attempt).await?;
+            if current() && attempt.first() {
+                let why = Why::Transition(Transition::Recall);
+                checkpoints::checkpoint_member(&self.agents, self.agent, why, true).await;
+            }
+            self.hub
+                .recall_archive(&attempt, current, &BootReporter::none())
+                .await
+        }
+        .await;
+        match result {
+            Ok(outcome) => {
+                self.home(&outcome.describe()).await;
+            }
+            Err(err) => {
+                let hub = Arc::clone(&self.hub);
+                let first = attempt.first();
+                let agent = self.agent;
+                if current() && (first || matches!(err, CloudError::FreshSignInRequired(_))) {
+                    let came = self.retain_managed(&err).await;
+                    unsaved::say(&self.agents, agent, &came.note).await;
+                }
+                let recorded = tokio::task::spawn_blocking(move || {
+                    hub.archive_failed(&attempt, &err, aura_core_types::time::now_ms())
+                })
+                .await;
+                match recorded {
+                    Ok(Ok(())) => {}
+                    Ok(Err(err)) => tracing::warn!(%agent,%err,"archive retry state not saved"),
+                    Err(err) => tracing::warn!(%agent,%err,"archive retry state interrupted"),
+                }
+            }
+        }
+    }
+
     /// Copy the agent home; `saved` is how the checkpoint before it went.
     async fn run(self, saved: Option<&CheckpointResult>, boot: &BootReporter) -> Came {
         let reason = self.recall.reason();
@@ -102,7 +178,7 @@ impl Recalling {
         };
         match self.recall {
             Recall::Move => self.stays(&err),
-            Recall::Archive if self.hub.managed_fleet() => self.retain_managed(&err).await,
+            Recall::Managed { .. } => self.retain_managed(&err).await,
             Recall::Archive => self.end_without_copy(&err, saved, boot).await,
         }
     }
@@ -119,7 +195,7 @@ impl Recalling {
             Recall::Move => {
                 placement::moved(&self.agents, &self.hub, self.agent, Placement::Local, note)
             }
-            Recall::Archive => note,
+            Recall::Archive | Recall::Managed { .. } => note,
         };
         Came {
             ok: true,
@@ -158,8 +234,8 @@ impl Recalling {
             .loss_without_copy(self.agent)
             .map_or_else(|| "(unknown)".to_owned(), |(name, _)| name);
         let note = format!(
-            "Archived, but managed machine {machine} couldn't be copied home: {err}. \
-             The cloud placement was retained for recovery. Check the machine and save its work before retrying."
+            "Archived, but recovery of managed machine {machine} is incomplete: {err}. \
+             The cloud placement was retained for recovery. Temporary failures retry automatically. Sign in again if requested."
         );
         unsaved::tell_coordinator(&self.agents, self.agent, &note).await;
         Came {

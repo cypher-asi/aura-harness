@@ -107,6 +107,8 @@ impl CloudHub {
             let mut placements = self.placements.lock();
             let mut next = placements.clone();
             next.agents.remove(&hex);
+            next.archives.remove(&hex);
+            next.allocations.remove(&hex);
             next.projects
                 .insert(placed.project.clone(), Placement::Local);
             next.offline.insert(hex.clone(), placed.clone());

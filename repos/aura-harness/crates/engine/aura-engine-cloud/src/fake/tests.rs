@@ -27,6 +27,43 @@ async fn org_key_fake() -> FakeProvider {
 }
 
 #[tokio::test]
+async fn cancellation_requires_the_named_machines_current_generation() {
+    let fake = FakeProvider::new();
+    let generation = "a".repeat(64);
+    let machine = fake
+        .create(&NewMachine::named(PRIVATE), &MachineOrigin::Fresh)
+        .await
+        .expect("create");
+    // A live but unmanaged machine does not have a generation to cancel.
+    assert!(fake.cancel_generation(PRIVATE, &generation).await.is_err());
+    fake.set_labels(
+        PRIVATE,
+        &BTreeMap::from([("aura.generation".into(), generation.clone())]),
+    )
+    .await
+    .expect("label");
+    assert!(fake
+        .cancel_generation(&machine.id, &generation)
+        .await
+        .is_err());
+    assert!(fake
+        .cancel_generation(PRIVATE, &"b".repeat(64))
+        .await
+        .is_err());
+    fake.refuse("CancelGeneration");
+    assert!(fake.cancel_generation(PRIVATE, &generation).await.is_err());
+    assert_eq!(fake.machine(PRIVATE).expect("still live").id, machine.id);
+    fake.allow("CancelGeneration");
+    fake.cancel_generation(PRIVATE, &generation)
+        .await
+        .expect("cancel");
+    assert!(fake.machine(PRIVATE).is_none());
+    // Absence after a previous success isn't a new acknowledgment.
+    assert!(fake.cancel_generation(PRIVATE, &generation).await.is_err());
+    assert!(fake.calls_matching("Destroy(").is_empty());
+}
+
+#[tokio::test]
 async fn machines_keep_whether_they_are_shared() {
     let fake = org_key_fake().await;
     assert_eq!(fake.machine(PRIVATE).map(|m| m.shared), Some(false));

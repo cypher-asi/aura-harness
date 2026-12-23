@@ -7,8 +7,8 @@ use super::*;
 /// nothing wakes the publisher sooner ([`Shared::publish_now`]).
 const PUBLISH_EVERY: Duration = Duration::from_secs(3);
 
-/// Bring the hub up at start when a key is set, so placed agents keep
-/// running in the cloud; otherwise just publish local host facts.
+/// Bring the hub up for retained managed archives or a configured boxd key;
+/// otherwise just publish local host facts.
 ///
 /// The cloud agents the hub saved are marked from the start, before the
 /// hub connects and whether or not it does ([`super::offline::load_saved`]).
@@ -19,14 +19,42 @@ pub(in crate::event_loop) async fn start(state: &mut LoopState<'_>) {
     }
     // Read now: the integrations' first refresh may not have noted a
     // stored key yet, and a repo's merge queue runner waits for this hub.
-    let configured = tokio::task::spawn_blocking(crate::integrations::cloud::cloud_configured_now)
-        .await
-        .unwrap_or(false);
-    if configured {
+    let should_connect = has_retained_archive(state)
+        || tokio::task::spawn_blocking(crate::integrations::cloud::cloud_configured_now)
+            .await
+            .unwrap_or(false);
+    if should_connect {
         if let Err(err) = super::connection::begin_connection(state).await {
             warn!(error = %err, "cloud agents unavailable");
         }
     }
+}
+
+/// Only a placed root has a machine to hand back. Spawned agents also appear
+/// in `saved`, but archiving one must not start its parent's fleet.
+pub(in crate::event_loop) async fn connect_archives(state: &mut LoopState<'_>) {
+    if state.cloud.hub().is_none() && !state.cloud.connecting() && has_retained_archive(state) {
+        if let Err(err) = super::connection::begin_connection(state).await {
+            warn!(error = %err, "retained archives awaiting cloud connection");
+        }
+    }
+}
+
+fn has_retained_archive(state: &LoopState<'_>) -> bool {
+    let owner = owners::current(state);
+    if !matches!(owner, aura_core_auth::Owner::Zid { .. }) {
+        return false;
+    }
+    let registry = lock(&state.hub.registry);
+    let saved = state.cloud.shared.saved.lock();
+    registry.agents().iter().any(|row| {
+        let agent = row.agent_id();
+        row.archived
+            && !row.removed
+            && saved
+                .get(&agent)
+                .is_some_and(|placement| placement.root == agent && owner.manages(&placement.owner))
+    })
 }
 
 /// Mark the cloud agents the hub saved as cloud agents, before any work

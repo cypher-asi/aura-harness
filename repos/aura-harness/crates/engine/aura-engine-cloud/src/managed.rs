@@ -356,6 +356,15 @@ impl VmProvider for ManagedProvider {
             .collect())
     }
 
+    async fn cancel_generation(&self, machine: &str, generation: &str) -> CloudResult<()> {
+        self.cancel_slot_generation(machine, generation).await?;
+        // A newer launch may have taken this name while cancellation was in flight.
+        self.launched
+            .lock()
+            .retain(|name, launch| name != machine || launch.generation != generation);
+        Ok(())
+    }
+
     async fn destroy(&self, machine: &str) -> CloudResult<()> {
         if let Some(done) = self.destroy_launched(machine).await {
             return done;

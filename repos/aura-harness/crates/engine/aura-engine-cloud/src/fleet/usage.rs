@@ -1,10 +1,10 @@
 //! Metered usage of the machines.
 
-use crate::provider::{MachineInfo, UsageReading};
+use crate::provider::{MachineInfo, UsageReading, VmProvider};
 use aura_core_types::{VmEvent, VmPayload};
 use std::time::Duration;
 
-use super::VmFleet;
+use super::{VmFleet, VmLedger};
 
 impl VmFleet {
     /// Read every machine's meter and write a `usage` row for each.
@@ -83,28 +83,70 @@ impl VmFleet {
         if self.usage_denied() {
             return;
         }
-        for attempt in 0..attempts.max(1) {
-            if attempt > 0 {
-                tokio::time::sleep(every).await;
+        settle_usage(
+            self.provider.as_ref(),
+            self.ledger.as_ref(),
+            machine_id,
+            name,
+            ledger,
+            attempts,
+            every,
+        )
+        .await;
+    }
+
+    /// Preserve the final metering pass without delaying a verified archive.
+    pub(super) fn settle_archived_usage(&self, id: String, name: String, ledger: String) {
+        if self.usage_denied() {
+            return;
+        }
+        let provider = self.provider();
+        let writer = self.ledger.clone();
+        tokio::spawn(async move {
+            settle_usage(
+                provider.as_ref(),
+                writer.as_ref(),
+                &id,
+                &name,
+                &ledger,
+                6,
+                Duration::from_secs(300),
+            )
+            .await;
+        });
+    }
+}
+
+async fn settle_usage(
+    provider: &dyn VmProvider,
+    writer: &dyn VmLedger,
+    machine_id: &str,
+    name: &str,
+    ledger: &str,
+    attempts: u32,
+    every: Duration,
+) {
+    for attempt in 0..attempts.max(1) {
+        if attempt > 0 {
+            tokio::time::sleep(every).await;
+        }
+        match provider.machine_usage(machine_id).await {
+            Ok(reading) if reading.usage.complete => {
+                writer.record(
+                    ledger,
+                    &VmPayload {
+                        usage: Some(reading.usage),
+                        currency: Some(reading.currency),
+                        reason: Some("final".into()),
+                        ..VmPayload::new(VmEvent::Usage, machine_id, name)
+                    },
+                );
+                return;
             }
-            match self.provider.machine_usage(machine_id).await {
-                Ok(reading) if reading.usage.complete => {
-                    self.row(
-                        ledger,
-                        &VmPayload {
-                            usage: Some(reading.usage),
-                            currency: Some(reading.currency),
-                            reason: Some("final".into()),
-                            ..VmPayload::new(VmEvent::Usage, machine_id, name)
-                        },
-                    );
-                    return;
-                }
-                Ok(_) => {}
-                Err(err) if err.is_permission_denied() => return,
-                Err(err) => {
-                    tracing::debug!(machine = %name, error = %err, "final usage read failed");
-                }
+            Ok(_) => {}
+            Err(err) if err.is_permission_denied() => return,
+            Err(err) => {
+                tracing::debug!(machine = %name, error = %err, "final usage read failed");
             }
         }
     }

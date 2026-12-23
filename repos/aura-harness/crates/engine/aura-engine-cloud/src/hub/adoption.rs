@@ -39,6 +39,9 @@ impl CloudHub {
     }
 
     fn let_go(&self, hex: &str, agent: &PlacedAgent, why: String) {
+        if self.placements.lock().archives.contains_key(hex) {
+            return;
+        }
         self.placements.lock().agents.remove(hex);
         self.forget_quiet(hex);
         let Ok(root) = AgentId::from_hex(hex) else {
@@ -304,6 +307,9 @@ impl CloudHub {
     /// `err`: what this hub holds for it goes, and the placement file is
     /// saved without it.
     fn let_go_refused(&self, hex: &str, err: &CloudError) {
+        if self.placements.lock().archives.contains_key(hex) {
+            return;
+        }
         let placed = self.placements.lock().agents.get(hex).cloned();
         let Some(agent) = placed else { return };
         tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "the provider refuses this machine; the agent runs here again");

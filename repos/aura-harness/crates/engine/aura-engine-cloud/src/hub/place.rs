@@ -210,11 +210,15 @@ impl CloudHub {
         )?;
         {
             let mut placements = self.placements.lock();
-            placements.agents.insert(hex.to_string(), placed.clone());
-            if let Err(err) = self.write_placements(&placements) {
-                placements.agents.remove(hex);
-                return Err(err);
+            let mut next = placements.clone();
+            next.archives.remove(hex);
+            next.allocations.remove(hex);
+            if let Some(generation) = view.machine.labels.get("aura.generation") {
+                next.allocations.insert(hex.to_owned(), generation.clone());
             }
+            next.agents.insert(hex.to_string(), placed.clone());
+            self.write_placements(&next)?;
+            *placements = next;
         }
         self.place_in_directory(hex, placed, view);
         self.open_link(hex);

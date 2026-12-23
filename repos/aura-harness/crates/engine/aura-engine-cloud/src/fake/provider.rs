@@ -120,13 +120,15 @@ impl VmProvider for FakeProvider {
         self.log(format!("Destroy({machine})"));
         let mut state = self.state.lock();
         if let Some(name) = self.find_in(&state, machine) {
-            if let Some(info) = state.machines.remove(&name) {
-                state.retired.insert(info.id, name.clone());
-            }
-            state.files.retain(|(owner, _), _| *owner != name);
-            state.named_proxies.remove(&name);
+            state.retire(&name);
         }
         Ok(())
+    }
+
+    async fn cancel_generation(&self, machine: &str, generation: &str) -> CloudResult<()> {
+        self.state
+            .lock()
+            .cancel_generation(machine, generation, self.org_key)
     }
 
     async fn rename(&self, machine: &str, new_name: &str) -> CloudResult<()> {

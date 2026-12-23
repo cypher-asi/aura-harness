@@ -346,3 +346,78 @@ async fn an_adopted_node_older_than_the_hub_is_claimed_but_flagged() {
         "{err:?}"
     );
 }
+
+/// Give the fake a managed source as it would appear in account inventory.
+async fn archive_source(fake: &FakeProvider, name: &str, generation: &str) {
+    let mut spec = crate::provider::NewMachine::named(name);
+    spec.labels = [
+        (LABEL_INSTALL, "inst-1"),
+        (LABEL_AGENT, "aa"),
+        (crate::names::LABEL_ROLE, crate::names::ROLE_AGENT),
+        ("aura.generation", generation),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v.into()))
+    .collect();
+    fake.create(&spec, &MachineOrigin::Fresh).await.unwrap();
+}
+
+#[tokio::test]
+async fn archive_after_restart_requires_positive_ack_for_the_verified_generation() {
+    let (fleet, fake, _) = fleet(Duration::ZERO);
+    let generation = "a".repeat(64);
+    let name = "aura-vm-original";
+    archive_source(&fake, name, &generation).await;
+    archive_source(&fake, "aura-vm-other", &"b".repeat(64)).await;
+    assert!(fleet.view("aa").is_none());
+    assert!(fleet.end_archive("aa", &"c".repeat(64)).await.is_err());
+    fleet.end_archive("aa", &generation).await.unwrap();
+    assert!(fake.machine(name).is_none());
+    assert!(fake.machine("aura-vm-other").is_some());
+    assert!(fleet.end_archive("aa", &generation).await.is_err());
+    assert!(fake.calls_matching("Destroy(").is_empty());
+}
+
+#[tokio::test]
+async fn archive_keeps_the_view_until_ack_and_records_its_usage() {
+    let (fleet, fake, ledger) = fleet(Duration::ZERO);
+    let generation = "a".repeat(64);
+    let name = "aura-vm-original";
+    archive_source(&fake, name, &generation).await;
+    let view = fleet
+        .adopt("aa", "0://terminal/aa", "p1", name, (ALICE, vec![]), None)
+        .await
+        .unwrap();
+    fake.set_usage(name, reading(10, false));
+    fleet.record_usage().await;
+    let label =
+        |g: &str| std::collections::BTreeMap::from([("aura.generation".to_owned(), g.to_owned())]);
+    fake.set_labels(name, &label(&"b".repeat(64)))
+        .await
+        .unwrap();
+    assert!(fleet.end_archive("aa", &generation).await.is_err());
+    assert!(fleet.view("aa").is_some());
+    assert!(!ledger.events(&view.ledger).contains(&VmEvent::Destroyed));
+    fake.set_labels(name, &label(&generation)).await.unwrap();
+    fake.set_usage(name, reading(20, true));
+    fleet.end_archive("aa", &generation).await.unwrap();
+    assert!(fleet.view("aa").is_none());
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !ledger
+            .rows()
+            .iter()
+            .any(|(_, row)| row.reason.as_deref() == Some("final"))
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("final usage settled");
+    let rows = ledger.rows();
+    let costs: Vec<_> = rows
+        .iter()
+        .filter_map(|(_, row)| row.usage.map(|u| (row.event, u.cost_micro)))
+        .collect();
+    assert!(costs.ends_with(&[(VmEvent::Destroyed, 10), (VmEvent::Usage, 20)]));
+    assert!(fake.calls_matching("Destroy(").is_empty());
+}

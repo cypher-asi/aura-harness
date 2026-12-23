@@ -163,7 +163,18 @@ async fn managed(build: Node) -> Managed {
     let agent = AgentId::new([1; 32]);
     let hex = agent.to_hex();
     let mut info = local_machine("aura-sc01-0101", &base);
+    hub.placements
+        .lock()
+        .allocations
+        .insert(hex.clone(), "a".repeat(64));
+    info.labels
+        .insert(names::LABEL_ROLE.into(), names::ROLE_AGENT.into());
     info.labels.insert(names::LABEL_AGENT.into(), hex.clone());
+    info.labels.insert(
+        names::LABEL_INSTALL.into(),
+        hub.placements.lock().install.clone(),
+    );
+    info.labels.insert("aura.generation".into(), "a".repeat(64));
     adopt_machine_info(&hub, &fake, (agent, &project, Some(PIN)), info).await;
     answer_claims(&fake, false);
     hub.fleet.claim(&hex, &[]).await.expect("claimed");
