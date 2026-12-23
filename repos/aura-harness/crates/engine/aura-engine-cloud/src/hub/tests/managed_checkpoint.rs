@@ -31,7 +31,7 @@ enum Node {
 }
 
 /// `git args` in `workspace` with `index` as its index, as a node runs
-/// it; its trimmed output.
+/// it; its output, including the final newline for Git patches.
 fn git_with_index(workspace: &Path, index: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -43,7 +43,7 @@ fn git_with_index(workspace: &Path, index: &Path, args: &[&str]) -> String {
         .output()
         .expect("git");
     assert!(out.status.success(), "git {args:?}");
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    String::from_utf8(out.stdout).unwrap()
 }
 
 /// What a node's patch route answers for `workspace`: its working tree
@@ -55,11 +55,18 @@ fn patch(workspace: &Path, build: Node) -> Response {
     let add = [&["add", "-A", "--", "."][..], &exclude[..]].concat();
     git_with_index(workspace, &index, &add);
     let tree = git_with_index(workspace, &index, &["write-tree"]);
+    let diff = git_with_index(workspace, &index, &["diff", "--cached", "--binary", "HEAD"]);
+    let files = git_with_index(
+        workspace,
+        &index,
+        &["diff", "--cached", "--name-only", "HEAD"],
+    );
     std::fs::remove_file(&index).expect("remove the index");
-    let tree = (build != Node::BeforeTheTree).then_some(tree);
+    let tree = (build != Node::BeforeTheTree).then_some(tree.trim());
     let base = test_git(workspace, &["rev-parse", workspace::HUB_HEAD_REF]);
     axum::Json(serde_json::json!({
-        "base_commit": base, "patch": "", "files": [], "tree": tree,
+        "base_commit": base, "patch": diff,
+        "files": files.lines().collect::<Vec<_>>(), "tree": tree,
     }))
     .into_response()
 }
@@ -138,6 +145,7 @@ async fn node(workspace: PathBuf, build: Node) -> (String, Arc<Mutex<Vec<String>
 /// seeded commit.
 struct Managed {
     hub: Arc<CloudHub>,
+    fake: FakeProvider,
     dir: tempfile::TempDir,
     project: PathBuf,
     origin: PathBuf,
@@ -147,7 +155,11 @@ struct Managed {
 }
 
 async fn managed(build: Node) -> Managed {
-    let (mut hub, fake, dir) = hub();
+    managed_in(build, tempfile::tempdir().unwrap()).await
+}
+
+async fn managed_in(build: Node, dir: tempfile::TempDir) -> Managed {
+    let (mut hub, fake, dir) = hub_in(dir);
     let origin = dir.path().join("origin.git");
     test_git(dir.path(), &["init", "-q", "--bare", "origin.git"]);
     let project = dir.path().join("project");
@@ -182,6 +194,7 @@ async fn managed(build: Node) -> Managed {
     Arc::get_mut(&mut hub).expect("one hub").managed = Some(Arc::new(fleet));
     Managed {
         hub,
+        fake,
         dir,
         project,
         origin,
@@ -419,4 +432,5 @@ async fn a_machine_that_cannot_restore_is_told_what_its_checkpoint_is_to_it() {
     at.assert_project_untouched();
 }
 
+mod archive_restart;
 mod recall;
