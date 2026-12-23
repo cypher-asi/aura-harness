@@ -48,6 +48,78 @@ impl VmFleet {
         Ok(Some(machine.id))
     }
 
+    /// End the managed source after the caller has verified its archive copy.
+    /// The provider, not the local inventory, must acknowledge this generation.
+    pub(crate) async fn end_archive(&self, agent: &str, generation: &str) -> CloudResult<()> {
+        let name = self.archive_name(agent, generation).await?;
+        self.provider.cancel_generation(&name, generation).await?;
+        let entry = {
+            let mut machines = self.machines.lock();
+            let std::collections::hash_map::Entry::Occupied(entry) = machines.entry(agent.into())
+            else {
+                return Ok(());
+            };
+            // Do not let the caller forget a replacement adopted during the RPC.
+            let machine = &entry.get().machine;
+            if machine.name != name
+                || machine.labels.get("aura.generation").map(String::as_str) != Some(generation)
+            {
+                return Err(CloudError::InvalidResponse {
+                    op: "archive",
+                    message: "local allocation changed during cancellation".into(),
+                });
+            }
+            entry.remove()
+        };
+        self.row(
+            &entry.ledger,
+            &VmPayload {
+                reason: Some("archived".into()),
+                usage: entry.usage.as_ref().map(|u| u.usage),
+                currency: entry.usage.map(|u| u.currency),
+                ..Self::base_row(VmEvent::Destroyed, &entry.machine)
+            },
+        );
+        self.settle_archived_usage(entry.machine.id, name, entry.ledger);
+        Ok(())
+    }
+
+    async fn archive_name(&self, agent: &str, generation: &str) -> CloudResult<String> {
+        let unverified = || CloudError::InvalidResponse {
+            op: "archive",
+            message: format!("cannot identify the verified managed generation for {agent}"),
+        };
+        if agent.is_empty() || !crate::build_cache::is_sha256(generation) {
+            return Err(unverified());
+        }
+        let matches = |m: &MachineInfo| {
+            [
+                (LABEL_AGENT, agent),
+                (LABEL_ROLE, ROLE_AGENT),
+                (names::LABEL_INSTALL, self.install()),
+                ("aura.generation", generation),
+            ]
+            .iter()
+            .all(|&(key, value)| m.labels.get(key).map(String::as_str) == Some(value))
+        };
+        if let Some(entry) = self.machines.lock().get(agent) {
+            return matches(&entry.machine)
+                .then(|| entry.machine.name.clone())
+                .ok_or_else(unverified);
+        }
+        // After restart, inventory can locate a source, never prove cancellation.
+        let listed = self
+            .provider
+            .list(&[names::install_selector(self.install())])
+            .await?;
+        let mut found = listed.into_iter().filter(matches);
+        let name = found.next().ok_or_else(unverified)?.name;
+        if found.next().is_some() {
+            return Err(unverified());
+        }
+        Ok(name)
+    }
+
     /// Never infer the claim from the agent's current entry. Recheck under the
     /// map lock after the RPC, including on error, so a replacement inherits
     /// neither a stale failure nor a destroyed ledger row.

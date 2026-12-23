@@ -17,14 +17,14 @@ pub(crate) const BACK_FOR_WORK: &str =
 /// hold no work of their own.
 ///
 /// # Errors
-/// Why the registry couldn't archive it; their machines went already.
+/// Why the registry could not archive it. No recall starts on failure.
 pub(super) async fn archive_subtree(
     state: &LoopState<'_>,
     agent: AgentId,
     subtree: &[AgentId],
 ) -> Result<(), AgentRegistryError> {
-    super::super::cloud::on_archive(state, subtree);
     lock(&state.hub.registry).archive(agent)?;
+    super::super::cloud::on_archive(state, subtree);
     for &id in subtree {
         state.hub.factory_flows.take_finished(id);
     }

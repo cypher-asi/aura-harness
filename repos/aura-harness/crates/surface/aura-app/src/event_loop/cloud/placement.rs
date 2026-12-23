@@ -410,23 +410,6 @@ pub(super) fn place_request(
     })
 }
 
-/// Archiving a cloud agent pulls its work and destroys its machine. One
-/// whose start was cancelled is left to that start's letting go.
-pub(in crate::event_loop) fn on_archive(state: &LoopState<'_>, agents: &[AgentId]) {
-    let Some(hub) = state.cloud.hub() else {
-        return;
-    };
-    let starts = &state.cloud.shared.starts;
-    for agent in agents
-        .iter()
-        .copied()
-        .filter(|agent| hub.is_placed(*agent) && !starts.holds(*agent))
-    {
-        let mark = MoveMark::take(&state.cloud.shared, agent);
-        recall(state, &hub, agent, Recall::Archive, mark);
-    }
-}
-
 /// Say why a move or a return can't go ahead: on its console, if shown.
 async fn refuse(
     state: &LoopState<'_>,

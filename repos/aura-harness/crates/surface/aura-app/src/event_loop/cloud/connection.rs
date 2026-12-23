@@ -192,6 +192,7 @@ async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
         .processes
         .set_remote(Arc::new(MachineRows(Arc::downgrade(hub))));
     follow::follow_unfinished(state, hub).await;
+    super::resume_archives(state, aura_core_types::time::now_ms(), false);
     start_publisher(state);
     // Boxed: making an agent local can deliver work, which can connect.
     Box::pin(super::local_fallback::brought_home(state, hub)).await;

@@ -57,6 +57,8 @@
 //!   `AURA_HOME/.env`.
 
 mod adoption;
+mod archive;
+pub use archive::ArchiveAttempt;
 pub mod assets;
 mod build_source;
 mod busy;
@@ -315,19 +317,15 @@ pub struct PlacedAgent {
     pub slept_ms: Option<u64>,
 }
 
-impl PlacedAgent {
-    /// The user who placed it.
-    #[must_use]
-    pub fn owner(&self) -> Owner {
-        self.owner.clone().unwrap_or(Owner::Local)
-    }
-}
-
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct PlacementFile {
     /// Placed agents by hex id.
     #[serde(default)]
     agents: BTreeMap<String, PlacedAgent>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    archives: BTreeMap<String, ArchiveAttempt>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    allocations: BTreeMap<String, String>,
     /// Machines left untouched during an explicit offline handback.
     #[serde(default)]
     offline: BTreeMap<String, PlacedAgent>,

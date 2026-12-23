@@ -112,6 +112,46 @@ impl State {
         self.reaches(info, org_key).then(|| info.name.clone())
     }
 
+    fn retire(&mut self, name: &str) {
+        if let Some(info) = self.machines.remove(name) {
+            self.retired.insert(info.id, info.name);
+        }
+        self.files.retain(|(owner, _), _| owner != name);
+        self.named_proxies.remove(name);
+    }
+
+    /// Check the managed generation under the same lock that retires it, so
+    /// reusing a name cannot turn a stale cancellation into a successful one.
+    fn cancel_generation(
+        &mut self,
+        name: &str,
+        generation: &str,
+        org_key: bool,
+    ) -> CloudResult<()> {
+        self.calls
+            .push(format!("CancelGeneration({name}, {generation})"));
+        let matches = self.machines.get(name).is_some_and(|info| {
+            self.reaches(info, org_key)
+                && info
+                    .labels
+                    .get("aura.generation")
+                    .is_some_and(|label| label == generation)
+        });
+        if !matches
+            || !crate::build_cache::is_sha256(generation)
+            || self.denied.contains(name)
+            || self.refused.contains("CancelGeneration")
+        {
+            return Err(CloudError::BadState {
+                machine: name.into(),
+                state: "generation cancellation not acknowledged".into(),
+                op: "CancelGeneration",
+            });
+        }
+        self.retire(name);
+        Ok(())
+    }
+
     /// Ask for `info` where it lives from now on, as boxd's client does
     /// once it has seen a machine.
     fn locate_seen(&mut self, info: &MachineInfo) {

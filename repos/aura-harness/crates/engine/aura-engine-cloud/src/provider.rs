@@ -328,8 +328,7 @@ pub struct Balance {
     pub balance_micro: i64,
 }
 
-/// A machine host. Every call has its own timeout inside the
-/// implementation (rules.md §6.2).
+/// A machine host. Each call enforces its own timeout (rules.md §6.2).
 #[async_trait]
 pub trait VmProvider: Send + Sync {
     /// Server-managed startup authority, if this provider uses one.
@@ -339,21 +338,24 @@ pub trait VmProvider: Send + Sync {
 
     /// Create a machine from `origin`.
     async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo>;
-    /// A machine by name or id; `None` when it is gone. Asked where the
-    /// machine was last seen or [`Self::locate`]d, else in the region new
-    /// machines are made in: a machine in another region may then answer
-    /// `None`.
+    /// Look up by name or id in the last known region (else the home region).
+    /// `None` means absent there, not necessarily in every region.
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>>;
-    /// Note that `machine` lives in `region` (`""`: the home region), so
-    /// [`Self::get`] and every later call about it go there. A restarted
-    /// hub learns it from its placements, not from boxd.
+    /// Route later calls to `region` (`""`: home), restored from placement on restart.
     fn locate(&self, _machine: &str, _region: &str) {}
     /// Machines whose labels match every `key=value` selector.
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>>;
+    /// Cancel exactly this managed reservation; absence alone is not acknowledgment.
+    async fn cancel_generation(&self, machine: &str, _generation: &str) -> CloudResult<()> {
+        Err(CloudError::BadState {
+            machine: machine.into(),
+            state: "provider has no managed generation cancellation".into(),
+            op: "cancel",
+        })
+    }
     /// Destroy a machine. A machine that is already gone is not an error.
     async fn destroy(&self, machine: &str) -> CloudResult<()>;
-    /// Rename a machine to `new_name`, which must be free; its old name
-    /// is free again.
+    /// Rename to an unused name, releasing the old one.
     async fn rename(&self, machine: &str, new_name: &str) -> CloudResult<()>;
     /// Add or overwrite the machine's labels `set`, keeping the others.
     async fn set_labels(&self, machine: &str, set: &BTreeMap<String, String>) -> CloudResult<()>;
@@ -372,15 +374,13 @@ pub trait VmProvider: Send + Sync {
     async fn set_idle_ignore_outbound(&self, machine: &str, enabled: bool) -> CloudResult<()>;
     /// Turn boxd's bot protection on or off for the machine's domain.
     async fn set_bot_protection(&self, machine: &str, enabled: bool) -> CloudResult<()>;
-    /// Destroy the machine `secs` seconds from now, replacing the
-    /// delete-after it had.
+    /// Replace the deletion deadline with `secs` seconds from now.
     async fn set_delete_after(&self, machine: &str, secs: u64) -> CloudResult<()>;
     /// Pin the machine's domain to `port`, so nothing started in the
     /// machine takes it ([`crate::proxy_port`]); where it pointed before,
     /// when that could be read.
     async fn pin_proxy_port(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>>;
-    /// The machine's named proxies: every HTTPS route but its own domain.
-    /// Providers that can't refuse.
+    /// Every HTTPS route but its own domain; unsupported providers refuse.
     async fn named_proxies(&self, machine: &str) -> CloudResult<Vec<NamedProxy>> {
         Err(no_named_proxies("ListProxies", machine))
     }

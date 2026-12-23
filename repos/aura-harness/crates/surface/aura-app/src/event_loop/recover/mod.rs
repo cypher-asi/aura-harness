@@ -164,6 +164,7 @@ pub(crate) async fn signed_in(state: &mut LoopState<'_>) {
     } else {
         state.hub.recovery.signed_in();
     }
+    super::cloud::resume_archives(state, now(), true);
     tick(state).await;
 }
 
@@ -176,6 +177,8 @@ pub(crate) async fn wave_due(state: &mut LoopState<'_>) {
 
 /// Let go of the holds due now.
 pub(crate) async fn tick(state: &mut LoopState<'_>) {
+    super::cloud::connect_archives(state).await;
+    super::cloud::resume_archives(state, now(), false);
     tick_at(state, now()).await;
 }
 

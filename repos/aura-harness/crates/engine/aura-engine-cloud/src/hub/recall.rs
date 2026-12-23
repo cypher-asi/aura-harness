@@ -13,7 +13,27 @@ use super::store::record_placement;
 use super::{CloudHub, PatchOutcome, PlacedAgent, PullOutcome};
 use crate::fleet::{Ended, KeptMachine, MachineEnd};
 
+type ArchiveGuard<'a> = (&'a super::ArchiveAttempt, &'a (dyn Fn() -> bool + Sync));
+
 impl CloudHub {
+    /// Resume a reserved managed archive while the registry still agrees.
+    /// # Errors
+    /// A changed archive, unavailable machine or incomplete copy stays placed.
+    pub async fn recall_archive(
+        &self,
+        attempt: &super::ArchiveAttempt,
+        archived: impl Fn() -> bool + Sync,
+        boot: &BootReporter,
+    ) -> CloudResult<PullOutcome> {
+        self.recall_checked(
+            attempt.agent,
+            "agent archived",
+            boot,
+            Some((attempt, &archived)),
+        )
+        .await
+    }
+
     /// Bring `agent`'s single writer back here: seal it on its node,
     /// copy the rest of its record, pull its work into the project and
     /// destroy the machine, showing each step on `boot`.
@@ -30,7 +50,26 @@ impl CloudHub {
         reason: &str,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
+        self.recall_checked(agent, reason, boot, None).await
+    }
+
+    async fn recall_checked(
+        &self,
+        agent: AgentId,
+        reason: &str,
+        boot: &BootReporter,
+        archive: Option<ArchiveGuard<'_>>,
+    ) -> CloudResult<PullOutcome> {
         let transfer = self.begin_transfer(agent)?;
+        if let Some((attempt, archived)) = archive {
+            self.check_archive(attempt, archived, false)?;
+            if attempt.verified {
+                self.end_verified(attempt, archived).await?;
+                return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
+            }
+            self.archive_source(attempt).await?;
+            self.check_archive(attempt, archived, false)?;
+        }
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
@@ -50,13 +89,20 @@ impl CloudHub {
             BootStage::PullChanges,
             BootStage::Destroy,
         ]);
-        let outcome = self.copy_sealed(agent, &placed, boot).await?;
+        if let Some((attempt, archived)) = archive {
+            self.check_archive(attempt, archived, true)?;
+        }
+        let outcome = self.copy_sealed(agent, &placed, boot, archive).await?;
         // Keep local execution fenced until the source machine's end is
         // acknowledged. A failed or interrupted destroy must not publish
         // the member as local on the next boot.
-        self.destroy_recalled(&hex, &placed, (reason, MachineEnd::Destroy), boot)
-            .await?;
-        self.forget_placement(&hex, &placed.project)?;
+        if let Some((attempt, archived)) = archive {
+            self.end_verified(attempt, archived).await?;
+        } else {
+            self.destroy_recalled(&hex, &placed, (reason, MachineEnd::Destroy), boot)
+                .await?;
+            self.forget_placement(&hex, &placed.project)?;
+        }
         Ok(outcome)
     }
 
@@ -67,8 +113,9 @@ impl CloudHub {
         agent: AgentId,
         placed: &PlacedAgent,
         boot: &BootReporter,
+        archive: Option<ArchiveGuard<'_>>,
     ) -> CloudResult<PullOutcome> {
-        let id = uuid::Uuid::new_v4();
+        let id = archive.map_or_else(uuid::Uuid::new_v4, |(a, _)| a.seal);
         let (node, sealed) = boot
             .run(BootStage::Seal, self.seal_reaching(agent, placed, id, boot))
             .await?;
@@ -85,15 +132,11 @@ impl CloudHub {
                     self.pull_back(&node, &agent.to_hex(), placed, boot),
                 )
                 .await?;
-            record_placement(
-                &self.ledger,
-                &names::machine_ledger(&placed.zns),
-                &PlacementPayload::new(
-                    Placement::Cloud,
-                    Placement::Local,
-                    Some(placed.machine.clone()),
-                ),
-            )?;
+            if let Some((attempt, archived)) = archive {
+                self.archive_source(attempt).await?;
+                self.check_archive(attempt, archived, true)?;
+            }
+            self.record_home(placed, archive)?;
             Ok(outcome)
         }
         .await;
@@ -108,6 +151,31 @@ impl CloudHub {
             }
         }
         copy
+    }
+
+    fn record_home(
+        &self,
+        placed: &PlacedAgent,
+        archive: Option<ArchiveGuard<'_>>,
+    ) -> CloudResult<()> {
+        let record = || {
+            record_placement(
+                &self.ledger,
+                &names::machine_ledger(&placed.zns),
+                &PlacementPayload::new(
+                    Placement::Cloud,
+                    Placement::Local,
+                    Some(placed.machine.clone()),
+                ),
+            )
+            .map(|_| ())
+        };
+        if let Some((attempt, _)) = archive {
+            self.mark_verified(attempt, record)?;
+        } else {
+            record()?;
+        }
+        Ok(())
     }
 
     /// Take back `agent`'s machine to recall it from. Returns the
@@ -301,8 +369,16 @@ impl CloudHub {
     pub(super) fn forget_placement(&self, hex: &str, project: &str) -> CloudResult<()> {
         {
             let mut placements = self.placements.lock();
+            let allocation = placements.allocations.remove(hex);
+            let intent = placements.archives.remove(hex);
             let removed = placements.agents.remove(hex);
             if let Err(err) = self.write_placements(&placements) {
+                if let Some(original) = allocation {
+                    placements.allocations.insert(hex.to_owned(), original);
+                }
+                if let Some(attempt) = intent {
+                    placements.archives.insert(hex.to_owned(), attempt);
+                }
                 if let Some(placed) = removed {
                     placements.agents.insert(hex.to_owned(), placed);
                 }

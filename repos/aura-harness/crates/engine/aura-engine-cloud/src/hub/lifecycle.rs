@@ -228,8 +228,9 @@ impl CloudHub {
         keep: &HashSet<String>,
         boot: &BootReporter,
     ) {
-        let (kept, unkept): (Vec<_>, Vec<_>) =
-            placed.into_iter().partition(|(hex, _)| keep.contains(hex));
+        let (kept, unkept): (Vec<_>, Vec<_>) = placed
+            .into_iter()
+            .partition(|(hex, _)| self.managed_fleet() || keep.contains(hex));
         let mut owned: HashSet<String> = kept.into_iter().map(|(hex, _)| hex).collect();
         owned.extend(self.placements.lock().offline.keys().cloned());
         self.sweep_unowned(&owned, boot).await;

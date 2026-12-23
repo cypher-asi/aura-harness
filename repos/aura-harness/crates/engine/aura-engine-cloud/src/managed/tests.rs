@@ -265,6 +265,32 @@ async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim()
 }
 
 #[tokio::test]
+async fn cancel_generation_posts_the_exact_reservation_to_vms() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let provider = runner_fixture(&dir, &origin);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().route(
+        "/v1/cloud/vms",
+        post(move |Json(body): Json<Value>| async move {
+            tx.send(body).unwrap();
+            Json(json!({"machines": []}))
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let name = "aura-vm-0123456789abcdef0123456789abcdef-2";
+    let generation = "c".repeat(64);
+    provider.cancel_generation(name, &generation).await.unwrap();
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        json!({"action":"cancel", "name":name, "generation":generation})
+    );
+    assert!(rx.try_recv().is_err());
+    server.abort();
+}
+
+#[tokio::test]
 async fn cancel_rejects_invalid_generations_locally_and_nonempty_replies_without_fallback() {
     let dir = tempfile::tempdir().unwrap();
     let mut provider = provider(&dir);

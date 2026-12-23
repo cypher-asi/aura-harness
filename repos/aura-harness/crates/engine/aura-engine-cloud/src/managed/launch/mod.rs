@@ -41,6 +41,7 @@ pub(super) const MAX_WAIT: Duration = Duration::from_secs(60);
 #[derive(Clone)]
 pub(crate) struct Launched {
     pub(super) id: Uuid,
+    pub(super) generation: String,
     pub(super) token: NodeToken,
 }
 
@@ -97,9 +98,20 @@ impl ManagedProvider {
         };
         let view = self.advance_until_settled(started, &advance).await?;
         let slot = receipt::validate(&view, name, agent, owner, install, &token)?;
-        self.launched
-            .lock()
-            .insert(slot.machine.name.clone(), Launched { id: view.id, token });
+        let generation = slot
+            .machine
+            .labels
+            .get("aura.generation")
+            .ok_or_else(|| super::invalid("launch"))?
+            .clone();
+        self.launched.lock().insert(
+            slot.machine.name.clone(),
+            Launched {
+                id: view.id,
+                token,
+                generation,
+            },
+        );
         Ok(slot)
     }
 

@@ -8,6 +8,7 @@ use super::inbox::channel_with_member;
 use super::*;
 use crate::event_loop::agents::handle_member_ask;
 use crate::event_loop::coordinator_view::members::MemberAction;
+use crate::event_loop::subagents::lock;
 use aura_engine_cloud::FakeProvider;
 
 /// The posts in `member`'s channel.
@@ -160,12 +161,17 @@ async fn recall_keeps_unreachable_managed_archives_even_when_asleep() {
         state.cloud = cloud::CloudState::with_hub(Arc::clone(&hub));
         crate::event_loop::checkpoints::attach_cloud(&fixture.hub, &hub);
         let mut ended = state.cloud.take_ended();
+        lock(&state.hub.registry).archive(member).unwrap();
+        cloud::resume_archives(&state, 1000, false);
+        assert!(state.cloud.is_moving(member));
         cloud::on_archive(&state, &[member]);
         let recalled = tokio::time::timeout(Duration::from_secs(120), ended.recv())
             .await
             .unwrap()
             .unwrap();
         cloud::handle_ended(&mut state, recalled).await;
+        assert!(ended.try_recv().is_err());
+        assert!(!state.cloud.is_moving(member));
         assert!(hub.is_placed(member));
         assert!(fake.calls_matching("Destroy(").is_empty());
         assert!(fake.calls_matching("RenameVm(").is_empty());

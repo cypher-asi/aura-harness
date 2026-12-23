@@ -107,15 +107,8 @@ impl ManagedBootstrap for ManagedProvider {
         let generation = machine
             .labels
             .get(GENERATION)
-            .filter(|value| is_sha256(value))
             .ok_or_else(|| invalid("cancel"))?;
-        let body =
-            serde_json::json!({"action": "cancel", "name": machine.name, "generation": generation});
-        let fleet: Fleet = self.request("cancel", &body).await?;
-        if !fleet.machines.is_empty() {
-            return Err(invalid("cancel"));
-        }
-        Ok(())
+        self.cancel_slot_generation(&machine.name, generation).await
     }
 
     async fn ready(&self, machine: &MachineInfo) -> CloudResult<()> {
@@ -171,6 +164,22 @@ impl ManagedBootstrap for ManagedProvider {
 }
 
 impl ManagedProvider {
+    pub(super) async fn cancel_slot_generation(
+        &self,
+        name: &str,
+        generation: &str,
+    ) -> CloudResult<()> {
+        if !is_sha256(generation) {
+            return Err(invalid("cancel"));
+        }
+        let body = serde_json::json!({"action": "cancel", "name": name, "generation": generation});
+        let fleet: Fleet = self.request("cancel", &body).await?;
+        if !fleet.machines.is_empty() {
+            return Err(invalid("cancel"));
+        }
+        Ok(())
+    }
+
     /// The old path: select, then bootstrap through `/v1/cloud/vms`.
     async fn bootstrap_vms(
         &self,
