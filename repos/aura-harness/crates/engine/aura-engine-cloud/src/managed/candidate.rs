@@ -120,9 +120,11 @@ impl ManagedProvider {
             .json(request)
             .send()
             .await
-            .map_err(|_| refusal::failure(trace, None, "Could not reach Aura API. Check connectivity and queue ownership before another switch."))?;
+            .map_err(|_| refusal::failure(trace, request.action.operation(), None, "Could not reach Aura API. Check connectivity and queue ownership before another switch."))?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(self.candidate_refusal(response, trace).await);
+            return Err(self
+                .candidate_refusal(response, trace, request.action.operation())
+                .await);
         }
         let invalid = || request.action.invalid_reply(trace);
         let reply: Reply = self
@@ -138,11 +140,26 @@ impl ManagedProvider {
 }
 
 impl Action<'_> {
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::Prepare => "prepare",
+            Self::Probe => "probe",
+            Self::Stage { .. } => "stage",
+            Self::Refresh => "refresh",
+            Self::Page { .. } => "page",
+            Self::Entries(_) => "entries",
+            Self::Act(_) => "act",
+            Self::Log(_) => "log",
+            Self::Drain(_) => "drain",
+            Self::ReleaseIfDrained => "release-if-drained",
+        }
+    }
+
     fn invalid_reply(&self, trace: Uuid) -> CloudError {
         if matches!(self, Self::Stage { .. }) {
             refusal::invalid_stage(trace)
         } else {
-            refusal::invalid(trace)
+            refusal::invalid(trace, self.operation())
         }
     }
 }
@@ -228,14 +245,15 @@ impl ManagedCandidate {
             trace,
         ) = provider.queue_call(caller, &request).await?;
         if !pins.valid_for(repository, repository_id, target) || observed.as_ref() != lease {
-            return Err(refusal::invalid(trace));
+            return Err(request.action.invalid_reply(trace));
         }
         match lease {
             Some(record) if pins.live(record, record.epoch) => {
-                pins.page(result).map_err(|_| refusal::invalid(trace))?;
+                pins.page(result)
+                    .map_err(|_| request.action.invalid_reply(trace))?;
             }
             None if result.is_null() => {}
-            _ => return Err(refusal::invalid(trace)),
+            _ => return Err(request.action.invalid_reply(trace)),
         }
         Ok(Self {
             name: pins.name.clone(),
@@ -309,7 +327,7 @@ impl ManagedCandidate {
             return Err(refusal::invalid_stage(trace));
         }
         if local.expires_at <= Utc::now() {
-            return Err(refusal::failure(trace, Some(200), "The local lease expired during staging. Verify the current Git queue owner before another switch."));
+            return Err(refusal::failure(trace, "stage", Some(200), "The local lease expired during staging. Verify the current Git queue owner before another switch."));
         }
         self.epoch = Some(successor);
         Ok(())

@@ -532,6 +532,33 @@ target branch, release SHA-256 or channel pin and reviewed clean snapshot (below
 Grants default to disabled. Use a separate trusted administrative role;
 never give the runtime role permission to issue grants or bypass RLS.
 
+**Release choice.** To use an existing CI build, approve its executable
+SHA-256 and exact first-version capture ID as `release_sha` and `snapshot`.
+The pool reads the immutable `cloud-images/v2/builds/<sha>.json` receipt,
+not the moving main head. This needs no second private receipt, publisher
+VM or download capability. The image must already contain the runner tools.
+The API checks restore readiness before and after creation and verifies the
+binary. A registered channel still takes precedence (disabled means denied),
+then an existing private receipt for a toolchain snapshot (invalid means
+denied). Only an absent private receipt permits the CI path. Keep the approved
+receipt available across restarts. Static rosters never fall through to grants.
+
+**Enrollment refusal.** `FLEET_REFUSED` with `reason: grant_missing`
+(`no fleet release pin` in database diagnostics) means no enabled
+`runner_grants` row matched the signed-in organization, user and linked
+numeric GitHub user ID. This check precedes owner/target selection, Boxd
+and lease transfer. It does not establish why there was no match.
+Verify the account and GitHub link first. Have an authorized operator
+review the matching grants and, if approved, provision or enable capacity
+for the intended owner and branch with the reviewed release and snapshot.
+Do not change unrelated grants or create a VM manually. A new build alone
+cannot grant access. Retry preparation only after correcting enrollment.
+
+`grant_conflict` means enabled grants disagree on the pin; align them.
+`pool_missing` requires server-side pool setup. For `channel_disabled`,
+`release_receipt` or `capture_mismatch`, check the channel, storage and
+approved pins. Share the request trace with support, never credentials.
+
 For a new repository under that owner, give the GitHub App access and
 explicitly choose the cloud runner. `prepare` checks live GitHub permissions
 before permanently binding an enabled slot to the repository ID, name and
