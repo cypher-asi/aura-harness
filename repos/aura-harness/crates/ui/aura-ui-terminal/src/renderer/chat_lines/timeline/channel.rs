@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub(in crate::renderer::chat_lines) struct ChannelView<'a> {
     posts: &'a [ChannelPostView],
     rendered: Vec<Message>,
+    expanded: bool,
     history: Vec<&'a Message>,
     replacements: HashMap<u64, Message>,
 }
@@ -39,6 +40,7 @@ impl<'a> ChannelView<'a> {
         Self {
             posts,
             rendered,
+            expanded,
             history,
             replacements,
         }
@@ -53,7 +55,7 @@ impl<'a> ChannelView<'a> {
                 }
             }
         }
-        interleave_posts(history, self.posts, &self.rendered)
+        interleave_posts(history, self.posts, &mut self.rendered, self.expanded)
     }
 }
 
@@ -127,6 +129,9 @@ impl Echoes {
 }
 
 fn summary(text: &str) -> Option<&'static str> {
+    if incomplete(text) {
+        return Some(INCOMPLETE);
+    }
     if text.starts_with("Archived with work not saved: ") {
         if text.ends_with("unarchiving it or `recover_work` brings it back.") {
             return Some("Archived with unsaved work in the local worktree. Unarchive or use `recover_work` to restore it. Ctrl+O: details.");
@@ -150,4 +155,73 @@ fn summary(text: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+const INCOMPLETE: &str = "Archived. Recovery incomplete. Unsaved changes, unpushed commits and recent history are at risk. Temporary failures retry automatically. Sign in if prompted. Ctrl+O: details.";
+
+fn incomplete(text: &str) -> bool {
+    text.starts_with("Archived, but recovery of managed machine ")
+        && text.contains(" is incomplete: ")
+        && text.ends_with("The cloud placement was retained for recovery. Temporary failures retry automatically. Sign in again if requested.")
+}
+
+/// Group only after interleaving: a coordinator message between two
+/// warnings is a boundary even when their channel sequences are adjacent.
+pub(super) fn same_burst(a: &super::TimelineItem<'_>, b: &super::TimelineItem<'_>) -> bool {
+    let (super::TimelineItem::Post(a), super::TimelineItem::Post(b)) = (a, b) else {
+        return false;
+    };
+    if !b
+        .at_ms
+        .checked_sub(a.at_ms)
+        .is_some_and(|gap| gap <= 60_000)
+    {
+        return false;
+    }
+    if a.author == b.author {
+        return false;
+    }
+    let Some(kind) = recovery(a) else {
+        return false;
+    };
+    recovery(b) == Some(kind)
+}
+
+fn recovery(post: &ChannelPostView) -> Option<&'static str> {
+    if post.reply_to.is_some()
+        || !matches!(post.author, ChannelPostAuthor::Agent { .. })
+        || !post.text.starts_with("Archived, but ")
+    {
+        return None;
+    }
+    summary(&post.text)
+}
+
+/// Use the first post's stable key; the label and text change its revision
+/// as members arrive. Expansion always uses the untouched member posts.
+pub(super) fn burst(first: &ChannelPostView, run: &[super::TimelineItem<'_>]) -> Message {
+    let members = run
+        .iter()
+        .filter_map(|item| {
+            let super::TimelineItem::Post(post) = item else {
+                return None;
+            };
+            let ChannelPostAuthor::Agent { code, name, .. } = &post.author else {
+                return None;
+            };
+            Some(code.as_deref().filter(|s| !s.is_empty()).unwrap_or(name))
+        })
+        .take(3)
+        .collect::<Vec<_>>();
+    let mut names = members.join(", ");
+    if run.len() > members.len() {
+        names.push_str(&format!(" and {} more", run.len() - members.len()));
+    }
+    let text = format!("{names}: {}", summary(&first.text).unwrap_or(&first.text));
+    super::labeled_post(
+        first,
+        super::MessageRole::Assistant,
+        "Recovery".into(),
+        &text,
+    )
 }
