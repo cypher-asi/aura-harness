@@ -3,6 +3,7 @@
 //! file here as a module, not as a file of its own in `tests/`.
 
 mod live_boxd;
+mod live_snapshot_builds;
 mod resumed_branch;
 mod snapshot_source;
 mod workspace_flow;

@@ -73,7 +73,7 @@ async fn a_lockfile_change_starts_from_the_last_snapshot_and_builds_the_next_on_
     let facts = snapshot_facts(&mut rx);
     assert!(
         facts.iter().any(
-            |f| f.starts_with("aura-proj-p1 v1, the lockfiles changed since")
+            |f| f.starts_with("aura-proj-p1 v1 (Cargo.lock changed)")
                 && f.ends_with("while a new one builds in the background")
         ),
         "{facts:?}"
@@ -205,34 +205,6 @@ async fn after_ten_builds_on_the_last_snapshot_the_next_is_made_on_the_base() {
         .await
         .expect("cached");
     assert_eq!(next.warm, 0);
-}
-
-#[tokio::test]
-async fn a_toolchain_change_is_built_before_the_start() {
-    let dir = project();
-    let home = tempfile::tempdir().expect("home");
-    let fake = FakeProvider::new();
-    let (builder, _) = builder(&fake, home.path());
-    let first = builder
-        .ensure_project("p1", dir.path(), None, false)
-        .await
-        .expect("build");
-
-    let toolchain = "[toolchain]\nchannel = \"1.90\"\n";
-    std::fs::write(dir.path().join("rust-toolchain.toml"), toolchain).expect("write");
-    git(dir.path(), &["add", "-A"]);
-    git(dir.path(), &["commit", "-qm", "toolchain"]);
-    let next = builder
-        .ensure_project("p1", dir.path(), None, false)
-        .await
-        .expect("rebuild");
-    assert_ne!(next, first);
-    assert_eq!((next.version, next.warm), (2, 0));
-    let creates = fake.calls_matching("Create(");
-    assert!(
-        creates[2].contains("Snapshot(\"aura-base\")"),
-        "{creates:?}"
-    );
 }
 
 #[tokio::test]

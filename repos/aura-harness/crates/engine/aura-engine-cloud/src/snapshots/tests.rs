@@ -59,6 +59,7 @@ pub(super) fn builder_with(
             aura_version: "0.1.0".to_string(),
             binary,
             request_builds: false,
+            light_first: false,
         },
         home.join("cloud"),
     ));
