@@ -157,12 +157,11 @@ impl Selection<'_> {
     /// Boxd resolves a capture ID to its latest version: require the
     /// published first version before and after the restore.
     async fn restorable(&self, capture: &Capture) -> Result<(), Error> {
-        let ready = self.hubs.boxd.ready(capture).await;
-        ready
-            .ok()
-            .filter(|ready| *ready)
-            .map(|_| ())
-            .ok_or(Error::NoRelease)
+        match self.hubs.boxd.ready(capture).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::Managed(Reason::SnapshotNotReady)),
+            Err(error) => Err(boxd_failure(&error, Reason::SnapshotCheck)),
+        }
     }
 
     async fn allocate(&self, fetch: &Fetch<'_>) -> Result<String, Error> {
@@ -171,7 +170,7 @@ impl Selection<'_> {
         let (made, id) = boxd
             .create_runner(&self.slot, &self.secret(), fetch.snapshot())
             .await
-            .map_err(|_| Error::Managed(Reason::Allocation))?;
+            .map_err(|error| boxd_failure(&error, Reason::Allocation))?;
         verify(&made, &self.slot)?;
         if id.is_empty() || id == made.name {
             return Err(Error::Fleet);
@@ -294,5 +293,14 @@ sudo -n systemd-run --quiet --collect --uid="$(id -u)" --setenv="HOME=$HOME" --u
         );
         self.exec(id, &clone, Some(signed.into_bytes()), 5).await?;
         Ok(())
+    }
+}
+
+fn boxd_failure(error: &crate::cloud_hubs::BoxdError, fallback: Reason) -> Error {
+    match error {
+        crate::cloud_hubs::BoxdError::PermissionDenied { .. } => {
+            Error::Managed(Reason::BoxdPermission)
+        }
+        _ => Error::Managed(fallback),
     }
 }

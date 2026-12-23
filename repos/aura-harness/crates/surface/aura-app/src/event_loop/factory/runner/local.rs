@@ -13,7 +13,6 @@
 use super::{cloud, host, lock, status, RunnerHook};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use tokio_util::sync::CancellationToken;
 
 pub(super) const FILE: &str = "merge-queue.local";
 
@@ -52,14 +51,6 @@ impl RunnerHook {
             start();
         }
     }
-}
-
-pub(super) fn requested(queue: &Path) -> CancellationToken {
-    let token = CancellationToken::new();
-    if queue.join(FILE).exists() {
-        token.cancel();
-    }
-    token
 }
 
 impl RunnerHook {

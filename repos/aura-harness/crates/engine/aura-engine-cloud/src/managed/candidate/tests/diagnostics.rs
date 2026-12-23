@@ -6,7 +6,9 @@ async fn diagnostic(provider: &ManagedProvider, status: u16, body: &str) -> Stri
         .body(body.to_owned())
         .unwrap();
     let trace = Uuid::new_v4();
-    let error = provider.candidate_refusal(response.into(), trace).await;
+    let error = provider
+        .candidate_refusal(response.into(), trace, "probe")
+        .await;
     assert!(!format!("{error} {error:?}").contains("PRIVATE"));
     let message = error.to_string();
     assert!(message.contains(&format!("HTTP {status}")));
@@ -79,33 +81,48 @@ async fn prepare_failure_uses_the_sent_trace_not_server_text() {
             r#"{"error":{"code":"FLEET_REFUSED","reason":"github_link"}}"#,
             "linked GitHub",
         ),
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"grant_missing","message":"PRIVATE"}}"#,
+            "no enabled runner grant",
+        ),
+        (
+            403,
+            r#"{"error":{"code":"FLEET_REFUSED","reason":"boxd_permission"}}"#,
+            "Boxd denied",
+        ),
         (502, "PRIVATE", "support"),
         (200, "PRIVATE", "unverifiable"),
     ] {
-        let (send, mut calls) = unbounded_channel();
-        let app = Router::new().route(
-            "/v1/cloud/fleet/runner/managed",
-            post(move |headers: HeaderMap| async move {
-                send.send(headers["x-aura-runner-trace"].to_str().unwrap().to_owned())
-                    .unwrap();
-                (axum::http::StatusCode::from_u16(status).unwrap(), body)
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let host = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let dir = tempfile::tempdir().unwrap();
-        let provider = Arc::new(runner_fixture(&dir, &origin));
-        let error = ManagedCandidate::open(&provider, "test", "o/r", 12, "main", None)
-            .await
-            .err()
-            .unwrap();
-        let trace = calls.try_recv().unwrap();
-        assert!(lower_hex(&trace, 32));
-        assert!(error.to_string().ends_with(&trace));
-        assert!(error.to_string().contains(expected), "{error}");
-        assert!(!format!("{error:?}").contains("PRIVATE"));
-        assert!(calls.is_empty());
-        host.abort();
+        check_prepare_failure(status, body, expected).await;
     }
+}
+
+async fn check_prepare_failure(status: u16, body: &'static str, expected: &str) {
+    let (send, mut calls) = unbounded_channel();
+    let app = Router::new().route(
+        "/v1/cloud/fleet/runner/managed",
+        post(move |headers: HeaderMap| async move {
+            send.send(headers["x-aura-runner-trace"].to_str().unwrap().to_owned())
+                .unwrap();
+            (axum::http::StatusCode::from_u16(status).unwrap(), body)
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let host = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Arc::new(runner_fixture(&dir, &origin));
+    let error = ManagedCandidate::open(&provider, "test", "o/r", 12, "main", None)
+        .await
+        .err()
+        .unwrap();
+    let trace = calls.try_recv().unwrap();
+    assert!(lower_hex(&trace, 32));
+    assert!(error.to_string().ends_with(&trace));
+    assert!(error.to_string().contains("prepare"));
+    assert!(error.to_string().contains(expected), "{error}");
+    assert!(!format!("{error:?}").contains("PRIVATE"));
+    assert!(calls.is_empty());
+    host.abort();
 }

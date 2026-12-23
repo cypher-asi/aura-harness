@@ -5,6 +5,10 @@ use crate::schema::Scratch;
 use aura_db::{PgPool, TenantTx};
 
 pub(super) async fn approve_two(pool: &PgPool, pin: &str) {
+    approve_snapshots(pool, pin, "clean").await;
+}
+
+async fn approve_snapshots(pool: &PgPool, pin: &str, snapshot: &str) {
     let tenant = aura_db::ensure_personal_org(pool, USER).await.unwrap();
     let mut tx = TenantTx::begin(pool, tenant).await.unwrap();
     // The test schema owner may not bypass RLS. Allow seeding only in this
@@ -16,12 +20,13 @@ pub(super) async fn approve_two(pool: &PgPool, pin: &str) {
     sqlx::query(
         "INSERT INTO runner_grants
          (nonce,org_id,user_id,github_id,owner_login,target,release_sha,snapshot,enabled)
-         SELECT n,$1,$2,7,'acme','main',$3,'clean',true
+         SELECT n,$1,$2,7,'acme','main',$3,$4,true
          FROM (VALUES ('c0ffee00'), ('c0ffee01')) AS grants(n)",
     )
     .bind(tenant.org_id)
     .bind(tenant.user_id)
     .bind(pin)
+    .bind(snapshot)
     .execute(tx.raw())
     .await
     .unwrap();
@@ -138,4 +143,39 @@ async fn add_second_and_check_limit(world: &World, boxd: &FakeBoxd) {
             assert_eq!(answer.status, StatusCode::FORBIDDEN);
         }
     }
+}
+
+#[tokio::test]
+async fn approved_capture_without_private_receipt() {
+    let Some(scratch) = Scratch::open().await else {
+        return;
+    };
+    let pool = aura_db::connect(&scratch.config).await.unwrap();
+    aura_db::migrate(&pool).await.unwrap();
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    let (world, boxd) = with_store(false, false, Some(pool.clone()), Some(store)).await;
+    world.linked(ALL, "write").await;
+    published::publish_main(&blob, &boxd);
+    let before = boxd.calls();
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.json(),
+        refusal("grant_missing")
+    );
+    assert_eq!(boxd.calls(), before);
+    approve_snapshots(&pool, SHA, &published::capture(1).id).await;
+    guest(&boxd, &name(), "fake:2", &prepare());
+    for _ in 0..2 {
+        let answer = world.post_json(MANAGED, &prepare()).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    }
+    assert_eq!(
+        boxd.calls()
+            .iter()
+            .filter(|c| c.starts_with("CreateVm"))
+            .count(),
+        1
+    );
+    pool.close().await;
+    scratch.close().await;
 }

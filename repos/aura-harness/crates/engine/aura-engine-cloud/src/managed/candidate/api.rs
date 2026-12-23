@@ -21,7 +21,7 @@ impl ManagedCandidate {
                 let (result, trace) = self.pinned(Action::Refresh, epoch).await?;
                 self.pins
                     .page(result)
-                    .map_err(|_| super::refusal::invalid(trace))?;
+                    .map_err(|_| Action::Refresh.invalid_reply(trace))?;
                 *deadline = Instant::now() + REFRESH;
             }
         }
