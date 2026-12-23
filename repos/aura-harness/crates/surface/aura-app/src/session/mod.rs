@@ -70,6 +70,8 @@ impl Default for SessionOptions {
     }
 }
 
+#[doc(hidden)]
+pub mod test_support;
 pub use opening::{appearance_file, data_dir, OpenOn};
 
 /// A running agent session, as seen by the UI driving it.
@@ -417,6 +419,7 @@ async fn launch(
     let loop_quit = quit.clone();
     let stopping_background =
         stop_background_on_quit(Arc::clone(&harness.background), quit.clone());
+    let fleet = test_support::fleet();
     let handle = tokio::spawn(async move {
         let mut agent_loop = run.agent_loop;
         let ctx = event_loop::EventLoopContext {
@@ -434,7 +437,7 @@ async fn launch(
             quit: loop_quit,
             cloud_store: Some(run.cloud_store),
         };
-        event_loop::run_event_loop(ctx).await
+        test_support::run(fleet, event_loop::run_event_loop(ctx)).await
     });
     Ok(Running {
         handle,

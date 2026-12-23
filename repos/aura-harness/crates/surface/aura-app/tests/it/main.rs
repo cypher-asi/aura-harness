@@ -6,6 +6,7 @@ mod agent_list_perf;
 mod channel_terminal;
 mod chat_load_perf;
 mod cloud_live;
+mod desktop_restart;
 mod highlight_priority;
 mod hub_door;
 mod hub_serve;
