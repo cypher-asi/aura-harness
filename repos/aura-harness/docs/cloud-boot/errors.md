@@ -181,3 +181,17 @@ sentence for `next`:
 | update_app | "Update Aura to launch cloud VMs." |
 | contact_support | "Contact support with request id R." |
 | none | nothing added |
+
+## Managed model access after launch
+
+“Managed model access paused” means Aura could not safely use the selected
+route. It does not establish a Boxd sign-in failure. Keep the VM for file
+recovery. For a missing agent binding or changed allocation, refresh VM
+status and verify the assigned machine. For ownership, check the ZID account.
+After a failed wake or claim, wait until the VM is running before retrying.
+
+A changed or invalid revision prevents using even a returned grant. If
+selection is unconfirmed, Aura may refresh the revision but never replays
+the turn. Refresh VM status and retry explicitly or use `/model` to select
+another model. Actual authentication failures and explicit requests for a
+recent ZID sign-in retain their own instructions.

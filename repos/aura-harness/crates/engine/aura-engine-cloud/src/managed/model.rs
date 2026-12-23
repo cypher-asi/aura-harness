@@ -2,6 +2,7 @@
 //! it in a VM request, process config, boot event, or persisted fleet state.
 use super::plan_account::PlanAsk;
 use super::{invalid, CloudError, CloudResult, MachineInfo, ManagedProvider};
+use crate::error::ModelRouteError;
 use crate::hub::plans::VaultPlans;
 use crate::plans::PLAN_MARGIN_SECS;
 use aura_config::BoxdToken;
@@ -113,7 +114,7 @@ pub(crate) fn revision(machine: &MachineInfo) -> CloudResult<u64> {
         .parse::<u64>()
         .ok()
         .filter(|n| n.to_string() == *value)
-        .ok_or_else(|| invalid("model"))
+        .ok_or_else(|| ModelRouteError::Revision.into())
 }
 
 #[derive(Deserialize)]
@@ -145,7 +146,7 @@ impl Selection {
             _ => return Err(invalid("model")),
         };
         if revision != expected && Some(revision) != expected.checked_add(1) {
-            return Err(invalid("model"));
+            return Err(ModelRouteError::Revision.into());
         }
         Ok((revision, token))
     }
@@ -157,7 +158,7 @@ fn binding(machine: &MachineInfo) -> CloudResult<Value> {
             .labels
             .get(key)
             .filter(|s| crate::build_cache::is_sha256(s))
-            .ok_or_else(|| invalid("model"))
+            .ok_or(ModelRouteError::Binding)
     };
     Ok(json!({
         "action":"model", "name":machine.name,
@@ -187,9 +188,7 @@ impl ManagedProvider {
             || view.owner != hash[..8]
             || view.machine.labels.get(crate::names::LABEL_OWNER) != Some(&view.owner)
         {
-            return Err(CloudError::Auth(
-                "Managed VM owner mismatch. Check your ZID account.".into(),
-            ));
+            return Err(ModelRouteError::Ownership.into());
         }
         Ok(owner)
     }

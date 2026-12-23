@@ -12,6 +12,27 @@ use crate::glibc::GlibcVersion;
 /// Result alias for this crate.
 pub type CloudResult<T> = Result<T, CloudError>;
 
+/// Local route checks never include labels, credentials or remote response text.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum ModelRouteError {
+    #[error("The agent's VM binding is missing or invalid. Refresh VM status before retrying.")]
+    Binding,
+    #[error("VM ownership could not be verified. Check your ZID account before retrying.")]
+    Ownership,
+    #[error(
+        "The VM allocation changed. Refresh VM status and verify the assigned VM before retrying."
+    )]
+    Allocation,
+    #[error("The model revision changed or is invalid. Refresh VM status and retry.")]
+    Revision,
+    #[error("The VM is not awake. Check VM status and retry when it is running.")]
+    NotAwake,
+    #[error("The VM wake or claim failed. Check VM status before retrying.")]
+    Wake,
+    #[error("Model selection could not be confirmed. Refresh VM status and retry or choose another model with /model.")]
+    Selection,
+}
+
 /// What went wrong talking to boxd or a cloud node.
 #[derive(Debug, Error)]
 pub enum CloudError {
@@ -21,6 +42,9 @@ pub enum CloudError {
     /// Exchanging the API key for a token failed.
     #[error("boxd sign-in failed: {0}")]
     Auth(String),
+    /// A managed model grant could not be safely issued or used.
+    #[error("Managed model access paused: {0} Keep this VM for file recovery.")]
+    ModelRoute(#[from] ModelRouteError),
     /// Every plan account a managed machine could be given is out of
     /// its usage limit: nothing was asked of the fleet. The text says
     /// which plan and when it resets.

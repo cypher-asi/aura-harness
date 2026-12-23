@@ -1,4 +1,5 @@
 use super::{MachineView, VmFleet};
+use crate::error::{CloudResult, ModelRouteError};
 use crate::CloudError;
 use std::time::Duration;
 
@@ -15,25 +16,35 @@ fn transient_read(error: &CloudError) -> bool {
 impl VmFleet {
     /// Commit only against the allocation and revision that authorized the
     /// request. Even a no-change reply must pass this fence before use.
-    pub(crate) fn record_model_revision(&self, before: &MachineView, next: u64) -> bool {
+    pub(crate) fn record_model_revision(&self, before: &MachineView, next: u64) -> CloudResult<()> {
         use crate::managed::model::{revision, same_allocation, REVISION};
         let mut machines = self.machines.lock();
-        let Some(entry) = machines.get_mut(&before.agent) else {
-            return false;
-        };
+        let entry = machines
+            .get_mut(&before.agent)
+            .ok_or(ModelRouteError::Binding)?;
         if entry.owner != before.owner
-            || !entry.state.is_awake()
-            || !same_allocation(&entry.machine, &before.machine)
-            || !matches!((revision(&entry.machine), revision(&before.machine)),
-                (Ok(current), Ok(expected)) if current == expected && next >= current)
+            || entry.machine.labels.get("aura.owner") != before.machine.labels.get("aura.owner")
         {
-            return false;
+            return Err(ModelRouteError::Ownership.into());
+        }
+        if !entry.state.is_awake() {
+            return Err(ModelRouteError::NotAwake.into());
+        }
+        if entry.machine.labels.get("aura.agent") != before.machine.labels.get("aura.agent") {
+            return Err(ModelRouteError::Binding.into());
+        }
+        if !same_allocation(&entry.machine, &before.machine) {
+            return Err(ModelRouteError::Allocation.into());
+        }
+        let current = revision(&entry.machine)?;
+        if current != revision(&before.machine)? || next < current {
+            return Err(ModelRouteError::Revision.into());
         }
         entry
             .machine
             .labels
             .insert(REVISION.into(), next.to_string());
-        true
+        Ok(())
     }
 
     /// A failed selection may have committed remotely. Refresh only its
@@ -58,7 +69,7 @@ impl VmFleet {
         if same_allocation(&info, &before.machine) {
             if let (Ok(old), Ok(new)) = (revision(&before.machine), revision(&info)) {
                 if new > old {
-                    self.record_model_revision(before, new);
+                    let _ = self.record_model_revision(before, new);
                 }
             }
         }

@@ -101,10 +101,12 @@ async fn failed_wake_prevents_a_model_grant() {
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     fake.destroy("aura-re36-3f9c").await.unwrap();
-    assert!(hub
-        .managed_model_token(agent, "aura-claude-opus-4-7")
-        .await
-        .is_err());
+    refused(
+        hub.managed_model_token(agent, "aura-claude-opus-4-7")
+            .await
+            .unwrap_err(),
+        ModelRouteError::Wake,
+    );
     assert_eq!(fake.calls_matching("Wake(").len(), 1);
     assert!(calls.is_empty());
     server.abort();
@@ -118,7 +120,10 @@ async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() 
     let gateway = "aura-claude-opus-4-7";
     assert!(hub.managed_model_token(agent, gateway).await.is_err());
     adopt_sleeping(&hub, &fake, agent, [agent, other]).await;
-    assert!(hub.managed_model_token(other, gateway).await.is_err());
+    refused(
+        hub.managed_model_token(other, gateway).await.unwrap_err(),
+        ModelRouteError::Binding,
+    );
     for model in ["gate", "claude/claude-opus-4-7", "chatgpt/gpt-5"] {
         assert!(hub.managed_model_token(agent, model).await.is_err());
     }
@@ -140,8 +145,11 @@ async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() 
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 1);
     let current = hub.fleet.view(&agent.to_hex()).unwrap();
     assert_eq!(revision(&current.machine).unwrap(), 2);
-    assert!(hub.fleet.record_model_revision(&current, 3));
-    assert!(!hub.fleet.record_model_revision(&current, 2));
+    hub.fleet.record_model_revision(&current, 3).unwrap();
+    refused(
+        hub.fleet.record_model_revision(&current, 2).unwrap_err(),
+        ModelRouteError::Revision,
+    );
     server.abort();
 }
 
@@ -156,7 +164,7 @@ async fn stale_selection_refreshes_for_next_turn_without_retrying() {
         .unwrap();
     let model = "aura-claude-opus-4-7";
     let error = hub.managed_model_token(agent, model).await.unwrap_err();
-    assert!(error.to_string().contains("file recovery"));
+    refused(error, ModelRouteError::Selection);
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 0);
     assert!(calls.is_empty());
     let (token, authorized) = hub.managed_model_token(agent, model).await.unwrap();
@@ -181,7 +189,7 @@ async fn interrupted_revision_read_recovers_before_next_explicit_selection() {
     fake.timeout_next_get();
     let model = "aura-claude-opus-4-7";
     let error = hub.managed_model_token(agent, model).await.unwrap_err();
-    assert!(error.to_string().contains("file recovery"));
+    refused(error, ModelRouteError::Selection);
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 0);
     assert!(calls.is_empty());
     let next = hub.managed_model_token(agent, model).await;
@@ -225,7 +233,7 @@ async fn revision_retry_cannot_adopt_a_replacement_or_overwrite_local_progress()
         .into();
         fake.set_labels(&awake.machine.name, &labels).await.unwrap();
         if expected != 0 {
-            assert!(hub.fleet.record_model_revision(&awake, expected));
+            hub.fleet.record_model_revision(&awake, expected).unwrap();
         }
         fake.timeout_next_get();
         hub.fleet.refresh_model_revision(&awake).await;
@@ -362,4 +370,72 @@ async fn unpublished_clean_member_skips_plans_and_snapshot_then_fails_repo() {
         (BootStage::Repo, StageState::Started),
         (BootStage::Repo, StageState::Failed(message))
     ] if message.contains("publish the branch first")));
+}
+
+fn refused(error: CloudError, expected: ModelRouteError) {
+    let text = error.to_string();
+    assert!(
+        matches!(error, CloudError::ModelRoute(reason) if reason == expected),
+        "{text}"
+    );
+    assert!(text.contains("file recovery"));
+    assert!(!text.contains("sign-in") && !text.contains("private"));
+}
+
+#[tokio::test]
+async fn revision_commit_reports_the_failed_check_without_writing() {
+    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let agent = AgentId::new([1; 32]);
+    adopt_sleeping(&hub, &fake, agent, [agent]).await;
+    let hex = agent.to_hex();
+    let sleeping = hub.fleet.view(&hex).unwrap();
+    let check = |before: &MachineView, reason| {
+        refused(
+            hub.fleet.record_model_revision(before, 1).unwrap_err(),
+            reason,
+        );
+        assert_eq!(revision(&hub.fleet.view(&hex).unwrap().machine).unwrap(), 0);
+    };
+    check(&sleeping, ModelRouteError::NotAwake);
+    let awake = hub.fleet.ensure_awake(&hex).await.unwrap();
+    for (label, value, reason) in [
+        ("aura.agent", "private", ModelRouteError::Binding),
+        ("aura.owner", "private", ModelRouteError::Ownership),
+        ("aura.generation", "private", ModelRouteError::Allocation),
+        ("aura.model_revision", "private", ModelRouteError::Revision),
+        ("aura.model_revision", "2", ModelRouteError::Revision),
+    ] {
+        let mut before = awake.clone();
+        before.machine.labels.insert(label.into(), value.into());
+        check(&before, reason);
+        if reason == ModelRouteError::Ownership {
+            refused(
+                hub.managed
+                    .as_ref()
+                    .unwrap()
+                    .model_owner(&before)
+                    .unwrap_err(),
+                reason,
+            );
+        }
+    }
+    assert!(calls.is_empty());
+    server.abort();
+}
+
+#[test]
+fn operation_errors_hide_remote_details_but_preserve_auth() {
+    for reason in [ModelRouteError::Wake, ModelRouteError::Selection] {
+        let err = CloudError::Transport {
+            endpoint: "private".into(),
+            message: "private".into(),
+        };
+        refused(route_failure(err, reason), reason);
+        let auth = route_failure(CloudError::Auth("expired".into()), reason);
+        assert_eq!(auth.to_string(), "boxd sign-in failed: expired");
+        assert!(matches!(
+            route_failure(CloudError::FreshSignInRequired("model"), reason),
+            CloudError::FreshSignInRequired("model")
+        ));
+    }
 }

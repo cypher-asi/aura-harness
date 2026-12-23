@@ -2,6 +2,7 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
+use crate::error::ModelRouteError;
 use crate::managed::model::{plan_for, revision, same_allocation};
 use crate::managed::plan_account::PlanAsk;
 use aura_config::BoxdToken;
@@ -101,27 +102,22 @@ async fn history(request: &PlaceRequest) -> CloudResult<HistoryBundle> {
     .map_err(|err| CloudError::io("prepare agent workspace", std::io::Error::other(err)))?
 }
 
-fn stale() -> CloudError {
-    CloudError::Auth(
-        "Managed model access paused: the machine or its route changed. Refresh and retry. \
-                 Keep the VM for file recovery."
-            .into(),
-    )
-}
-
-fn selection_failed(err: impl std::fmt::Display) -> CloudError {
-    CloudError::Auth(format!(
-        "Managed model access paused: {err}. Refresh and retry or choose a model with \
-         /model. Keep this VM for file recovery."
-    ))
+// Preserve explicit access decisions, but never echo arbitrary transport errors.
+fn route_failure(err: CloudError, fallback: ModelRouteError) -> CloudError {
+    match err {
+        CloudError::Auth(_)
+        | CloudError::NotConfigured
+        | CloudError::FreshSignInRequired(_)
+        | CloudError::FleetDenied(_)
+        | CloudError::VmRefused { .. }
+        | CloudError::ModelRoute(_) => err,
+        _ => fallback.into(),
+    }
 }
 
 impl CloudHub {
     fn bound_machine(&self, hex: &str) -> CloudResult<MachineView> {
-        let view = self.fleet.view(hex).ok_or_else(|| CloudError::NotFound {
-            what: "managed machine",
-            name: hex.to_owned(),
-        })?;
+        let view = self.fleet.view(hex).ok_or(ModelRouteError::Binding)?;
         if view.agent != hex
             || view
                 .machine
@@ -135,9 +131,28 @@ impl CloudHub {
                 .get("aura.generation")
                 .is_some_and(|g| crate::build_cache::is_sha256(g))
         {
-            return Err(stale());
+            return Err(ModelRouteError::Binding.into());
         }
         Ok(view)
+    }
+
+    async fn awake_route(
+        &self,
+        hex: &str,
+        current: impl Fn() -> CloudResult<MachineView>,
+    ) -> CloudResult<MachineView> {
+        let state = current()?.state;
+        if state.is_asleep() || state == crate::fleet::VmState::Claiming {
+            self.fleet
+                .ensure_awake(hex)
+                .await
+                .map_err(|err| route_failure(err, ModelRouteError::Wake))?;
+        }
+        let awake = current()?;
+        if !awake.state.is_awake() {
+            return Err(ModelRouteError::NotAwake.into());
+        }
+        Ok(awake)
     }
 
     /// Return the optional bearer and authorized model revision for the node
@@ -166,34 +181,30 @@ impl CloudHub {
             None => None,
         };
         let current = || -> CloudResult<MachineView> {
-            let now = self.fleet.view(&hex).ok_or_else(stale)?;
-            if provider.model_owner(&now)? != owner
-                || !same_allocation(&view.machine, &now.machine)
-                || revision(&now.machine)? != expected
-            {
-                return Err(stale());
+            let now = self.bound_machine(&hex)?;
+            if provider.model_owner(&now)? != owner {
+                return Err(ModelRouteError::Ownership.into());
+            }
+            if !same_allocation(&view.machine, &now.machine) {
+                return Err(ModelRouteError::Allocation.into());
+            }
+            if revision(&now.machine)? != expected {
+                return Err(ModelRouteError::Revision.into());
             }
             Ok(now)
         };
-        let state = current()?.state;
-        if state.is_asleep() || state == crate::fleet::VmState::Claiming {
-            self.fleet.ensure_awake(&hex).await?;
-        }
-        let awake = current()?;
-        if !awake.state.is_awake() {
-            return Err(stale());
-        }
+        let awake = self.awake_route(&hex, current).await?;
         let (next, token) = match provider.select_model(&awake.machine, expected, plan).await {
             Ok(selected) => selected,
             Err(err) => {
                 self.fleet.refresh_model_revision(&awake).await;
-                return Err(selection_failed(err));
+                return Err(route_failure(err, ModelRouteError::Selection));
             }
         };
-        if provider.model_owner(&awake)? != owner || !self.fleet.record_model_revision(&awake, next)
-        {
-            return Err(stale());
+        if provider.model_owner(&awake)? != owner {
+            return Err(ModelRouteError::Ownership.into());
         }
+        self.fleet.record_model_revision(&awake, next)?;
         Ok((token, next))
     }
 
