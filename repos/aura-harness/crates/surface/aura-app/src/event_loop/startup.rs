@@ -115,6 +115,9 @@ impl Startup {
             Step::Resume => {
                 if let Some(restored) = self.restored.take() {
                     inbox::resume_saved(state, restored).await;
+                    // Startup skips the normal post-event save. A resumed queue
+                    // may already be running remotely when the desktop exits.
+                    inbox::save_now(state).await;
                 }
                 agents::release_archived(&state.hub).await;
             }

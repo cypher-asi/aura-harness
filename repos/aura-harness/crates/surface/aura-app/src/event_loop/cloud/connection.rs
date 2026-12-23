@@ -138,7 +138,15 @@ pub(super) async fn prepare_hub(
         .store
         .clone()
         .ok_or_else(|| "cloud agents need the main store".to_string())?;
-    let hub = if state.hub.is_cloud_hub() {
+    let hub = if let Some(provider) = crate::session::test_support::fleet() {
+        CloudHub::new(
+            aura_config::CloudConfig::defaults(),
+            store,
+            cloud_home(),
+            provider,
+            aura_engine_cloud::snapshots::AuraBinary::Installed,
+        )
+    } else if state.hub.is_cloud_hub() {
         let api = crate::hub_access::client().ok_or("Cloud hub needs an agent launch grant.")?;
         CloudHub::granted(
             Arc::clone(&state.auth),

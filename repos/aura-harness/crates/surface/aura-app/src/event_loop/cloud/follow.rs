@@ -34,7 +34,7 @@ pub(in crate::event_loop) async fn bring_back_archived(state: &LoopState<'_>, hu
 /// the one of the agent on screen first. Each counts as running at once,
 /// so no other turn starts on its machine, but its machine is reconnected
 /// to one at a time ([`crate::event_loop::restart_pace`]), in the
-/// background, never woken ([`CloudHub::follow_turn`]).
+/// background, waking a sleeping machine to copy the turn ([`CloudHub::follow_turn`]).
 pub(super) async fn follow_unfinished(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     let mut unfinished = hub.unfinished_turns();
     unfinished.sort_by_key(|(agent, _)| *agent != state.active);
