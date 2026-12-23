@@ -8,6 +8,33 @@ use std::collections::HashSet;
 
 use super::{VmFleet, VmState};
 
+/// Identity pinned by the verified archive, never inferred from inventory.
+pub(crate) struct ArchiveSource<'a> {
+    pub agent: &'a str,
+    pub generation: &'a str,
+    pub name: &'a str,
+    pub owner_tag: &'a str,
+}
+
+impl ArchiveSource<'_> {
+    fn candidate(&self, m: &MachineInfo, install: &str) -> bool {
+        [
+            (LABEL_AGENT, self.agent),
+            (LABEL_ROLE, ROLE_AGENT),
+            (names::LABEL_INSTALL, install),
+            ("aura.generation", self.generation),
+        ]
+        .iter()
+        .all(|&(key, value)| m.labels.get(key).map(String::as_str) == Some(value))
+    }
+
+    fn matches(&self, m: &MachineInfo, install: &str) -> bool {
+        self.candidate(m, install)
+            && m.name == self.name
+            && m.labels.get(names::LABEL_OWNER).map(String::as_str) == Some(self.owner_tag)
+    }
+}
+
 impl VmFleet {
     /// Stop managing a machine without contacting or destroying it.
     pub(crate) fn detach(&self, agent: &str) {
@@ -50,9 +77,12 @@ impl VmFleet {
 
     /// End the managed source after the caller has verified its archive copy.
     /// The provider, not the local inventory, must acknowledge this generation.
-    pub(crate) async fn end_archive(&self, agent: &str, generation: &str) -> CloudResult<()> {
-        let name = self.archive_name(agent, generation).await?;
-        self.provider.cancel_generation(&name, generation).await?;
+    pub(crate) async fn end_archive(&self, source: &ArchiveSource<'_>) -> CloudResult<()> {
+        self.verify_archive(source).await?;
+        let agent = source.agent;
+        self.provider
+            .cancel_generation(source.name, source.generation)
+            .await?;
         let entry = {
             let mut machines = self.machines.lock();
             let std::collections::hash_map::Entry::Occupied(entry) = machines.entry(agent.into())
@@ -60,10 +90,7 @@ impl VmFleet {
                 return Ok(());
             };
             // Do not let the caller forget a replacement adopted during the RPC.
-            let machine = &entry.get().machine;
-            if machine.name != name
-                || machine.labels.get("aura.generation").map(String::as_str) != Some(generation)
-            {
+            if !source.matches(&entry.get().machine, self.install()) {
                 return Err(CloudError::InvalidResponse {
                     op: "archive",
                     message: "local allocation changed during cancellation".into(),
@@ -80,44 +107,47 @@ impl VmFleet {
                 ..Self::base_row(VmEvent::Destroyed, &entry.machine)
             },
         );
-        self.settle_archived_usage(entry.machine.id, name, entry.ledger);
+        self.settle_archived_usage(entry.machine.id, entry.machine.name, entry.ledger);
         Ok(())
     }
 
-    async fn archive_name(&self, agent: &str, generation: &str) -> CloudResult<String> {
+    /// Even after restart, require one candidate and the exact recorded name
+    /// and owner. Filtering by owner or name first could hide a second claim
+    /// to the same generation. Missing or conflicting proof retains the VM.
+    async fn verify_archive(&self, source: &ArchiveSource<'_>) -> CloudResult<()> {
         let unverified = || CloudError::InvalidResponse {
             op: "archive",
-            message: format!("cannot identify the verified managed generation for {agent}"),
+            message: format!(
+                "cannot identify the verified managed generation for {}",
+                source.agent
+            ),
         };
-        if agent.is_empty() || !crate::build_cache::is_sha256(generation) {
+        if source.agent.is_empty()
+            || source.name.is_empty()
+            || source.owner_tag.is_empty()
+            || !crate::build_cache::is_sha256(source.generation)
+        {
             return Err(unverified());
         }
-        let matches = |m: &MachineInfo| {
-            [
-                (LABEL_AGENT, agent),
-                (LABEL_ROLE, ROLE_AGENT),
-                (names::LABEL_INSTALL, self.install()),
-                ("aura.generation", generation),
-            ]
-            .iter()
-            .all(|&(key, value)| m.labels.get(key).map(String::as_str) == Some(value))
-        };
-        if let Some(entry) = self.machines.lock().get(agent) {
-            return matches(&entry.machine)
-                .then(|| entry.machine.name.clone())
-                .ok_or_else(unverified);
-        }
-        // After restart, inventory can locate a source, never prove cancellation.
+        let install = self.install();
         let listed = self
             .provider
-            .list(&[names::install_selector(self.install())])
+            .list(&[names::install_selector(install)])
             .await?;
-        let mut found = listed.into_iter().filter(matches);
-        let name = found.next().ok_or_else(unverified)?.name;
-        if found.next().is_some() {
+        let mut found = listed
+            .iter()
+            .filter(|m| m.name == source.name || source.candidate(m, install));
+        if !source.matches(found.next().ok_or_else(unverified)?, install)
+            || found.next().is_some()
+            || self
+                .machines
+                .lock()
+                .get(source.agent)
+                .is_some_and(|entry| !source.matches(&entry.machine, install))
+        {
             return Err(unverified());
         }
-        Ok(name)
+        Ok(())
     }
 
     /// Never infer the claim from the agent's current entry. Recheck under the

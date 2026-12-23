@@ -305,7 +305,14 @@ impl CloudHub {
                 op: "archive",
                 message: "missing allocation".into(),
             })?;
-        self.fleet.end_archive(&hex, source).await?;
+        self.fleet
+            .end_archive(&crate::fleet::ArchiveSource {
+                agent: &hex,
+                generation: source,
+                name: &saved.machine,
+                owner_tag: &crate::names::owner_tag(&saved.owner),
+            })
+            .await?;
         self.check_archive(&saved, archived, false)?;
         self.forget_placement(&hex, &saved.project)
     }

@@ -183,3 +183,59 @@ async fn archive_contention_retries_and_backoff_stops_at_thirty_minutes() {
     }
     assert!(at.asked.lock().is_empty());
 }
+
+#[tokio::test]
+async fn verified_archive_after_restart_requires_exact_source_identity() {
+    let at = managed(Node::Current).await;
+    let agent = at.agent;
+    let hex = agent.to_hex();
+    let first = at.hub.reserve_archive(agent, 1, 0, false).unwrap().unwrap();
+    let original = at.hub.fleet.view(&hex).unwrap().machine;
+    // Crash window: the verified copy is durable but cancellation hasn't run.
+    at.hub.mark_verified(&first, || Ok(())).unwrap();
+    let store = Arc::clone(&at.hub.store);
+    drop(at.hub);
+
+    let mut renamed = original.clone();
+    renamed.name.push_str("-other");
+    let mut foreign = original.clone();
+    foreign
+        .labels
+        .insert(names::LABEL_OWNER.into(), "ffffffff".into());
+    let mut unknown = original.clone();
+    unknown.labels.remove(names::LABEL_OWNER);
+    for (inventory, exact) in [
+        (vec![&foreign], false),
+        (vec![&renamed], false),
+        (vec![&unknown], false),
+        (vec![&original, &renamed], false),
+        (vec![&original], true),
+    ] {
+        let fake = FakeProvider::new();
+        let hub = test_support::managed_work_hub(at.dir.path(), Arc::clone(&store), fake.clone())
+            .unwrap();
+        let retry = hub
+            .reserve_archive(agent, 1, u64::MAX, false)
+            .unwrap()
+            .unwrap();
+        assert!(hub.fleet.view(&hex).is_none());
+        for &machine in &inventory {
+            fake.insert_machine(machine.clone());
+        }
+        let result = hub
+            .recall_archive(&retry, || true, &BootReporter::none())
+            .await;
+        assert!(fake.calls_matching("Destroy(").is_empty());
+        if exact {
+            result.unwrap();
+            assert_eq!(fake.calls_matching("CancelGeneration(").len(), 1);
+            assert!(fake.machine(&original.name).is_none());
+            assert!(!hub.is_placed(agent));
+        } else {
+            assert!(result.is_err());
+            assert!(fake.calls_matching("CancelGeneration(").is_empty());
+            assert!(inventory.iter().all(|m| fake.machine(&m.name).is_some()));
+            assert!(hub.is_placed(agent));
+        }
+    }
+}
