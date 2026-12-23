@@ -56,6 +56,7 @@ mod revive;
 mod routes;
 mod settings;
 mod teardown;
+pub(crate) use teardown::ArchiveSource;
 mod unkept;
 mod update;
 mod usage;
