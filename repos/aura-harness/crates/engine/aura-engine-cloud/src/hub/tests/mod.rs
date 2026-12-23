@@ -13,7 +13,10 @@ use aura_engine::{MessageKind, RemoteMail, RemoteRouter, ThreadId};
 use aura_store_db::RocksStore;
 
 pub(super) fn hub() -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir) {
-    let dir = tempfile::tempdir().expect("tempdir");
+    hub_in(tempfile::tempdir().expect("tempdir"))
+}
+
+fn hub_in(dir: tempfile::TempDir) -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir) {
     let store: Arc<dyn Store> =
         Arc::new(RocksStore::open(dir.path().join("db"), false).expect("open"));
     let fake = FakeProvider::new();
