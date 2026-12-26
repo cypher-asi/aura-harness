@@ -98,7 +98,15 @@ pub(in crate::routes) async fn selected(store: &BlobStore) -> Result<BuildSnapsh
     receipt(store, layout, &head.sha256).await
 }
 
-/// The grant, not the moving head, approves this immutable CI capture.
+/// Only a promoted current-generation image can seed a new automatic runner.
+pub(super) async fn promoted(store: &BlobStore) -> Result<BuildSnapshot, Error> {
+    let head: Head = read(store, &CURRENT.main())
+        .await?
+        .ok_or(Error::NoRelease)?;
+    approved(store, &head.sha256).await
+}
+
+/// The stored pin, not the moving head, approves this immutable CI capture.
 /// Never consult pending builds or the legacy staging namespace.
 pub(super) async fn approved(store: &BlobStore, pin: &str) -> Result<BuildSnapshot, Error> {
     receipt(store, CURRENT, pin).await

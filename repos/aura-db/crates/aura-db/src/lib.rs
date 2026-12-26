@@ -81,7 +81,7 @@ pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };
 pub use rows::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table};
-pub use runner_slots::{runner_slots, RunnerSlot};
+pub use runner_slots::{runner_slots, AutomaticRunner, RunnerSlot};
 pub use signin::{ensure_personal_org, find_personal_org};
 pub use tenant::{members, org, Member, Org, Tenant, TenantTx};
 pub use url::DatabaseUrl;

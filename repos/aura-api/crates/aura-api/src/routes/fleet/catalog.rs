@@ -33,12 +33,18 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Unique<T> {
     }
 }
 
-fn approved_pin(selection: FleetSelection) -> Result<String, Error> {
+fn approved_pin(selection: FleetSelection) -> Result<Option<String>, Error> {
     match selection {
+        FleetSelection::Automatic => Ok(None),
         FleetSelection::Missing => Err(Error::Managed(Reason::GrantMissing)),
         FleetSelection::Conflict => Err(Error::Managed(Reason::GrantConflict)),
-        FleetSelection::Selected(pin) => Ok(pin),
+        FleetSelection::Selected(pin) => Ok(Some(pin)),
     }
+}
+
+pub(super) enum Policy {
+    Explicit(Catalog),
+    Automatic(Vec<aura_db::AutomaticRunner>),
 }
 
 /// Only for privileged runners. No release source can grant capacity.
@@ -47,15 +53,20 @@ pub(super) async fn for_pool(
     db: &aura_db::PgPool,
     account: Tenant,
     github_id: u64,
-) -> Result<Catalog, Error> {
+) -> Result<Policy, Error> {
     let github_id = i64::try_from(github_id).map_err(|_| Error::Fleet)?;
     let pin = {
         let mut tx = TenantTx::begin(db, account).await?;
-        let pin = approved_pin(aura_db::fleet_selection(&mut tx, Some(github_id)).await?)?;
+        let Some(pin) = approved_pin(aura_db::fleet_selection(&mut tx, Some(github_id)).await?)?
+        else {
+            return Ok(Policy::Automatic(
+                aura_db::RunnerSlot::assignments(&mut tx, github_id).await?,
+            ));
+        };
         if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
             return channel
                 .enabled
-                .then_some(Catalog::Main(channel))
+                .then_some(Policy::Explicit(Catalog::Main(channel)))
                 .ok_or(Error::Managed(Reason::ChannelDisabled));
         }
         pin
@@ -67,6 +78,26 @@ pub(super) async fn for_pool(
     tokio::time::timeout(std::time::Duration::from_secs(3), fixed(store, &pin))
         .await
         .map_err(|_| Error::NoRelease)?
+        .map(Policy::Explicit)
+}
+
+pub(super) async fn automatic_image(
+    state: &AppState,
+    pin: Option<&str>,
+) -> Result<crate::cloud_hubs::boxd::BuildSnapshot, Error> {
+    let store = state
+        .uploads
+        .as_deref()
+        .ok_or(Error::Managed(Reason::ReceiptInvalid))?;
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        match pin {
+            Some(pin) => super::images::approved(store, pin).await,
+            None => super::images::promoted(store).await,
+        }
+    })
+    .await
+    .map_err(|_| Error::NoRelease)?
+    .map_err(|_| Error::Managed(Reason::ReceiptInvalid))
 }
 
 /// A configured private receipt takes precedence, even when invalid.

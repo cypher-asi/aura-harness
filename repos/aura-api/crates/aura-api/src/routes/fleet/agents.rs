@@ -87,7 +87,7 @@ async fn append_runners(state: &AppState, tenant: Tenant, slots: &mut Slots) -> 
     // A missing or inconsistent runner policy grants no visibility, but
     // cannot revoke access to the account's own agents.
     if let Ok(policy) = catalog::for_pool(state, db, tenant, link.github_user_id).await {
-        managed::pool::append_inventory(db, tenant, &link, &policy, slots).await?;
+        managed::pool::append_inventory(state, db, tenant, &link, policy, slots).await?;
     }
     Ok(())
 }

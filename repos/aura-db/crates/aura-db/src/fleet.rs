@@ -1,4 +1,4 @@
-//! Fleet releases are selected by operator-issued grants, never a device.
+//! Operator policy takes precedence over automatic CI selection.
 use crate::{queries, tenant::failed, DbError, Tenant, TenantTx};
 use std::collections::BTreeMap;
 
@@ -17,12 +17,14 @@ pub async fn fleet_pin(
 ) -> Result<Option<String>, DbError> {
     Ok(match fleet_selection(tx, github_id).await? {
         FleetSelection::Selected(pin) => Some(pin),
-        FleetSelection::Missing | FleetSelection::Conflict => None,
+        FleetSelection::Automatic | FleetSelection::Missing | FleetSelection::Conflict => None,
     })
 }
 
 /// Inventory decision, not permission to launch. Never log the selected pin.
 pub enum FleetSelection {
+    /// Linked account with no operator policy. Not authorization to launch.
+    Automatic,
     /// No enabled grant applies to this account and link.
     Missing,
     /// Eligible grants disagree.
@@ -40,14 +42,19 @@ pub async fn fleet_selection(
     github_id: Option<i64>,
 ) -> Result<FleetSelection, DbError> {
     let tenant = tx.tenant();
-    let pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
+    let pins = sqlx::query_scalar::<_, Option<String>>(queries::FLEET_PINS)
         .bind(tenant.org_id)
         .bind(tenant.user_id)
         .bind(github_id)
         .fetch_all(tx.conn())
         .await
         .map_err(|e| failed("select fleet release", &e))?;
-    Ok(select_pin(pins))
+    // Ineligible rows contribute a single NULL. Three distinct results
+    // suffice to detect two conflicting pins even in its presence.
+    if pins.is_empty() && github_id.is_some_and(|id| id > 0) {
+        return Ok(FleetSelection::Automatic);
+    }
+    Ok(select_pin(pins.into_iter().flatten().collect()))
 }
 
 fn select_pin(mut pins: Vec<String>) -> FleetSelection {

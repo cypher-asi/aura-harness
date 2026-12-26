@@ -19,6 +19,7 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "note_objects",
     "runner_grants",
     "runner_bindings",
+    "automatic_runners",
     "agent_grants",
     "account_vms",
     "vm_slot_grants",
@@ -264,8 +265,20 @@ pub(crate) const BIND_RUNNER: &str = "INSERT INTO runner_bindings \
      ON CONFLICT DO NOTHING";
 
 /// Runner policy must not depend on obsolete agent grants.
-pub(crate) const FLEET_PINS: &str = "SELECT DISTINCT release_sha FROM runner_grants \
-    WHERE org_id = $1 AND user_id = $2 AND enabled AND github_id = $3 LIMIT 2";
+pub(crate) const FLEET_PINS: &str = "SELECT DISTINCT
+    CASE WHEN enabled AND github_id = $3 THEN release_sha END FROM runner_grants
+    WHERE org_id = $1 AND user_id = $2 LIMIT 3";
+
+pub(crate) const AUTOMATIC_RUNNERS: &str = "SELECT nonce, owner_login, target, release_sha,
+    snapshot, repo_id, repo_name, enabled AND github_id = $3 FROM automatic_runners
+    WHERE org_id = $1 AND user_id = $2 AND NOT EXISTS
+    (SELECT 1 FROM runner_grants WHERE org_id = $1 AND user_id = $2)";
+
+pub(crate) const BIND_AUTOMATIC: &str = "INSERT INTO automatic_runners
+    (org_id, user_id, nonce, github_id, owner_login, target, release_sha, snapshot, repo_id, repo_name)
+    SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 WHERE NOT EXISTS
+    (SELECT 1 FROM runner_grants WHERE org_id = $1 AND user_id = $2)
+    ON CONFLICT DO NOTHING";
 
 pub(crate) const FLEET_CHANNEL: &str = "SELECT holder, instance_id, enabled FROM fleet_channels \
     WHERE org_id = $1 AND user_id = $2 AND pin = $3";
@@ -371,6 +384,8 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("UNSTORE_NOTE_OBJECTS", UNSTORE_NOTE_OBJECTS),
     ("RUNNER_SLOTS", RUNNER_SLOTS),
     ("BIND_RUNNER", BIND_RUNNER),
+    ("AUTOMATIC_RUNNERS", AUTOMATIC_RUNNERS),
+    ("BIND_AUTOMATIC", BIND_AUTOMATIC),
     ("FLEET_PINS", FLEET_PINS),
     ("FLEET_CHANNEL", FLEET_CHANNEL),
     ("FLEET_VERSIONS", FLEET_VERSIONS),
