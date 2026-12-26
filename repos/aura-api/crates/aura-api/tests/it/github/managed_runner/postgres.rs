@@ -157,12 +157,6 @@ async fn approved_capture_without_private_receipt() {
     let (world, boxd) = with_store(false, false, Some(pool.clone()), Some(store)).await;
     world.linked(ALL, "write").await;
     published::publish_main(&blob, &boxd);
-    let before = boxd.calls();
-    assert_eq!(
-        world.post_json(MANAGED, &prepare()).await.json(),
-        refusal("grant_missing")
-    );
-    assert_eq!(boxd.calls(), before);
     approve_snapshots(&pool, SHA, &published::capture(1).id).await;
     guest(&boxd, &name(), "fake:2", &prepare());
     for _ in 0..2 {
@@ -178,4 +172,99 @@ async fn approved_capture_without_private_receipt() {
     );
     pool.close().await;
     scratch.close().await;
+}
+
+#[tokio::test]
+async fn no_grant_requires_live_access_and_pins_the_promoted_image() {
+    let Some(scratch) = Scratch::open().await else {
+        return;
+    };
+    let pool = aura_db::connect(&scratch.config).await.unwrap();
+    aura_db::migrate(&pool).await.unwrap();
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    let (world, boxd) = with_store(false, false, Some(pool.clone()), Some(store)).await;
+    world.linked(ALL, "read").await;
+    let tenant = aura_db::ensure_personal_org(&pool, USER).await.unwrap();
+    published::publish_main(&blob, &boxd);
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.json(),
+        refusal("github_access")
+    );
+    let mut tx = TenantTx::begin(&pool, tenant).await.unwrap();
+    assert!(aura_db::RunnerSlot::assignments(&mut tx, 7)
+        .await
+        .unwrap()
+        .is_empty());
+    tx.commit().await.unwrap();
+    world.fake.set_role("acme/app", "octo", 7, "write");
+    blob.kept
+        .lock()
+        .unwrap()
+        .objects
+        .remove("/cloud-images/v2/main.json");
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.status,
+        StatusCode::FORBIDDEN
+    );
+    published::publish_main(&blob, &boxd);
+    check_automatic(&world, &boxd, &blob, tenant).await;
+    pool.close().await;
+    scratch.close().await;
+}
+
+async fn check_renewal(world: &World, boxd: &FakeBoxd, slot: &str) {
+    let receipt = {
+        let mut state = boxd.state();
+        let mut reply: Value = serde_json::from_str(state.queue_reply.as_ref().unwrap()).unwrap();
+        reply["lease"] =
+            json!({"owner":format!("runner:{slot}"),"epoch":1,"expires_at":"2099-01-01T00:00:00Z"});
+        state.queue_reply = Some(reply.to_string());
+        let (_, bytes) = state
+            .stdins
+            .iter()
+            .find(|(cmd, _)| cmd.contains("cat > /var/lib/aura/runner.receipt"))
+            .unwrap();
+        String::from_utf8(bytes.clone()).unwrap()
+    };
+    for (role, status) in [("write", StatusCode::OK), ("read", StatusCode::FORBIDDEN)] {
+        world.fake.set_role("acme/app", "octo", 7, role);
+        let answer = world
+            .send(
+                "POST",
+                "/v1/cloud/fleet/runner/renew",
+                false,
+                Some(("text/plain", receipt.clone())),
+            )
+            .await;
+        assert_eq!(answer.status, status, "{}", answer.text);
+    }
+}
+
+async fn check_automatic(world: &World, boxd: &FakeBoxd, blob: &FakeBlob, tenant: aura_db::Tenant) {
+    let key = format!("runner:{}:{}:11:main", tenant.org_id, tenant.user_id);
+    let slot = slot_name("acme/app", &blake3::hash(key.as_bytes()).to_hex()[..8]);
+    guest(boxd, &slot, "fake:2", &prepare());
+    for _ in 0..2 {
+        let answer = world.post_json(MANAGED, &prepare()).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        assert_eq!(answer.json()["name"], slot);
+        published::publish(blob, boxd, 2, &"d".repeat(64), &"e".repeat(16));
+    }
+    assert_eq!(
+        boxd.calls()
+            .iter()
+            .filter(|c| c.starts_with("CreateVm"))
+            .count(),
+        1
+    );
+    let list = json!({"action":"list","name":""});
+    assert_eq!(
+        world.post_json(FLEET, &list).await.json()["machines"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    check_renewal(world, boxd, &slot).await;
 }

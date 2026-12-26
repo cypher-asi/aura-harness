@@ -115,6 +115,51 @@ fn pick(
         }))
 }
 
+async fn automatic(
+    state: &AppState,
+    account: Tenant,
+    github_id: u64,
+    request: &Request,
+    rows: Vec<aura_db::AutomaticRunner>,
+    id: i64,
+    repo: &str,
+) -> Result<(RunnerSlot, Catalog), Error> {
+    for row in rows {
+        let slot = row.slot;
+        if let Some((key, name)) = &slot.repository {
+            if *key == id && slot.target == request.target {
+                if !row.eligible || name != repo {
+                    return Err(Error::Managed(Reason::Binding));
+                }
+                let image = catalog::automatic_image(state, Some(slot.pin())).await?;
+                return Ok((slot, Catalog::Image(image)));
+            }
+        }
+    }
+    if request.action != "prepare" {
+        return Err(Error::Managed(Reason::Binding));
+    }
+    let owner = repo.split_once('/').ok_or(Error::Fleet)?.0;
+    let image = catalog::automatic_image(state, None).await?;
+    // This is a name, not a credential. The unique insert and provider
+    // occupancy check both fail closed on collision.
+    let key = format!(
+        "runner:{}:{}:{id}:{}",
+        account.org_id, account.user_id, request.target
+    );
+    let nonce = blake3::hash(key.as_bytes()).to_hex()[..8].to_owned();
+    let slot = RunnerSlot::automatic(
+        account,
+        i64::try_from(github_id).map_err(|_| Error::Fleet)?,
+        nonce,
+        owner.into(),
+        request.target.clone(),
+        image.sha256.clone(),
+        image.snapshot.id.clone(),
+    );
+    Ok((slot, Catalog::Image(image)))
+}
+
 pub(super) async fn candidate<'a>(
     state: &'a AppState,
     hubs: &CloudHubs,
@@ -126,15 +171,9 @@ pub(super) async fn candidate<'a>(
         .runner_pool
         .as_ref()
         .ok_or(Error::Managed(Reason::PoolMissing))?;
-    let catalog = catalog::for_pool(state, database, account, link.github_user_id)
-        .await
-        .map_err(|e| Reason::Enrollment.classify(e))?;
-    let rows = capacity(database, account, link, &catalog)
-        .await
-        .map_err(|e| Reason::Enrollment.classify(e))?;
-    let id = i64::try_from(request.repository_id).map_err(|_| Error::Managed(Reason::Request))?;
     let repo = request.repository.to_ascii_lowercase();
-    let grant = pick(rows, request, id, &repo)?;
+    let (grant, catalog) = select_slot(state, database, account, link, request, &repo).await?;
+    let id = i64::try_from(request.repository_id).map_err(|_| Error::Managed(Reason::Request))?;
     let name = machine(&repo, &grant);
     catalog.check_slot(&name, &grant.snapshot)?;
     let release = if grant.repository.is_some() {
@@ -163,21 +202,72 @@ pub(super) async fn candidate<'a>(
 }
 
 pub(in crate::routes::fleet) async fn append_inventory(
+    state: &AppState,
     database: &PgPool,
     account: Tenant,
     link: &GithubLink,
-    catalog: &Catalog,
+    policy: catalog::Policy,
     slots: &mut Slots,
-) -> Result<bool, Error> {
-    let rows = capacity(database, account, link, catalog).await?;
-    let enrolled = !rows.is_empty();
-    for row in rows {
-        if let Some((id, repo)) = &row.repository {
-            let name = machine(repo, &row);
-            catalog.check_slot(&name, &row.snapshot)?;
-            let release = catalog.installed(&name)?;
-            add(slots, &row, *id, name, link.github_user_id, &release)?;
+) -> Result<(), Error> {
+    match policy {
+        catalog::Policy::Explicit(catalog) => {
+            for row in capacity(database, account, link, &catalog).await? {
+                append(slots, &row, &catalog, link.github_user_id)?;
+            }
+        }
+        catalog::Policy::Automatic(rows) => {
+            for row in rows.into_iter().filter(|row| row.eligible) {
+                // An unavailable image cannot hide the caller's other roles.
+                if let Ok(image) = catalog::automatic_image(state, Some(row.slot.pin())).await {
+                    append(
+                        slots,
+                        &row.slot,
+                        &Catalog::Image(image),
+                        link.github_user_id,
+                    )?;
+                }
+            }
         }
     }
-    Ok(enrolled)
+    Ok(())
+}
+
+fn append(
+    slots: &mut Slots,
+    row: &RunnerSlot,
+    catalog: &Catalog,
+    github_id: u64,
+) -> Result<(), Error> {
+    if let Some((id, repo)) = &row.repository {
+        let name = machine(repo, row);
+        catalog.check_slot(&name, &row.snapshot)?;
+        let release = catalog.installed(&name)?;
+        add(slots, row, *id, name, github_id, &release)?;
+    }
+    Ok(())
+}
+
+async fn select_slot(
+    state: &AppState,
+    database: &PgPool,
+    account: Tenant,
+    link: &GithubLink,
+    request: &Request,
+    repo: &str,
+) -> Result<(RunnerSlot, Catalog), Error> {
+    let policy = catalog::for_pool(state, database, account, link.github_user_id)
+        .await
+        .map_err(|e| Reason::Enrollment.classify(e))?;
+    let id = i64::try_from(request.repository_id).map_err(|_| Error::Managed(Reason::Request))?;
+    match policy {
+        catalog::Policy::Explicit(catalog) => {
+            let rows = capacity(database, account, link, &catalog)
+                .await
+                .map_err(|e| Reason::Enrollment.classify(e))?;
+            Ok((pick(rows, request, id, repo)?, catalog))
+        }
+        catalog::Policy::Automatic(rows) => {
+            automatic(state, account, link.github_user_id, request, rows, id, repo).await
+        }
+    }
 }

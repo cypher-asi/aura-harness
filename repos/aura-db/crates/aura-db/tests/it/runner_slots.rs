@@ -92,3 +92,82 @@ async fn verify_immutable(db: &TestDb, tenant: Tenant) {
         .unwrap();
     assert!(grant.repository.is_some());
 }
+
+#[tokio::test]
+async fn automatic_assignments_are_scoped_immutable_and_revocable() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let tenant = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "two").await.unwrap();
+    let candidate = RunnerSlot::automatic(
+        tenant,
+        7,
+        "abcdef00".into(),
+        "acme".into(),
+        "main".into(),
+        "a".repeat(64),
+        "clean".into(),
+    );
+    let mut second = candidate.clone();
+    second.nonce = "abcdef01".into();
+    let (a, b) = tokio::join!(
+        claim(&db.app, tenant, &candidate, 1),
+        claim(&db.app, tenant, &second, 1)
+    );
+    assert_ne!(a, b);
+    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
+    assert!(RunnerSlot::assignments(&mut tx, 7)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(!candidate.bind(&mut tx, 2, "acme/repo2").await.unwrap());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM automatic_runners")
+            .fetch_one(tx.raw())
+            .await
+            .unwrap(),
+        0
+    );
+    tx.commit().await.unwrap();
+    verify_revocation(&db, tenant).await;
+    assert!(!claim(&db.app, tenant, &second, 1).await);
+    db.close().await;
+}
+
+async fn verify_revocation(db: &TestDb, tenant: Tenant) {
+    let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    assert!(RunnerSlot::assignments(&mut tx, 7).await.unwrap()[0].eligible);
+    assert!(!RunnerSlot::assignments(&mut tx, 8).await.unwrap()[0].eligible);
+    for sql in [
+        "UPDATE automatic_runners SET enabled=false",
+        "DELETE FROM automatic_runners",
+    ] {
+        assert_eq!(
+            sqlx::query(sql)
+                .execute(tx.raw())
+                .await
+                .unwrap()
+                .rows_affected(),
+            0
+        );
+    }
+    tx.commit().await.unwrap();
+    let mut admin = TenantTx::begin(&db.admin, tenant).await.unwrap();
+    sqlx::query("CREATE POLICY fixture_revoke ON automatic_runners FOR UPDATE USING (true)")
+        .execute(admin.raw())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE automatic_runners SET enabled=false")
+        .execute(admin.raw())
+        .await
+        .unwrap();
+    sqlx::query("DROP POLICY fixture_revoke ON automatic_runners")
+        .execute(admin.raw())
+        .await
+        .unwrap();
+    admin.commit().await.unwrap();
+    let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    assert!(!RunnerSlot::assignments(&mut tx, 7).await.unwrap()[0].eligible);
+    tx.commit().await.unwrap();
+}

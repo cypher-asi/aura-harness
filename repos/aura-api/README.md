@@ -523,9 +523,22 @@ No client can choose a VM, snapshot, release, command or secret. A deployment
 and a working GitHub App alone enable no runner.
 
 **Database-backed runner pool.** Leave `AURA_API_CLOUD_SLOTS` unset.
-Use the main channel or fixed private receipt for the approved build.
-Neither contains repositories. In a disposable
-environment the release operator approves capacity in `runner_grants`:
+When the signed-in organization and user have no `runner_grants` rows,
+a fresh `prepare` can enroll without manual approval. Membership and a
+linked GitHub identity are required. The API checks live landing and status
+access for the exact repository name and numeric ID before binding or
+writing to the provider. Only the promoted `cloud-images/v2/main.json`
+image and its checked immutable receipt qualify, not pending or legacy
+images. A missing promotion fails closed. Migration 0014 stores the digest,
+capture and repository/target in `automatic_runners` under forced RLS.
+Inventory and renewal use that pin even after main advances. Renewal also
+checks the sealed receipt, active lease and live GitHub permissions.
+An operator can set `enabled=false` on the assignment to revoke it; keep
+the row so the same repository and target cannot silently re-enroll.
+
+**Explicit policy.** Any `runner_grants` row for the account takes
+precedence over automatic enrollment, even if disabled or for another
+GitHub link. Capacity exhaustion does not fall back. To limit the pool, use
 one row per allowed machine with a globally fresh eight-hex nonce, existing
 org and user IDs, linked GitHub user ID, lower-case GitHub owner login,
 target branch, release SHA-256 or channel pin and reviewed clean snapshot (below).
@@ -543,17 +556,9 @@ then an existing private receipt for a toolchain snapshot (invalid means
 denied). Only an absent private receipt permits the CI path. Keep the approved
 receipt available across restarts. Static rosters never fall through to grants.
 
-**Enrollment refusal.** `FLEET_REFUSED` with `reason: grant_missing`
-(`no fleet release pin` in database diagnostics) means no enabled
-`runner_grants` row matched the signed-in organization, user and linked
-numeric GitHub user ID. This check precedes owner/target selection, Boxd
-and lease transfer. It does not establish why there was no match.
-Verify the account and GitHub link first. Have an authorized operator
-review the matching grants and, if approved, provision or enable capacity
-for the intended owner and branch with the reviewed release and snapshot.
-Do not change unrelated grants or create a VM manually. A new build alone
-cannot grant access. Retry preparation only after correcting enrollment.
-
+**Enrollment refusal.** `grant_missing` means explicit policy exists but
+no enabled row matches the linked GitHub ID. Check the account, link and
+operator restrictions. Do not delete policy rows to bypass a denial.
 `grant_conflict` means enabled grants disagree on the pin; align them.
 `pool_missing` requires server-side pool setup. For `channel_disabled`,
 `release_receipt` or `capture_mismatch`, check the channel, storage and
@@ -565,7 +570,7 @@ before permanently binding an enabled slot to the repository ID, name and
 target. No environment edit or redeploy is needed. Listing shows only bound
 machines. A concurrent loser can retry selection; a missing bound machine,
 rename, transfer or uncertain allocation requires operator reconciliation.
-Never recycle a binding. Additional capacity or a new owner requires new
+Never recycle a binding. Under explicit policy, extra capacity or a new owner requires new
 approved rows, not a deployment. The pool does not authorize agent launches.
 
 Run `python3 tools/runner-release/rehearse.py` from the repository root
