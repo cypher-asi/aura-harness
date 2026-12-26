@@ -1903,6 +1903,22 @@ Each step is its own PR through the queue:
 
 ### Requesting a channel handoff
 
+Choose **Run on this machine** (`/runner local`) or **Run in the cloud**
+(`/runner cloud`) once for the repository. A saved local choice starts the
+coordinator processor without consulting cloud credentials. A saved cloud
+choice reconnects rather than allocating. Neither choice replaces the Git
+lease. The legacy automatic default checks credentials only if no choice
+is saved and the runner is enabled.
+
+For managed cloud the desktop user initiates the move. No separate machine
+launch or release input is required. The account needs a GitHub link, App
+access and enabled operator capacity (see the [pool prerequisites](../../aura-api/README.md)).
+If preparation is refused, correct setup before requesting cloud again;
+the local journal and lease were not transferred. After an uncertain
+transfer check `/runner status` and Git ownership first. Reconnecting to a
+live managed owner verifies its epoch and queue page without restaging.
+Never force a second transfer or delete the journal to clear a hold.
+
 In the channel, use `/runner status`, `/runner local`, or `/runner cloud`.
 The channel coordinator can query `queue_runner` with `{}` or request a change
 with `{"cloud": false}` or `{"cloud": true}`. Channels sharing a repository

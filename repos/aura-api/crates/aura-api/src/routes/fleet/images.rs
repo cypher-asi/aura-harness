@@ -95,13 +95,23 @@ async fn write(
 
 pub(in crate::routes) async fn selected(store: &BlobStore) -> Result<BuildSnapshot, Error> {
     let (layout, head) = current_head(store).await?.ok_or(Error::NoRelease)?;
-    if !crate::config::is_sha256(&head.sha256) {
+    receipt(store, layout, &head.sha256).await
+}
+
+/// The grant, not the moving head, approves this immutable CI capture.
+/// Never consult pending builds or the legacy staging namespace.
+pub(super) async fn approved(store: &BlobStore, pin: &str) -> Result<BuildSnapshot, Error> {
+    receipt(store, CURRENT, pin).await
+}
+
+async fn receipt(store: &BlobStore, layout: Layout, pin: &str) -> Result<BuildSnapshot, Error> {
+    if !crate::config::is_sha256(pin) {
         return Err(Error::NoRelease);
     }
-    let receipt: BuildSnapshot = read(store, &layout.receipt(&head.sha256))
+    let receipt: BuildSnapshot = read(store, &layout.receipt(pin))
         .await?
         .ok_or(Error::NoRelease)?;
-    if receipt.sha256 != head.sha256
+    if receipt.sha256 != pin
         || !hex_id(&receipt.build, 16)
         || !hex_id(&receipt.commit, 40)
         || receipt.snapshot.version != 1

@@ -22,6 +22,17 @@ fn fleet(reason: Option<&str>) -> &'static str {
         Some("github_config") => "Aura API cannot use its GitHub integration. Ask the operator to check GitHub App configuration.",
         Some("account") => "Aura API could not resolve the account. Check the signed-in ZID account.",
         Some("github_link") => "Aura API requires a linked GitHub account. Check your GitHub connection in Aura.",
+        Some("grant_missing") => "Aura fleet enrollment: no enabled runner grant matched this account and linked GitHub user. Verify the GitHub link and ask the operator to check tenant grants.",
+        Some("grant_conflict") => "Aura fleet enrollment: enabled grants disagree on the release. Ask the operator to align their pins.",
+        Some("pool_missing") => "Aura API enrollment: no runner pool configured. Ask the operator to configure the pool or static roster.",
+        Some("roster_invalid") => "Aura API enrollment: invalid static roster. Ask the operator to validate slot names and labels.",
+        Some("roster_missing") => "Aura API enrollment: no static slots for this account. Check the account and ask the operator to review the roster.",
+        Some("channel_disabled") => "Aura fleet release: the approved channel is disabled. Ask the operator to review the grant pin and channel status.",
+        Some("release_receipt") => "Aura fleet release: could not verify the pinned build. Ask the operator to check receipt storage and the approved digest.",
+        Some("capture_mismatch") => "Aura fleet release: grant snapshot differs from the approved build capture. Ask the operator to reconcile the pins.",
+        Some("snapshot_check") => "Aura API could not check the Boxd snapshot. Ask the operator to inspect snapshot access and any reservation before retrying.",
+        Some("snapshot_not_ready") => "Aura API could not verify Boxd restore readiness. Ask the operator to check the first capture and any allocated VM before retrying.",
+        Some("boxd_permission") => "Boxd denied a runner provisioning operation. Ask the operator to check fleet service permissions and reservation state before retrying.",
         Some("enrollment") => "Aura fleet could not verify runner enrollment. Ask the operator to check the roster or runner pool configuration.",
         Some("binding") => "Aura fleet could not verify the runner binding. Check enrollment for this repository and target branch.",
         Some("capacity") => "Aura fleet found no eligible runner slot. Ask the operator to check granted capacity for this repository and branch.",
@@ -53,28 +64,38 @@ fn advice(status: u16, error: Option<&Envelope>) -> &'static str {
         (503, "HUB_RELEASE_UNAVAILABLE") => "Aura API: HUB_RELEASE_UNAVAILABLE. Ask the operator to check the published runner build.",
         (503, "DATABASE_UNAVAILABLE") => "Aura API: DATABASE_UNAVAILABLE. Ask the operator to check database connectivity.",
         (500, "DATABASE_ERROR") => "Aura API: DATABASE_ERROR. Ask the operator to inspect the database failure.",
-        _ => "Aura API returned an unrecognized runner response. Share this reference with support and check queue ownership before another switch.",
+        _ => "Received an unrecognized runner response on the Aura API route. Share this reference with support and check queue ownership before another switch.",
     }
 }
 
-pub(super) fn failure(trace: Uuid, status: Option<u16>, advice: &'static str) -> CloudError {
+pub(super) fn failure(
+    trace: Uuid,
+    operation: &str,
+    status: Option<u16>,
+    advice: &'static str,
+) -> CloudError {
     let response = status.map_or_else(|| "no response".into(), |code| format!("HTTP {code}"));
     CloudError::ManagedRunner(format!(
-        "Managed runner ({response}): {advice} Trace: {}",
+        "Managed runner {operation} ({response}): {advice} Trace: {}",
         trace.simple()
     ))
 }
 
 pub(super) fn invalid_stage(trace: Uuid) -> CloudError {
-    failure(trace, Some(200), "Could not verify the managed runner staging acknowledgement. Check the Git queue owner and compare the staged queue with the local journal before another switch.")
+    failure(trace, "stage", Some(200), "Could not verify the managed runner staging acknowledgement. Check the Git queue owner and compare the staged queue with the local journal before another switch.")
 }
 
-pub(super) fn invalid(trace: Uuid) -> CloudError {
-    failure(trace, Some(200), "Aura API returned an unverifiable runner, queue or lease. Check the current Git owner and share this reference with support.")
+pub(super) fn invalid(trace: Uuid, operation: &str) -> CloudError {
+    failure(trace, operation, Some(200), "Aura API returned an unverifiable runner, queue or lease. Check the current Git owner and share this reference with support.")
 }
 
 impl ManagedProvider {
-    pub(super) async fn candidate_refusal(&self, response: Response, trace: Uuid) -> CloudError {
+    pub(super) async fn candidate_refusal(
+        &self,
+        response: Response,
+        trace: Uuid,
+        operation: &str,
+    ) -> CloudError {
         let status = response.status().as_u16();
         let error = if matches!(status, 401 | 403 | 500 | 503) {
             self.read_json::<Envelope>("refusal", response, MAX_REFUSAL_BYTES)
@@ -83,6 +104,11 @@ impl ManagedProvider {
         } else {
             None
         };
-        failure(trace, Some(status), advice(status, error.as_ref()))
+        failure(
+            trace,
+            operation,
+            Some(status),
+            advice(status, error.as_ref()),
+        )
     }
 }

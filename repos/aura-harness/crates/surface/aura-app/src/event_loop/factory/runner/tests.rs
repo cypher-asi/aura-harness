@@ -9,7 +9,8 @@ pub(super) fn hook_in(dir: &std::path::Path) -> (RunnerHook, RepoPaths) {
         enabled: true,
         ..QueueRunnerConfig::default()
     };
-    (RunnerHook::new(config, &repo, None), repo)
+    let cloud = !repo.queue_dir().join(local::FILE).exists();
+    (RunnerHook::new(config, &repo, None, cloud), repo)
 }
 
 fn hook() -> (RunnerHook, RepoPaths) {
@@ -403,4 +404,22 @@ fn recovery_is_held_without_consuming_a_retry() {
     let ladder = Ladder::default();
     assert!(hook.turnover_held(&facts, &ladder));
     assert!(!hook.ladder_path.exists());
+}
+
+#[tokio::test]
+async fn restart_uses_one_placement_without_cloud_setup_or_a_second_processor() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, repo) = hook_in(dir.path());
+    let never = || async { panic!("must not read cloud credentials") };
+    assert!(!switch::initial_cloud(&repo, false, never).await);
+    for cloud in [true, false, true] {
+        switch::save_preference(&repo, cloud).await.unwrap();
+        let selected = switch::initial_cloud(&repo, !cloud, never).await;
+        assert_eq!(selected, cloud);
+        let hook = RunnerHook::new(QueueRunnerConfig::default(), &repo, None, selected);
+        let (calls, start) = counted();
+        hook.start_processor_when_local(start);
+        assert_eq!(calls.load(Ordering::SeqCst), usize::from(!cloud));
+        assert_eq!(hook.local_token().is_cancelled(), !cloud);
+    }
 }

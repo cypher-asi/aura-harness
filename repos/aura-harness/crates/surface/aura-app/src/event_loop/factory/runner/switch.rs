@@ -12,6 +12,19 @@ const PREFERENCE: &str = "merge-queue.placement";
 /// Longest a move to the cloud holds the local queue for its run to end.
 pub(in crate::event_loop::factory) const DRAIN: Duration = Duration::from_secs(600);
 
+/// A saved placement never waits on the integration store. Only a new
+/// queue with the legacy automatic runner enabled needs a key lookup.
+pub(super) async fn initial_cloud<F: std::future::Future<Output = bool>>(
+    repo: &RepoPaths,
+    enabled: bool,
+    configured: impl FnOnce() -> F,
+) -> bool {
+    match saved_cloud(repo).await {
+        Some(cloud) => cloud,
+        None => enabled && configured().await,
+    }
+}
+
 /// The saved choice: local while main's `merge-queue.local` marker
 /// exists (it wins, as the HOST tab's Stop writes it too), cloud when an
 /// explicit request saved it, else `None`: the settings decide.
