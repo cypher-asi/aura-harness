@@ -150,7 +150,7 @@ async fn an_uploaded_binary_is_started_once_installed() {
     };
     assert!(position("install -m 0755 /tmp/aura") < position(CHECK_BINARY));
     assert!(position(CHECK_BINARY) < position(CHECK_PROTOCOL));
-    assert!(position(CHECK_PROTOCOL) < position("nohup aura run"));
+    assert!(position(CHECK_PROTOCOL) < position("install_service aura-node.service"));
 }
 
 #[tokio::test]
@@ -191,7 +191,10 @@ async fn a_binary_older_than_the_hub_never_becomes_the_base() {
             assert!(message.contains(&part), "{part} missing from: {message}");
         }
         assert!(fake.machine_names().is_empty(), "builder destroyed");
-        assert!(!fake.calls().iter().any(|c| c.contains("nohup aura run")));
+        assert!(!fake
+            .calls()
+            .iter()
+            .any(|c| c.contains("install_service aura-node.service")));
         assert!(fake.calls_matching("SaveSnapshot(").is_empty());
         assert_eq!(
             ledger.events("0://cloud/project/base"),

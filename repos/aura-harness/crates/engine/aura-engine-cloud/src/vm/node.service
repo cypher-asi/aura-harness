@@ -1,0 +1,31 @@
+[Unit]
+Description=aura node
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=$user
+WorkingDirectory=$home
+Environment=HOME=$home
+Environment=USER=$user
+Environment=SHELL=/bin/bash
+Environment=LANG=C.UTF-8
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+Environment=REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+EnvironmentFile=/etc/aura/machine.env
+LogsDirectory=aura
+ExecStartPre=-/bin/mv -f /var/log/aura/node.log /var/log/aura/node.log.1
+ExecStart=/usr/local/bin/aura run --ui none
+StandardInput=null
+StandardOutput=append:/var/log/aura/node.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NotifyAccess=main
+
+[Install]
+WantedBy=multi-user.target

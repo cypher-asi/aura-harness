@@ -115,9 +115,8 @@ pub fn install_hub_unit_script() -> String {
          for g in sudo wheel admin; do sudo gpasswd -d {HUB_USER} \"$g\" >/dev/null 2>&1 || true; done; \
          sudo rm -f /etc/sudoers.d/{HUB_USER}; \
          sudo install -d -o {HUB_USER} -g {HUB_USER} -m 0700 {HUB_DATA_DIR}; \
-         unit=\"$(mktemp)\"; cat > \"$unit\"; \
-         sudo install -m 0644 \"$unit\" {HUB_UNIT_PATH}; rm -f \"$unit\"; \
-         sudo systemctl daemon-reload; sudo systemctl --quiet enable --now {HUB_UNIT_NAME}"
+         {service}install_service {HUB_UNIT_NAME}",
+        service = include_str!("../vm/service.sh")
     )
 }
 

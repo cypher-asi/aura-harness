@@ -110,10 +110,21 @@ sudo -n install -d -o "$(id -u)" -m 0700 /var/lib/aura
 /// would prevent that claim. Validate the stdin claim reply before retaining
 /// the instance, handing out credentials or probing a managed runner.
 pub(in crate::routes) fn run_node(bind: &str) -> String {
-    format!(
-        r#"export AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
-nohup /usr/local/bin/aura run --ui none </dev/null >/var/lib/aura/node.log 2>&1 &
-for i in $(seq 1 8); do test -S /var/lib/aura/node.sock && curl -q -fsS --max-time 1 http://127.0.0.1:8080/health >/dev/null && exit 0; sleep 1; done
-exit 1"#
+    // Use the harness service verbatim, but never inherit a snapshot's
+    // machine.env (especially its public bind address) on a managed VM.
+    let identity = if bind == "127.0.0.1" {
+        "EnvironmentFile=/etc/aura-runner.env\n"
+    } else {
+        ""
+    };
+    concat!(
+        "attempts=8\n",
+        include_str!("../../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/service.sh"),
+        include_str!("../../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/node.sh"),
+        include_str!("../../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/node.service"),
+        include_str!("../../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/ready.sh"),
     )
+    .replace("EnvironmentFile=/etc/aura/machine.env", &format!(
+        "{identity}UMask=0077\nEnvironment=AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace"
+    ))
 }
