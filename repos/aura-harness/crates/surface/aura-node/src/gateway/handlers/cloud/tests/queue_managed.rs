@@ -153,12 +153,11 @@ async fn refuse_unpinned_requests_and_invalid_journals_before_opening_clone() {
     assert!(!dir.path().join("merge-queue-runner.json").exists());
 }
 
-async fn transferred(dir: &std::path::Path) -> (RemoteLease, Arc<QueueRunner>) {
+async fn standby(dir: &std::path::Path) -> (RemoteLease, Arc<QueueRunner>) {
     let (clone, _) = repo(dir);
     let times = LeaseTimes::default();
     let hub = RemoteLease::new(dir.join("seed"), "origin", "hub:test", times);
     assert_eq!(hub.claim().await, Ownership::Owned);
-    hub.transfer_to(1, "runner:test").await.unwrap();
     let spec = RunnerSpec {
         repo: clone,
         work: dir.join("work"),
@@ -169,20 +168,6 @@ async fn transferred(dir: &std::path::Path) -> (RemoteLease, Arc<QueueRunner>) {
     };
     let runner = Arc::new(QueueRunner::standby(spec, None, times, 2).await.unwrap());
     (hub, runner)
-}
-
-async fn confirmed(state: &RouterState) -> Value {
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let (_, response) = managed(state, json!({"action":"probe"})).await;
-            if response["lease"]["epoch"] == 2 {
-                break response;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("runner confirmed the transferred lease")
 }
 
 async fn drain(state: &RouterState, request: &Value) {
@@ -209,9 +194,17 @@ async fn only_the_confirmed_epoch_may_drain_and_release() {
     let mut state = cloud_state(dir.path());
     state.managed_runner = ManagedMode::parse(IDENTITY);
     claim(&state);
-    let (hub, runner) = transferred(dir.path()).await;
+    let (hub, runner) = standby(dir.path()).await;
     *state.queue.lock().await = Some(Arc::clone(&runner));
-    let boot = confirmed(&state).await;
+    let (_, boot) = managed(&state, json!({"action":"probe"})).await;
+    let page =
+        json!({"action":"page", "process_id":boot["process_id"], "epoch":2, "body":{"finished":0}});
+    assert_eq!(managed(&state, page.clone()).await.0, StatusCode::CONFLICT);
+    hub.transfer_to(1, "runner:test").await.unwrap();
+    let (status, first) = managed(&state, page).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first["lease"]["epoch"], 2);
+    assert_eq!(first["result"]["owner"], "runner:test");
     let ask = |action: &str, epoch: u64| {
         json!({
             "action":action, "process_id":boot["process_id"], "epoch":epoch, "body":{"hold_secs":60}

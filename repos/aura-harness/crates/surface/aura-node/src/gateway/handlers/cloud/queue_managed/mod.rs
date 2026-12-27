@@ -168,6 +168,9 @@ async fn with_lease(
 ) -> ApiResult<(Option<LeaseRecord>, Value)> {
     let epoch = request.epoch.ok_or_else(|| bad("missing lease epoch"))?;
     let runner = slot.clone().ok_or_else(|| conflict("no staged runner"))?;
+    if request.action == "page" {
+        runner.wake_for_transfer(epoch).await;
+    }
     let lease = runner
         .confirmed_lease()
         .await
