@@ -39,6 +39,7 @@ pub(crate) fn queue_view(
         broken: None,
         paused: None,
         cleared: None,
+        lease_released: None,
         runner: None,
         live: Vec::new(),
         runner_heard: None,

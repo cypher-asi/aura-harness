@@ -37,7 +37,8 @@
 //!   at a time. [`super::MergeQueue::renewal_waited`] reads it, so the
 //!   machine's watchdog restarts a node whose renewal stalls (the node's
 //!   `queue_watchdog`) well before this cut-off.
-//! - A queue that doesn't hold the lease claims it once per [`POLL`] and
+//! - A queue that doesn't hold the lease claims it once per [`POLL`], or
+//!   at once when a release by hand freed it (`lease_release.rs`), and
 //!   starts no step. It logs the holder, with its repo, once per holder:
 //!   a renewal moves only the holder's expiry, and logging each one,
 //!   unlabelled, made two repos' queues read as one lease changing hands
@@ -92,6 +93,7 @@ impl Processor {
             }
             tokio::select! {
                 () = cancel.cancelled() => return false,
+                () = self.queue.inner.lease_freed.notified() => {}
                 () = tokio::time::sleep(POLL) => {}
             }
         }

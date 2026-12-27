@@ -22,6 +22,8 @@ pub struct QueuePage {
     /// What the processor that lands it found the last time it looked
     /// for work ([`super::ClaimNote`])
     pub claims: Option<super::ClaimNote>,
+    /// The landing lease releases made by hand, oldest first
+    pub lease_releases: Vec<crate::state::LeaseRelease>,
 }
 
 impl super::MergeQueue {
@@ -47,6 +49,7 @@ pub(super) fn with_holds(mut page: QueuePage, state: &QueueState) -> QueuePage {
     page.hold = state.broken.clone().or_else(|| state.hold.clone());
     page.paused = state.paused.clone();
     page.cleared = state.cleared.clone();
+    page.lease_releases = state.lease_releases.clone();
     page.held = page
         .hold
         .as_ref()
@@ -113,6 +116,7 @@ pub(super) fn page_of(
         paused: None,
         cleared: None,
         claims: None,
+        lease_releases: Vec::new(),
     })
 }
 

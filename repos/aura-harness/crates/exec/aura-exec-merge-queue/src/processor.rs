@@ -116,6 +116,9 @@ struct Inner {
     /// The queue as this process last read or wrote it
     seen: Mutex<QueueState>,
     wake: Notify,
+    /// A lease release by hand freed the landing lease: the processor
+    /// waiting for it claims it now ([`lease_release`])
+    lease_freed: Notify,
     events: broadcast::Sender<QueueEvent>,
     integrator: Arc<dyn Integrator>,
     limits: Limits,
@@ -162,6 +165,7 @@ impl MergeQueue {
             store,
             seen: Mutex::new(state),
             wake: Notify::new(),
+            lease_freed: Notify::new(),
             events,
             integrator,
             limits,
@@ -468,6 +472,7 @@ mod drain;
 mod import;
 mod landed;
 mod lease;
+mod lease_release;
 mod outside;
 mod page;
 #[cfg(test)]

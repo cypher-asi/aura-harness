@@ -464,9 +464,13 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
 
 mod fenced;
 mod peek;
+mod release;
 mod stale;
+mod standing;
 #[cfg(test)]
 mod tests;
 mod transfer;
 
 pub use peek::LeaseSeen;
+pub use release::Released;
+pub use standing::{release_verdict, LeaseState, Standing, STALE_AFTER};

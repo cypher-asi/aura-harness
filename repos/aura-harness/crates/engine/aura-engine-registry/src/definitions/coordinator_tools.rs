@@ -19,6 +19,8 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     "queue_unpark",
     "queue_hold",
     "queue_resume",
+    QUEUE_LEASE_TOOL_NAME,
+    QUEUE_RELEASE_LEASE_TOOL_NAME,
     "cloud_status",
     "cloud_replace",
     MEMBER_LOG_TOOL_NAME,
@@ -44,6 +46,7 @@ pub const LEAD_TOOLS: &[&str] = &[
     ASSIGN_TOOL_NAME,
     QUEUE_STATUS_TOOL_NAME,
     CHANNEL_TASKS_TOOL_NAME,
+    QUEUE_LEASE_TOOL_NAME,
     "cloud_status",
     "cloud_replace",
     MEMBER_LOG_TOOL_NAME,
@@ -61,6 +64,12 @@ pub const LEAD_TOOLS: &[&str] = &[
 
 /// A coordinator's read-only view of its channel's merge queue.
 pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
+
+/// A coordinator's read of its channel's queue's landing lease in detail.
+pub const QUEUE_LEASE_TOOL_NAME: &str = "queue_lease";
+
+/// A coordinator's release of a stale landing lease, with its reason.
+pub const QUEUE_RELEASE_LEASE_TOOL_NAME: &str = "queue_release_lease";
 
 /// Query or change the runner for the channel's merge queue.
 pub const QUEUE_RUNNER_TOOL_NAME: &str = "queue_runner";

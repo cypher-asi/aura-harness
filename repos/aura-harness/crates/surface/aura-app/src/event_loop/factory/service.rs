@@ -22,6 +22,7 @@ mod admission;
 mod coordinators;
 mod feed;
 mod journal;
+pub(crate) mod lease;
 mod open;
 mod reports;
 pub(crate) mod retarget;

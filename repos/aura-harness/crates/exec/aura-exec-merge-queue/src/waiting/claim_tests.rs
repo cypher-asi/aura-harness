@@ -65,7 +65,7 @@ fn a_runner_alive_but_not_claiming_says_why() {
                 holder: "hub:9f".to_string(),
                 until: at(20),
             },
-            "next in line, but the landing lease is held by hub:9f until 10:20 UTC (since 10:02 UTC)",
+            "next in line, but the landing lease is held by hub:9f until 10:20 UTC, free to take from 10:22 UTC unless renewed (since 10:02 UTC)",
         ),
         (
             ClaimState::LoginRefused,

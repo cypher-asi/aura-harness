@@ -87,8 +87,10 @@ impl ClaimState {
             Self::Locked => "another process holds this queue's lock".to_string(),
             Self::LockFailed { error } => format!("the queue's lock can't be taken: {error}"),
             Self::LeaseHeld { holder, until } => format!(
-                "the landing lease is held by {holder} until {} UTC",
-                until.format("%H:%M")
+                "the landing lease is held by {holder} until {} UTC, free to take from {} UTC \
+                 unless renewed",
+                until.format("%H:%M"),
+                (*until + crate::lease::LeaseTimes::default().skew).format("%H:%M")
             ),
             Self::LeaseUnknown { error } => {
                 format!("the landing lease can't be read: {error}")
@@ -199,7 +201,7 @@ mod tests {
         };
         assert_eq!(
             held.blocks().as_deref(),
-            Some("the landing lease is held by hub:x until 10:20 UTC")
+            Some("the landing lease is held by hub:x until 10:20 UTC, free to take from 10:22 UTC unless renewed")
         );
         assert_eq!(ClaimState::Stepping.blocks(), None);
         assert_eq!(ClaimState::NothingToStart.blocks(), None);

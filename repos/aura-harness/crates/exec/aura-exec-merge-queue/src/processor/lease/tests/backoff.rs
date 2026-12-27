@@ -100,6 +100,30 @@ async fn a_queue_whose_lease_another_holds_waits_and_lands_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_lease_released_by_hand_is_claimed_at_once_not_a_poll_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let integrator = Arc::new(HeldElsewhere {
+        held_for: 1,
+        claims: AtomicU32::new(0),
+        runs: AtomicU32::new(0),
+    });
+    let queue = open(dir.path(), Arc::clone(&integrator) as Arc<dyn Integrator>).await;
+    let (processor, _) = processor(&queue).await;
+    let cancel = CancellationToken::new();
+    // A release by hand freed the lease while the processor waited.
+    queue.inner.lease_freed.notify_one();
+    let started = tokio::time::Instant::now();
+
+    assert!(processor.wait_for_landing(&cancel).await);
+    assert_eq!(integrator.claims.load(Ordering::SeqCst), 2);
+    assert!(
+        started.elapsed() < super::super::POLL,
+        "claimed after {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_waiting_queue_stops_when_cancelled() {
     let dir = tempfile::tempdir().unwrap();
     let integrator = Arc::new(HeldElsewhere {

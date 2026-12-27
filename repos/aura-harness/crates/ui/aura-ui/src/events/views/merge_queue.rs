@@ -198,6 +198,10 @@ pub struct MergeQueueView {
     /// The last clear of the finished history by hand, when there was one
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared: Option<HistoryClearedView>,
+    /// The last release of the landing lease by hand (whose, by whom,
+    /// when and why), until a merge lands after it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_released: Option<String>,
     /// The repo's page on github.com (`https://github.com/owner/repo`),
     /// when its remote is there: QUEUE links each branch under it
     #[serde(default, skip_serializing_if = "Option::is_none")]

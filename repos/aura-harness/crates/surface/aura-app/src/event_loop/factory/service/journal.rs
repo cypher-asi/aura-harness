@@ -113,6 +113,31 @@ pub(super) fn acted(
     record("queue_action", fields);
 }
 
+/// `by` asked to release `repo_queue`'s landing lease for `reason`,
+/// which `done` answered.
+pub(super) fn lease_released(
+    repo_queue: &RepoQueue,
+    by: &str,
+    reason: &str,
+    done: &Result<aura_exec_merge_queue::LeaseRelease, aura_exec_merge_queue::Refused>,
+) {
+    let mut fields = json!({
+        "repo": repo_of(repo_queue),
+        "by": by,
+        "reason": text(reason),
+    });
+    match done {
+        Ok(release) => {
+            fields["outcome"] = json!("released");
+            fields["holder"] = json!(release.holder);
+            fields["epoch"] = json!(release.epoch);
+            fields["renewed_at"] = json!(release.renewed_at);
+        }
+        Err(refused) => fields["outcome"] = json!(text(&format!("refused: {}", refused.0))),
+    }
+    record("queue_lease_released", fields);
+}
+
 /// What each open queue holds now: how many wait and since when, what
 /// runs, what finished last and what its runner says.
 pub(crate) async fn queues_now() -> Vec<Value> {
