@@ -78,10 +78,10 @@ fn the_install_makes_a_private_data_folder_and_starts_the_unit() {
     assert!(script.contains(&format!(
         "sudo install -d -o {HUB_USER} -g {HUB_USER} -m 0700 {HUB_DATA_DIR}"
     )));
-    assert!(script.contains(&format!("sudo install -m 0644 \"$unit\" {HUB_UNIT_PATH}")));
+    assert!(script.contains("sudo -n install -m 0644"));
     assert!(script.contains("cat > \"$unit\""));
     assert!(!script.contains("sed"));
-    assert!(script.ends_with(&format!("enable --now {HUB_UNIT_NAME}")));
+    assert!(script.ends_with(&format!("install_service {HUB_UNIT_NAME}")));
 }
 
 #[test]

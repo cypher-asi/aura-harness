@@ -203,7 +203,9 @@ impl Selection<'_> {
             "repository_id":self.request.repository_id,"target":self.request.target,"build":self.release.build});
         // Keep all provider data out of shell syntax. No pre-existing
         // process, checkout or saved queue is eligible as a base.
-        let mut stdin = format!("{env}\n").into_bytes();
+        // Single-quoted systemd EnvironmentFile value, not shell input.
+        let identity = env.to_string().replace('\'', "\\u0027");
+        let mut stdin = format!("AURA_MANAGED_RUNNER='{identity}'\n").into_bytes();
         let sha = &self.release.sha256;
         let node = match fetch {
             Fetch::Download {
@@ -218,7 +220,9 @@ impl Selection<'_> {
             "set -eu; test ! -e /var/lib/aura/node.sock; test ! -e /workspace/queue; \
              test ! -e /var/lib/aura/merge-queue-runner.json; \
              command -v gh >/dev/null; command -v git >/dev/null; \
-             IFS= read -r AURA_MANAGED_RUNNER; export AURA_MANAGED_RUNNER; \n{node}"
+             IFS= read -r AURA_MANAGED_RUNNER; umask 077; \
+             identity=$(mktemp); printf '%s\\n' \"$AURA_MANAGED_RUNNER\" > \"$identity\"; \
+             sudo -n install -m 0600 \"$identity\" /etc/aura-runner.env; rm -f \"$identity\"; \n{node}"
         );
         self.exec(id, &start, Some(stdin), 34).await?;
         Ok(())

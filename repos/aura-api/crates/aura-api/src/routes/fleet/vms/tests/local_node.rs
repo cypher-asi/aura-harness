@@ -42,6 +42,18 @@ impl Guest {
 
     fn run(&self, script: &str, input: &[u8], limit: Duration) -> ExecOut {
         let ip = self.ip.to_string();
+        // The isolated guest has no system manager. Interpret the generated
+        // unit's fixed environment and workload, never invoke host sudo.
+        let mut script = script.to_owned();
+        if let Some((prefix, unit)) = script.split_once("attempts=8\n") {
+            let env = unit
+                .lines()
+                .find_map(|line| line.strip_prefix("Environment=AURA_LISTEN_ADDR="))
+                .unwrap();
+            let (_, ready) = unit.split_once("\nAURA_UNIT\n").unwrap();
+            script = format!("{prefix}attempts=8\nexport AURA_LISTEN_ADDR={env}\nnohup /usr/local/bin/aura run --ui none </dev/null >/var/lib/aura/node.log 2>&1 &\n{ready}")
+                .replace("systemctl is-active --quiet aura-node.service", "true");
+        }
         let script = script
             .replace("0.0.0.0:8080", &format!("{ip}:8080"))
             .replace("127.0.0.1:8080", &format!("{ip}:8080"))

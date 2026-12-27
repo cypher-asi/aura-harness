@@ -53,7 +53,7 @@ pub(super) async fn start(
         ));
     }
     let script = format!(
-        "set -u\numask 077\necho '{sha256}  /usr/local/bin/aura' | sha256sum -c --status || exit {RELEASE_MISMATCH}\nif ( {} ); then exit 0; fi\ncode=$?\ntail -n 20 /var/lib/aura/node.log 2>/dev/null\nexit $code",
+        "set -u\numask 077\necho '{sha256}  /usr/local/bin/aura' | sha256sum -c --status || exit {RELEASE_MISMATCH}\n( {} )",
         crate::routes::fleet::run_node("0.0.0.0")
     );
     let out = exec(boxd, instance, &script, None, 20).await?;

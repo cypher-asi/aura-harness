@@ -33,14 +33,14 @@ async fn placed(
                 serde_json::from_slice(stdin.unwrap_or_default()).expect("claim");
             return claimed(&claim, NODE_PROTOCOL);
         }
-        if command.contains("/health\" >/dev/null") && !command.contains("nohup") {
+        if command.contains("/health\" >/dev/null") && !command.contains("install_service") {
             let ok = a.load(Ordering::SeqCst);
             return crate::ExecOutput {
                 exit_code: if ok { 0 } else { 7 },
                 ..crate::ExecOutput::default()
             };
         }
-        if command.contains("nohup aura run") {
+        if command.contains("install_service aura-node.service") {
             r.fetch_add(1, Ordering::SeqCst);
             a.store(true, Ordering::SeqCst);
         }
@@ -107,9 +107,9 @@ async fn a_node_up_on_its_machine_gets_back_the_domain_boxd_moved() {
 async fn a_node_that_wont_start_says_why_from_its_log() {
     let (fleet, fake, _, _) = placed(false).await;
     fake.on_exec(Arc::new(|_, command, _| crate::ExecOutput {
-        exit_code: i32::from(command.contains("/health") || command.contains("nohup")),
+        exit_code: i32::from(command.contains("/health") || command.contains("install_service")),
         stdout: Vec::new(),
-        stderr: if command.contains("nohup") {
+        stderr: if command.contains("install_service") {
             b"aura node did not come up\nError: cannot open store: locked".to_vec()
         } else {
             Vec::new()

@@ -116,16 +116,13 @@ pkill -x aura || true; \
 for i in $(seq 1 30); do pgrep -x aura >/dev/null || break; sleep 1; done; \
 pkill -9 -x aura || true; while pgrep -x aura >/dev/null; do sleep 1; done";
 
-/// Starts the node unclaimed, in the background, with the machine env:
-/// through systemd on a runner machine that has the node's unit
-/// ([`crate::queue_runner::boot`]), else as a background process.
-pub const START_NODE: &str = "set -e; sudo mkdir -p /var/log/aura; sudo chown \"$(id -u)\" /var/log/aura; \
-set -a; . /etc/aura/machine.env; set +a; \
-if [ -f /etc/systemd/system/aura-node.service ] && [ -d /run/systemd/system ]; then \
-sudo systemctl start aura-node.service; \
-else nohup aura run --ui none > /var/log/aura/node.log 2>&1 < /dev/null & fi; \
-for i in $(seq 1 60); do curl -fsS \"http://127.0.0.1:${AURA_LISTEN_ADDR##*:}/health\" >/dev/null 2>&1 && exit 0; sleep 1; done; \
-echo 'aura node did not come up' >&2; df -Ph / >&2 || true; tail -n 40 /var/log/aura/node.log >&2; exit 1";
+/// Install and start the same supervised node as managed fleet launches.
+pub const START_NODE: &str = concat!(
+    include_str!("../vm/service.sh"),
+    include_str!("../vm/node.sh"),
+    include_str!("../vm/node.service"),
+    include_str!("../vm/ready.sh"),
+);
 
 /// Setup commands of the base builder, run in order as the machine's
 /// user (with `sudo` where root is needed), so the toolchains land in

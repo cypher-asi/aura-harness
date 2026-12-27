@@ -160,7 +160,6 @@ impl CloudHub {
             }
         };
         await_up(provider.as_ref(), &machine.name, BootStage::Create, boot).await?;
-        self.start_node_at_boot(&machine.name).await;
         let machine = self.sized(machine, plan.size, boot).await?;
         if self.fleet.start_node_unless_up(&machine.name).await? {
             tracing::info!(machine = %machine.name, "Started the build provider's node: it didn't answer on its machine");
