@@ -160,13 +160,18 @@ impl RunnerHook {
         let _operation = self.operation.lock().await;
         let mut view = self.current_placement();
         if let Some(to_cloud) = requested {
+            let slot = if user_requested || !to_cloud {
+                Some(self.replace_intent().await?)
+            } else {
+                None
+            };
             view.effective = "checking".into();
             view.cloud = to_cloud;
             view.handoff = "in progress".into();
             self.publish_placement(&view);
             let _submissions = self.submissions.write().await;
             let result = if to_cloud {
-                let result = self.to_cloud(job, user_requested, generation).await;
+                let result = self.to_cloud(job, slot.as_ref(), generation).await;
                 if user_requested {
                     job.queue.drain_for(Duration::ZERO);
                 }
@@ -177,24 +182,7 @@ impl RunnerHook {
                     .await
                     .map(|()| None)
             };
-            // Managed verification already read Git after the fenced page. A second
-            // status query cannot improve that proof or undo a completed switch.
-            let result = match result {
-                Ok(Some(seen)) => {
-                    view.effective = self.owner_label(&seen);
-                    Ok(())
-                }
-                other => {
-                    let observed = self.lease.seen().await;
-                    view.effective = self.effective(&observed);
-                    other.and_then(|_| {
-                        if to_cloud && !self.linked_owner(&observed) {
-                            return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
-                        }
-                        Ok(())
-                    })
-                }
-            };
+            let result = self.verify_placement(&mut view, result).await;
             let result = view.finish(job.queue.repo(), result).await;
             self.publish_placement(&view);
             self.wake.notify_one();
@@ -203,6 +191,31 @@ impl RunnerHook {
         view.effective = self.effective(&self.lease.seen().await);
         self.publish_placement(&view);
         Ok(view.line())
+    }
+
+    async fn verify_placement(
+        &self,
+        view: &mut Placement,
+        result: Result<Option<LeaseSeen>, String>,
+    ) -> Result<(), String> {
+        // Managed verification already read Git after the fenced page. A second
+        // status query cannot improve that proof or undo a completed switch.
+        match result {
+            Ok(Some(seen)) => {
+                view.effective = self.owner_label(&seen);
+                Ok(())
+            }
+            other => {
+                let observed = self.lease.seen().await;
+                view.effective = self.effective(&observed);
+                other.and_then(|_| {
+                        if view.cloud && !self.linked_owner(&observed) {
+                            return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
+                        }
+                        Ok(())
+                    })
+            }
+        }
     }
 
     fn current_placement(&self) -> Placement {
@@ -285,7 +298,7 @@ impl RunnerHook {
     async fn to_cloud(
         &self,
         job: &PollJob,
-        user_requested: bool,
+        slot: Option<&super::intent::Slot>,
         generation: u64,
     ) -> Result<Option<LeaseSeen>, String> {
         if let Some(link) = self.link.read().await.as_ref() {
@@ -294,12 +307,37 @@ impl RunnerHook {
         }
         let cloud = cloud().ok_or("cloud hub unavailable")?;
         if cloud.managed_fleet() {
-            if !user_requested {
-                return Err("only a desktop user can request a managed queue transfer".into());
-            }
-            return self.move_managed(&cloud, job, generation).await.map(Some);
+            let slot = slot.ok_or("only a desktop user can request a managed queue transfer")?;
+            return self
+                .move_managed(&cloud, job, generation, slot, None)
+                .await
+                .map(Some);
         }
         self.legacy_handoff(job, &cloud).await.map(|()| None)
+    }
+
+    pub(super) async fn retry_managed(
+        &self,
+        job: &PollJob,
+        cloud: &super::CloudHub,
+        generation: u64,
+        slot: &super::intent::Slot,
+        intent: &super::intent::Intent,
+    ) -> Result<(), String> {
+        let _submissions = self.submissions.write().await;
+        let mut view = self.current_placement();
+        view.cloud = true;
+        let result = self
+            .move_managed(cloud, job, generation, slot, Some(intent))
+            .await;
+        view.effective = match &result {
+            Ok(seen) => self.owner_label(seen),
+            Err(_) => self.effective(&self.lease.seen().await),
+        };
+        let answer = view.finish(job.queue.repo(), result.map(|_| ())).await;
+        self.publish_placement(&view);
+        self.wake.notify_one();
+        answer.map(|_| ())
     }
 
     async fn legacy_handoff(
@@ -382,86 +420,4 @@ async fn remove(path: &std::path::Path) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn forbidden_stage_leaves_cloud_requested_but_local_effective_on_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_, repo) = super::super::tests::hook_in(dir.path());
-        save_preference(&repo, true).await.unwrap();
-        let mut view = Placement {
-            cloud: true,
-            effective: "local".into(),
-            handoff: String::new(),
-        };
-        let line = view
-            .finish(&repo, Err("stage HTTP 403".into()))
-            .await
-            .unwrap_err();
-        assert!(line.contains("stage HTTP 403"));
-        view.cloud = saved_cloud(&repo).await.unwrap();
-        view.handoff.clear();
-        assert_eq!(
-            view.line(),
-            "Requested: cloud; effective: local; handoff: readiness not verified"
-        );
-    }
-
-    #[tokio::test]
-    async fn git_alone_never_confirms_or_persists_a_switch() {
-        let dir = tempfile::tempdir().unwrap();
-        let (hook, repo) = super::super::tests::hook_in(dir.path());
-        let owner = "runner:aura-queue-1234abcd-4321aaaa";
-        let seen = Ok(LeaseSeen::Live {
-            owner: owner.into(),
-            until: chrono::DateTime::<chrono::Utc>::MAX_UTC,
-        });
-        let mut view = Placement {
-            cloud: true,
-            effective: hook.effective(&seen),
-            handoff: String::new(),
-        };
-        assert!(!hook.linked_owner(&seen));
-        assert!(view.line().contains(owner));
-        assert!(view.line().contains("readiness not verified"));
-        save_preference(&repo, false).await.unwrap();
-        let line = view
-            .finish(
-                &repo,
-                Err("Git lease transferred; readiness unconfirmed".into()),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(view.line(), line);
-        assert!(line.contains("readiness unconfirmed"));
-        assert_eq!(saved_cloud(&repo).await, Some(false));
-    }
-
-    #[tokio::test]
-    async fn failed_restart_preference_does_not_reclassify_a_verified_transfer() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_, repo) = super::super::tests::hook_in(dir.path());
-        let mut view = Placement {
-            cloud: true,
-            effective: "cloud (runner:verified)".into(),
-            handoff: String::new(),
-        };
-        save_preference(&repo, false).await.unwrap();
-        let blocked = repo
-            .queue_dir()
-            .join(PREFERENCE)
-            .with_extension("placement.tmp");
-        tokio::fs::create_dir(&blocked).await.unwrap();
-        let warning = view.finish(&repo, Ok(())).await.unwrap();
-        assert!(warning.contains("runner verified at switch"));
-        assert!(warning.contains("restart preference not saved"));
-        assert!(warning.contains("do not repeat transfer"));
-        assert_eq!(view.line(), warning);
-        assert_eq!(saved_cloud(&repo).await, Some(false));
-        tokio::fs::remove_dir(blocked).await.unwrap();
-        let success = view.finish(&repo, Ok(())).await.unwrap();
-        assert!(success.ends_with("runner verified at switch"));
-        assert_eq!(saved_cloud(&repo).await, Some(true));
-    }
-}
+mod tests;

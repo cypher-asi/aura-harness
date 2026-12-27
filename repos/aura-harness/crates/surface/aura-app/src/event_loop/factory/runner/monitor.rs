@@ -15,11 +15,16 @@ impl RunnerHook {
                     () = self.run_cloud(&job) => {}
                 }
             }
-            // Local by request: only an explicit request for cloud
-            // ([`Self::switch`]) starts polling the runner again.
+            // Local until an explicit switch here or a pending desktop
+            // request from another session completes the fenced transfer.
             tokio::select! {
                 () = job.quit.cancelled() => return,
                 () = self.resume.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(5)) => {
+                    if let Err(error) = self.reconcile(&job).await {
+                        warn!(%error, "Deferred desktop handoff");
+                    }
+                }
             }
         }
     }

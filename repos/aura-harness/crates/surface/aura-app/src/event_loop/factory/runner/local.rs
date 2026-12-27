@@ -57,6 +57,10 @@ impl RunnerHook {
     pub(super) async fn stop(&self) -> String {
         self.stop_generation.fetch_add(1, Ordering::SeqCst);
         let _operation = self.operation.lock().await;
+        let _slot = match self.replace_intent().await {
+            Ok(slot) => slot,
+            Err(error) => return format!("Could not cancel pending handoff: {error}"),
+        };
         let _submissions = self.submissions.write().await;
         // A transfer with no verified link leaves the former local runner
         // stopped with its gate shut. Stop cannot reconcile that journal.

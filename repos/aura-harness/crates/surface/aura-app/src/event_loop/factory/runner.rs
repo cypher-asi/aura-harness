@@ -54,6 +54,7 @@ use tracing::{info, warn};
 
 mod facts;
 mod host;
+mod intent;
 mod ladder;
 mod live;
 mod local;
