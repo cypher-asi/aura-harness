@@ -52,7 +52,7 @@ async fn desktop(root: &Path, phase: &str) {
     let status = timeout(
         Duration::from_secs(60),
         Command::new(std::env::current_exe().unwrap())
-            .args(["intent::restart::desktop_child", "--nocapture"])
+            .args(["intent::restart_tests::desktop_child", "--nocapture"])
             .current_dir(root.join("desktop"))
             .env(PHASE, phase)
             .kill_on_drop(true)

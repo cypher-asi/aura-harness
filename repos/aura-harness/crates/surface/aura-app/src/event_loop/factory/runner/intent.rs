@@ -262,4 +262,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod restart;
+mod restart_tests;
