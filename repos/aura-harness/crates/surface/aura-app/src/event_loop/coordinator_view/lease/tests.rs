@@ -153,3 +153,26 @@ fn a_release_needs_a_reason_and_the_read_takes_no_arguments() {
     assert_eq!(release_definition().name, "queue_release_lease");
     assert_eq!(lease_definition().name, "queue_lease");
 }
+
+#[test]
+fn legacy_grant_never_reports_a_future_heartbeat_or_allows_early_release() {
+    let mut legacy = read("hub:previous", 0, 1);
+    legacy.times = LeaseTimes::default();
+    let answer = lease_json(&legacy);
+    let lease = &answer["lease"];
+    assert_eq!(lease["renewal_basis"], "unknown");
+    assert!(lease["renewed_at"].is_null());
+    assert!(lease["minutes_since_renewal"].is_null());
+    assert_eq!(lease["standing"], "live");
+    assert_eq!(answer["releasable"], false);
+    assert!(answer["why_not"]
+        .as_str()
+        .unwrap()
+        .contains("renewal time unknown"));
+    legacy.now = at(11);
+    let later = lease_json(&legacy);
+    assert_eq!(later["lease"]["renewal_basis"], "reader_ttl_estimate");
+    assert_eq!(later["releasable"], false);
+    legacy.now = at(12);
+    assert_eq!(lease_json(&legacy)["lease"]["standing"], "expired");
+}

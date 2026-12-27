@@ -121,7 +121,7 @@ impl RunnerHook {
             {
                 return Err("cloud switch cancelled".into());
             }
-            return self.defer(slot, cloud, repo, target).await;
+            return self.defer(slot, cloud.runner_account(), repo, target).await;
         }
         let local = record
             .filter(|r| r.epoch > 0 && r.expires_at > now)
@@ -174,7 +174,7 @@ impl RunnerHook {
             slot.clear().await?;
         }
         let peer = self.stage_candidate(cloud, job, &attempt, local).await?;
-        attempt.epoch = self.transfer(local, &peer).await?;
+        attempt.epoch = self.transfer(local, &peer.name).await?;
         self.publish_candidate(cloud, job, peer, &attempt, Attach::Switch)
             .await
             .map_err(|why| {
@@ -235,8 +235,8 @@ impl RunnerHook {
         self.check_switch(job, attempt)
     }
 
-    async fn transfer(&self, local: &LeaseRecord, peer: &ManagedCandidate) -> Result<u64, String> {
-        let owner = format!("runner:{}", peer.name);
+    pub(super) async fn transfer(&self, local: &LeaseRecord, name: &str) -> Result<u64, String> {
+        let owner = format!("runner:{name}");
         // Drain and the submission lock prevent any step between the CAS
         // and installing the link. A lost reply cannot authorize a second
         // writer; only restore local admission on a confirmed local lease.

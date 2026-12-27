@@ -136,13 +136,18 @@ pub(crate) async fn channel_release_lease(
 
 /// What the owners of the open entries are told of `release`.
 pub(crate) fn release_line(release: &LeaseRelease) -> String {
+    let renewal = if release.renewed_at > release.at {
+        "renewal time unknown".to_owned()
+    } else {
+        format!(
+            "estimated renewal {} UTC",
+            release.renewed_at.format("%H:%M")
+        )
+    };
     format!(
-        "Merge queue: {} released the landing lease {} held (last renewed {} UTC): {}. The next \
+        "Merge queue: {} released the landing lease {} held ({renewal}): {}. The next \
          run starts now.",
-        release.by,
-        release.holder,
-        release.renewed_at.format("%H:%M"),
-        release.reason
+        release.by, release.holder, release.reason
     )
 }
 
@@ -196,7 +201,7 @@ mod tests {
         };
         assert_eq!(
             release_line(&release),
-            "Merge queue: COO2 released the landing lease hub:5b72:32e9 held (last renewed \
+            "Merge queue: COO2 released the landing lease hub:5b72:32e9 held (estimated renewal \
              08:00 UTC): its run was cut off by a restart. The next run starts now."
         );
     }
