@@ -18,6 +18,7 @@ mod checkout;
 mod dispatch;
 mod install;
 pub(super) mod pool;
+mod readiness;
 mod roster;
 #[cfg(test)]
 mod tests;

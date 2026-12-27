@@ -7,6 +7,7 @@
 
 ##### Fixed
 
+- A runner can take one poll to observe its new Git lease. The API now waits up to 28 seconds for the first status page from that same installation before reporting an unconfirmed handoff.
 - Preparing a verified idle candidate refreshes its GitHub access. Older nodes that reject the published workspace alias can retry staging once after the API verifies and repairs an unused checkout. The installed process and lease checks stay in force.
 - A stale grant update cannot reverse revocation. Enabling orchestration preserves coordinator permissions previously granted by the operator.
 - Retried launches check the original request before resuming. Cleanup acquires a lease only if the launch is still idle. A replacement VM cannot be reclaimed with an older generation.

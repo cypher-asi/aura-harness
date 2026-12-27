@@ -24,12 +24,14 @@ async fn check_node(req: axum::extract::Request, next: Next) -> axum::response::
         .await
 }
 
-async fn setup(grant: &'static str) -> (Fixture, UnboundedReceiver<&'static str>) {
+fn setup(grant: &'static str) -> (Fixture, UnboundedReceiver<&'static str>) {
     let release = Arc::new(tokio::sync::Notify::new());
     release.notify_one();
     let (node, trace) = probe_stub("success", Arc::default(), release);
     let (tx, calls) = mpsc::unbounded_channel();
-    let app = node.layer(from_fn(check_node)).route(
+    // Only matched process routes use the node token. The anonymous
+    // capabilities lookup must reach the legacy API's ordinary 404.
+    let app = node.route_layer(from_fn(check_node)).route(
         "/v1/cloud/vms",
         post(
             move |headers: HeaderMap, Json(body): Json<Value>| async move {
@@ -57,7 +59,11 @@ async fn setup(grant: &'static str) -> (Fixture, UnboundedReceiver<&'static str>
             },
         ),
     );
-    (serve(app, calls).await, trace)
+    let dir = tempfile::tempdir().unwrap();
+    let provider = provider(&dir);
+    sign_in(&provider, "fleet-token");
+    let origin = super::super::fixture::serve(app);
+    (with_api(dir, provider, origin, calls, None), trace)
 }
 
 fn gateway_request() -> ProvisionRequest {
@@ -70,7 +76,7 @@ fn gateway_request() -> ProvisionRequest {
 
 #[tokio::test]
 async fn only_trigger_receives_the_gateway_grant() {
-    let (f, mut trace) = setup(GRANT).await;
+    let (f, mut trace) = setup(GRANT);
     let view = f.fleet.provision(gateway_request()).await.unwrap();
     assert_eq!(view.state, VmState::Ready);
     check_probe_calls(&mut trace);
@@ -78,7 +84,7 @@ async fn only_trigger_receives_the_gateway_grant() {
 
 #[tokio::test]
 async fn unusable_grant_discards_the_unpublished_slot_without_node_requests() {
-    let (mut f, mut trace) = setup("private-invalid").await;
+    let (mut f, mut trace) = setup("private-invalid");
     let err = f.fleet.provision(gateway_request()).await.unwrap_err();
     assert!(!format!("{err:?}").contains("private-invalid"));
     for expected in ["select", "bootstrap", "model", "cancel"] {

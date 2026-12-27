@@ -2,7 +2,7 @@
 //! correct clone can be refused solely because Git expands the image alias.
 //! The node still validates the checkout and live lease on the one retry.
 
-use super::{dispatch::http_status, Selection};
+use super::{dispatch::http_status, readiness, Selection};
 use crate::cloud_hubs::{BoxdError, ExecOut};
 use std::time::Duration;
 
@@ -30,17 +30,22 @@ impl Selection<'_> {
                 Duration::from_secs(42),
             )
         };
+        let started = tokio::time::Instant::now();
         let answer = send().await?;
+        let req = &self.request;
+        if pin.is_none()
+            || req.process_id.as_deref() != pin
+            || req.instance_id.as_deref() != Some(id)
+        {
+            return Ok(answer);
+        }
+        if readiness::first_page(req) {
+            return readiness::wait_for_claim(answer, started, send).await;
+        }
         // A lost response, unknown refusal, wrong owner or unpinned probe
         // can never cause a second mutating request. Only a verified device
         // may stage, and the original instance and process must still match.
-        let req = &self.request;
-        if req.action == "stage"
-            && pin.is_some()
-            && req.process_id.as_deref() == pin
-            && req.instance_id.as_deref() == Some(id)
-            && refused_before_staging(&answer)
-        {
+        if req.action == "stage" && refused_before_staging(&answer) {
             let expected = format!(
                 "https://github.com/{}.git\n{}\n",
                 req.repository, req.target
