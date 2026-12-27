@@ -83,7 +83,7 @@ fn a_hub_machine_is_created_isolated_and_private_with_its_labels() {
         size: "2x8".to_string(),
         labels: BTreeMap::from([("aura.role".to_string(), "hub".to_string())]),
     };
-    let request = create_vm_request(&vm, "org-1");
+    let request = private_machine(&vm, "org-1", None, None);
     assert_eq!(request.name, "aura-hub-x");
     assert_eq!(request.org, "org-1");
     assert!(!request.shared);

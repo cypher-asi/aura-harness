@@ -4,6 +4,27 @@ use crate::phases::tests::{refused, Fixture, BASE};
 use crate::wire::{Code, LaunchState, Next, Phase};
 
 #[tokio::test]
+async fn slow_legacy_checks_overlap_within_a_bound() {
+    use crate::fake::FakeFault;
+    use crate::store::LaunchStore;
+
+    let f = Fixture::new();
+    for ordinal in 0..12 {
+        let machine = crate::record::numbered(BASE, ordinal);
+        f.store
+            .add_legacy(ordinal, &machine, &format!("{ordinal:064x}"), None);
+    }
+    let slots = f.store.slots().await.unwrap();
+    f.provider.fail(Call::Get, FakeFault::Stall, 12);
+    tokio::select! {
+        _ = super::check_legacy(f.env(), &slots, "member") => panic!("checks should still be pending"),
+        () = f.provider.stalled() => {}
+    }
+    assert_eq!(f.provider.calls_of(Call::Get).len(), 8);
+    assert!(f.store.contents().launches.is_empty());
+}
+
+#[tokio::test]
 async fn the_first_launch_takes_slot_0_and_a_repeat_finds_it() {
     let f = Fixture::new();
     let first = f.start().await.unwrap();

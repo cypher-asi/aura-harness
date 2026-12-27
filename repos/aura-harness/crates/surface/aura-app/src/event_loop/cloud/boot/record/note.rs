@@ -138,6 +138,11 @@ impl BootRecord {
     /// Note that `stage` is in `state` now, `at` ms in. A stage begun
     /// again once it ended is a run of its own.
     fn note_stage(&mut self, stage: &'static str, state: &StageState, at: u64) {
+        // The widget clears a named wait when its step ends. Keep the
+        // journal on the same clock, including callback-driven steps.
+        if !matches!(state, StageState::Started) {
+            self.note_wait(stage, None, None, at);
+        }
         let running = self
             .stages
             .iter()

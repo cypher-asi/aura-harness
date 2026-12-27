@@ -69,13 +69,20 @@ impl CloudState {
 
 /// Start reconnecting without waiting on remote machines on the UI loop.
 pub(super) async fn begin_connection(state: &mut LoopState<'_>) -> Result<(), String> {
+    begin_reported(state, BootReporter::none()).await
+}
+
+pub(super) async fn begin_reported(
+    state: &mut LoopState<'_>,
+    boot: BootReporter,
+) -> Result<(), String> {
     if state.cloud.hub().is_some() || state.cloud.connecting() {
         return Ok(());
     }
-    let hub = prepare_hub(state, &BootReporter::none()).await?;
+    let hub = prepare_hub(state, &boot).await?;
     let keep = kept_agents(state, &hub);
     let connecting = Arc::clone(&hub);
-    let task = tokio::spawn(async move { connecting.start(&keep).await });
+    let task = tokio::spawn(async move { connecting.start_reported(&keep, &boot).await });
     state.cloud.connecting = Some(Connection {
         hub,
         task,
@@ -91,8 +98,15 @@ pub(in crate::event_loop) async fn finish_connection(
     hub: Option<Arc<CloudHub>>,
     resume_pending: bool,
 ) {
-    let Some(hub) = hub else { return };
-    install_hub(state, &hub).await;
+    if let Some(hub) = &hub {
+        install_hub(state, hub).await;
+    }
+    for pending in std::mem::take(&mut state.cloud.pending_moves) {
+        pending.resume(state, hub.as_ref()).await;
+    }
+    if hub.is_none() {
+        return;
+    }
     if !resume_pending {
         // One agent at a time, as after a restart.
         let queued: HashSet<AgentId> = state
@@ -265,14 +279,9 @@ pub(super) async fn connect(
     if let Some(hub) = state.cloud.hub() {
         return Ok(hub);
     }
-    let (boot, events) = BootReporter::channel();
-    let shown = console.pump(events);
-    let hub = console
-        .within(boot.run(BootStage::Connect, ensure_hub(state, &boot)))
-        .await;
-    drop(boot);
-    let _ = shown.await;
-    hub
+    console
+        .report(async |boot| boot.run(BootStage::Connect, ensure_hub(state, &boot)).await)
+        .await
 }
 
 /// Use the same signed client as heartbeats, GitHub and gateway tokens. No

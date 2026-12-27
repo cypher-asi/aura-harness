@@ -40,19 +40,21 @@ impl CloudHub {
     ) -> CloudResult<MachineView> {
         let _transfer = self.begin_transfer(request.agent)?;
         let hex = request.agent.to_hex();
-        if self.is_placed(request.agent) {
-            return self.ensure_adopted(&hex, boot).await;
-        }
-        self.check_new_placement(&request, &hex).await?;
-        let owner_tag = names::owner_tag(&request.owner);
         boot.fact("agent", request.name.clone());
-        let stages = PLACE_STAGES.map(|stage| match stage {
-            BootStage::Claim if self.managed_fleet() => BootStage::Readiness,
-            other => other,
-        });
-        boot.plan(&stages);
+        if self.is_placed(request.agent) {
+            boot.plan(&[BootStage::Connect]);
+            return boot
+                .run(BootStage::Connect, self.ensure_adopted(&hex, boot))
+                .await;
+        }
+        self.check_placement_reported(&request, &hex, boot).await?;
+        let owner_tag = names::owner_tag(&request.owner);
         let relay = self.relay_origin(&request.project_dir).await;
         let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
+        // The user may have switched accounts while Git prepared the bundle.
+        if let Some(provider) = &self.managed {
+            provider.check_placement_owner(&request.owner)?;
+        }
         let view = self
             .provision_start(prepared.provision.clone(), boot, claim)
             .await?;
@@ -83,6 +85,27 @@ impl CloudHub {
             return Err(err);
         }
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    async fn check_placement_reported(
+        &self,
+        request: &PlaceRequest,
+        hex: &str,
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        let stages = PLACE_STAGES.map(|stage| match stage {
+            BootStage::Claim if self.managed_fleet() => BootStage::Readiness,
+            other => other,
+        });
+        boot.plan(&stages);
+        let stage = BootStage::CheckPlacement;
+        let check = boot.wait(
+            stage,
+            "Checking the cloud account for an existing machine",
+            None,
+            self.check_new_placement(request, hex),
+        );
+        boot.run(stage, check).await
     }
 
     // Only the hub keeps this name. A managed workspace still receives

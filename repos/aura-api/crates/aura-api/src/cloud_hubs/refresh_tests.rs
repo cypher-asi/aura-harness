@@ -100,6 +100,16 @@ async fn the_setup_job_checks_the_restored_release_and_is_given_nothing() {
             .iter()
             .find(|call| call.contains("systemd-run"))
             .expect("the setup job");
+        let position = |part: &str| state.calls.iter().position(|c| c.contains(part)).unwrap();
+        let steps = [
+            "systemd-run",
+            "hub cloud-setup check",
+            "hub cloud-setup machine-file",
+            "aura hub key",
+            "aura hub granted",
+            "systemctl restart aura-hub.service",
+        ];
+        assert!(steps.windows(2).all(|w| position(w[0]) < position(w[1])));
         assert!(job.contains(&"a".repeat(64)), "{job}");
         assert!(!job.contains("curl") && !job.contains("https://"), "{job}");
         assert!(
@@ -174,6 +184,35 @@ async fn a_new_hub_whose_release_check_fails_is_cleaned_up() {
     assert!(failed.reason.unwrap().contains("exited with 3"));
     assert_eq!(world.count("DestroyVm"), 1);
     assert!(world.boxd.state().machines.is_empty());
+}
+
+#[tokio::test]
+async fn retry_after_failed_setup_reinstalls_before_granting_and_starting_once() {
+    let world = World::new();
+    world.boxd.state().setup_exit = 1;
+    let failed = world
+        .hubs()
+        .make(&world.rows.owner(), &release('a'))
+        .await
+        .unwrap();
+    assert_eq!(failed.state, MakeState::Failed);
+    assert!(!failed.cleanup_pending);
+    let count = |part: &str| {
+        world
+            .boxd
+            .calls()
+            .iter()
+            .filter(|c| c.contains(part))
+            .count()
+    };
+    assert_eq!(count("aura hub granted"), 0);
+    assert_eq!(count("systemctl restart aura-hub.service"), 0);
+    world.later(1000);
+    world.boxd.state().setup_exit = 0;
+    world.made(&release('a')).await;
+    assert_eq!(count("systemd-run"), 2);
+    assert_eq!(count("aura hub granted"), 1);
+    assert_eq!(count("systemctl restart aura-hub.service"), 1);
 }
 
 #[tokio::test]

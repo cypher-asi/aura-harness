@@ -55,6 +55,7 @@ impl Guest {
                 .replace("systemctl is-active --quiet aura-node.service", "true");
         }
         let script = script
+            .replace("sudo -n install -d", "install -d")
             .replace("0.0.0.0:8080", &format!("{ip}:8080"))
             .replace("127.0.0.1:8080", &format!("{ip}:8080"))
             .replace("/usr/local/bin/aura", "./aura")

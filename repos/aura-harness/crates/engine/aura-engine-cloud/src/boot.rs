@@ -23,130 +23,13 @@ use std::fmt::Display;
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 /// Longest log line kept, in characters.
 pub const MAX_LINE_CHARS: usize = 400;
 
-/// A step of bringing an agent's machine up or an agent back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BootStage {
-    /// Reach boxd and take back the machines placed agents had.
-    Connect,
-    /// Hand the owner's plan secrets to boxd.
-    Plans,
-    /// Hand the project's GitHub token to boxd.
-    Repo,
-    /// Find or build the project snapshot.
-    Snapshot,
-    /// Check the org has room for another machine.
-    Quota,
-    /// Create the machine.
-    Create,
-    /// Set its bot protection and hibernation backstop.
-    Configure,
-    /// Give its node the hub's tokens.
-    Claim,
-    /// Run a disposable model turn on an already claimed managed node.
-    Readiness,
-    /// Bring the project files up to date on it.
-    SyncFiles,
-    /// Give its node the agent's record.
-    ImportRecord,
-    /// Wake a sleeping machine.
-    Wake,
-    /// Stop the agent writing on its node.
-    Seal,
-    /// Copy what the node wrote back here.
-    CopyRecord,
-    /// Apply the machine's changes to the project folder.
-    PullChanges,
-    /// Destroy the machine.
-    Destroy,
-    /// See whether the node runs the hub's aura build, and may be
-    /// updated now.
-    CheckVersion,
-    /// Send the hub's cloud build to the machine.
-    UploadBuild,
-    /// Check the new build starts on the machine.
-    CheckBuild,
-    /// Put the new build in place.
-    InstallBuild,
-    /// Restart the node on the new build.
-    RestartNode,
-    /// Give the restarted node the hub's tokens again.
-    Reclaim,
-    /// Attach to the turn its machine runs, or collect the reply of one
-    /// that ended meanwhile.
-    Reattach,
-    /// Make, finish or check the user's cloud hub (`hub_host::activate`),
-    /// when a coordinator's switch is flipped to the cloud.
-    CloudHub,
-}
-
-impl BootStage {
-    /// Stable key, for matching updates to a stage.
-    #[must_use]
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Connect => "connect",
-            Self::Plans => "plans",
-            Self::Repo => "repo",
-            Self::Snapshot => "snapshot",
-            Self::Quota => "quota",
-            Self::Create => "create",
-            Self::Configure => "configure",
-            Self::Claim => "claim",
-            Self::Readiness => "readiness",
-            Self::SyncFiles => "sync_files",
-            Self::ImportRecord => "import_record",
-            Self::Wake => "wake",
-            Self::Seal => "seal",
-            Self::CopyRecord => "copy_record",
-            Self::PullChanges => "pull_changes",
-            Self::Destroy => "destroy",
-            Self::CheckVersion => "check_version",
-            Self::UploadBuild => "upload_build",
-            Self::CheckBuild => "check_build",
-            Self::InstallBuild => "install_build",
-            Self::RestartNode => "restart_node",
-            Self::Reclaim => "reclaim",
-            Self::Reattach => "reattach",
-            Self::CloudHub => "cloud_hub",
-        }
-    }
-
-    /// What the stage does, for the checklist.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Connect => "Connecting to boxd",
-            Self::Plans => "Selecting model access",
-            Self::Repo => "Sharing GitHub access",
-            Self::Snapshot => "Preparing project snapshot",
-            Self::Quota => "Checking machine quota",
-            Self::Create => "Creating machine",
-            Self::Configure => "Configuring machine",
-            Self::Claim => "Claiming aura node",
-            Self::Readiness => "Checking VM readiness",
-            Self::SyncFiles => "Syncing project files",
-            Self::ImportRecord => "Importing agent record",
-            Self::Wake => "Waking machine",
-            Self::Seal => "Sealing agent on its node",
-            Self::CopyRecord => "Copying record back",
-            Self::PullChanges => "Pulling changes",
-            Self::Destroy => "Destroying machine",
-            Self::CheckVersion => "Checking its aura version",
-            Self::UploadBuild => "Uploading build",
-            Self::CheckBuild => "Checking the build starts",
-            Self::InstallBuild => "Installing build",
-            Self::RestartNode => "Restarting node",
-            Self::Reclaim => "Claiming node again",
-            Self::Reattach => "Reattaching to its turn",
-            Self::CloudHub => "Making your cloud hub",
-        }
-    }
-}
+mod stage;
+pub use stage::BootStage;
 
 /// Where a stage is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,20 +104,42 @@ pub enum BootEvent {
 #[derive(Debug, Clone, Default)]
 pub struct BootReporter {
     tx: Option<mpsc::UnboundedSender<BootEvent>>,
+    watched: Option<(BootStage, watch::Sender<bool>)>,
 }
 
 impl BootReporter {
     /// A reporter that shows nothing.
     #[must_use]
     pub const fn none() -> Self {
-        Self { tx: None }
+        Self {
+            tx: None,
+            watched: None,
+        }
     }
 
     /// A reporter and the events it sends.
     #[must_use]
     pub fn channel() -> (Self, mpsc::UnboundedReceiver<BootEvent>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        (Self { tx: Some(tx) }, rx)
+        (
+            Self {
+                tx: Some(tx),
+                watched: None,
+            },
+            rx,
+        )
+    }
+
+    /// Track a stage for a deadline without a second event queue. Only
+    /// events on the returned reporter and its clones affect this watch.
+    #[must_use]
+    pub fn watch_stage(&self, stage: BootStage) -> (Self, watch::Receiver<bool>) {
+        let (running, state) = watch::channel(false);
+        let reporter = Self {
+            tx: self.tx.clone(),
+            watched: Some((stage, running)),
+        };
+        (reporter, state)
     }
 
     /// Whether anyone listens.
@@ -245,6 +150,13 @@ impl BootReporter {
 
     /// Send `event`.
     pub fn send(&self, event: BootEvent) {
+        if let (Some((watched, running)), BootEvent::Stage { stage, state }) =
+            (&self.watched, &event)
+        {
+            if stage == watched {
+                running.send_replace(matches!(state, StageState::Started));
+            }
+        }
         if let Some(tx) = &self.tx {
             let _ = tx.send(event);
         }
@@ -368,32 +280,26 @@ impl BootReporter {
         stage: BootStage,
         work: impl Future<Output = Result<T, E>>,
     ) -> Result<T, E> {
-        self.send(BootEvent::Stage {
-            stage,
-            state: StageState::Started,
-        });
-        tracing::info!(stage = stage.key(), "boot stage started");
-        let started = Instant::now();
-        let mut guard = RunningStage {
-            reporter: Some(self),
-            stage,
-            started,
-        };
+        let step = self.step(stage);
         let result = work.await;
-        guard.reporter = None;
-        let ms = ms_of(started.elapsed());
-        let state = match &result {
-            Ok(_) => {
-                tracing::info!(stage = stage.key(), ms, "boot stage done");
-                StageState::Done { ms }
-            }
-            Err(err) => {
-                tracing::warn!(stage = stage.key(), ms, error = %err, "boot stage failed");
-                StageState::Failed(err.to_string())
-            }
-        };
-        self.send(BootEvent::Stage { stage, state });
+        match &result {
+            Ok(_) => step.finish(),
+            Err(err) => step.fail(err.to_string()),
+        }
         result
+    }
+
+    /// Start a step when the work crosses several calls. Like [`Self::run`],
+    /// it records elapsed time and closes the row even on cancellation.
+    #[must_use]
+    pub fn step(&self, stage: BootStage) -> BootStep {
+        self.begin(stage);
+        BootStep {
+            boot: self.clone(),
+            stage,
+            started: Instant::now(),
+            closed: false,
+        }
     }
 
     /// Command output of `stage`, fed chunk by chunk, reported line by
@@ -409,29 +315,8 @@ impl BootReporter {
     }
 }
 
-// A dropped future has no result to report. End the row without guessing
-// whether this was an explicit cancellation or the outer start deadline.
-struct RunningStage<'a> {
-    reporter: Option<&'a BootReporter>,
-    stage: BootStage,
-    started: Instant,
-}
-
-impl Drop for RunningStage<'_> {
-    fn drop(&mut self) {
-        if let Some(reporter) = self.reporter {
-            tracing::info!(
-                stage = self.stage.key(),
-                ms = ms_of(self.started.elapsed()),
-                "boot stage interrupted"
-            );
-            reporter.send(BootEvent::Stage {
-                stage: self.stage,
-                state: StageState::Failed("Interrupted before completion".into()),
-            });
-        }
-    }
-}
+mod step;
+pub use step::BootStep;
 
 /// Clears a waiting line when dropped: when its wait ends or is dropped.
 struct ClearWait<'a> {

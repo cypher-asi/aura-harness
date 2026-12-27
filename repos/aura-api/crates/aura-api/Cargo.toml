@@ -30,6 +30,7 @@ axum = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
 dotenvy = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 hex = { workspace = true }
 reqwest = { workspace = true }
 # The GitHub App's RS256 JWT and HMAC-signed state (`github`).

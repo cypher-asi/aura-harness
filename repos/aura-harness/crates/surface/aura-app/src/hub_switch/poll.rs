@@ -92,7 +92,21 @@ pub async fn make_hub(
     poll: Poll,
     on_line: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Made, String> {
-    let started = tokio::time::Instant::now();
+    // Include in-flight requests and the final access grant. A deadline
+    // checked only between polls cannot stop a request with no reply.
+    tokio::time::timeout(poll.limit, poll_hub(hubs, poll, on_line))
+        .await
+        .map_err(|_| format!(
+            "it wasn't ready within {} minutes; aura-api carries on where it stopped the next time you ask",
+            poll.limit.as_secs() / 60
+        ))?
+}
+
+async fn poll_hub(
+    hubs: &dyn CloudHubs,
+    poll: Poll,
+    on_line: &(dyn Fn(String) + Send + Sync),
+) -> Result<Made, String> {
     let mut said = Said::default();
     let mut unreachable = 0;
     loop {
@@ -126,13 +140,6 @@ pub async fn make_hub(
                     on_line(line);
                 }
             }
-        }
-        if started.elapsed() >= poll.limit {
-            return Err(format!(
-                "it wasn't ready within {} minutes; aura-api carries on where it stopped the \
-                 next time you ask",
-                poll.limit.as_secs() / 60
-            ));
         }
         tokio::time::sleep(poll.every).await;
     }

@@ -82,6 +82,7 @@ impl AgentRegistry {
             data_dir: data_dir.to_path_buf(),
             launch_dir: canonical(launch_dir),
             file,
+            positions: Default::default(),
             channel_members: HashSet::new(),
             _keep_open: None,
         };
@@ -117,7 +118,7 @@ impl AgentRegistry {
         if self.file.agents.is_empty() {
             let zns_id = legacy_or_new_zns_id(data_dir)?;
             let project_id = self.launch_project();
-            self.file.agents.push(RegisteredAgent {
+            self.append_agent(RegisteredAgent {
                 zns_id,
                 project_id: Some(project_id),
                 ..Self::new_agent(DEFAULT_AGENT_NAME.to_string())

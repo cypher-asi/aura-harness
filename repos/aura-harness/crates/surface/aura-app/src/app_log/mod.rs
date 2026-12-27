@@ -34,6 +34,11 @@ pub mod supervision;
 pub mod swarm;
 pub mod watchdog;
 
+/// Apply the log's credential masking before showing a diagnostic in a boot console.
+pub(crate) fn mask_message(text: &str) -> String {
+    mask::mask(text).into_owned()
+}
+
 /// Largest a log file grows before it rotates.
 pub(crate) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 

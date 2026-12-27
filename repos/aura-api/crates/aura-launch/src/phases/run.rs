@@ -107,6 +107,25 @@ pub async fn cancel(env: Env<'_>, id: Uuid, owner: &str) -> Result<LaunchView, F
     operate(env, id, owner, |held| cleanup(env, held, owner)).await
 }
 
+/// A new start may finish cleanup already committed for its member. It
+/// cannot initiate cancellation, even if its original lookup was stale.
+pub(super) async fn finish_cleanup(env: Env<'_>, id: Uuid, owner: &str) -> Result<bool, Failed> {
+    let view = operate(env, id, owner, |held| async move {
+        if held.state == LaunchState::CleanupPending && held.phase == Phase::Cleanup {
+            cleanup(env, held, owner).await
+        } else {
+            Ok(held.view(None))
+        }
+    })
+    .await?;
+    if view.state == LaunchState::CleanupPending {
+        return Err(messages::cleanup_pending(&[])
+            .with_cleanup(view.cleanup)
+            .into());
+    }
+    Ok(view.state == LaunchState::Failed)
+}
+
 pub(super) async fn sweep_one(
     env: Env<'_>,
     id: Uuid,
@@ -131,6 +150,7 @@ async fn cleanup(env: Env<'_>, mut held: Launch, owner: &str) -> Result<LaunchVi
     let id = held.id;
     if held.state != LaunchState::CleanupPending {
         let mut next = held.clone();
+        next.body.cleanup.plan_removed |= super::cleanup::before_plans(&held, held.phase);
         next.phase = Phase::Cleanup;
         next.state = LaunchState::CleanupPending;
         if !env.store.swap(held.phase, owner, now, &next).await? {
@@ -339,6 +359,7 @@ fn settle(id: Uuid, ran: Phase, step: Step) -> (Launch, Option<u32>) {
             (launch, None)
         }
         Step::Fail(mut launch, failure) => {
+            launch.body.cleanup.plan_removed |= super::cleanup::before_plans(&launch, ran);
             launch.body.failure = Some(failure.for_launch(id));
             launch.body.unanswered = 0;
             launch.phase = Phase::Cleanup;

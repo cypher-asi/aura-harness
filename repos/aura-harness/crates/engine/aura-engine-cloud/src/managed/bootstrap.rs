@@ -8,6 +8,7 @@ use super::plan_account::PlanAsk;
 use super::{
     invalid, CloudResult, Fleet, MachineInfo, ManagedBootstrap, ManagedProvider, Slot, Status,
 };
+use crate::boot::{BootReporter, BootStage};
 use crate::build_cache::{is_build_id, is_sha256};
 use crate::machine_env::NODE_PORT;
 use crate::names::{LABEL_AGENT, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
@@ -146,6 +147,19 @@ impl ManagedBootstrap for ManagedProvider {
         install: &str,
         model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent> {
+        self.bootstrap_with_reporter(name, agent, owner, install, model, &BootReporter::none())
+            .await
+    }
+
+    async fn bootstrap_with_reporter(
+        &self,
+        name: &str,
+        agent: &str,
+        owner: &str,
+        install: &str,
+        model: Option<&str>,
+        boot: &BootReporter,
+    ) -> CloudResult<BootstrappedAgent> {
         let plan = match model {
             Some(model) => super::model::plan_for(model)?.map(|kind| PlanAsk {
                 kind,
@@ -154,12 +168,26 @@ impl ManagedBootstrap for ManagedProvider {
             }),
             None => None,
         };
-        if self.uses_launches().await? {
+        if boot
+            .wait(
+                BootStage::Create,
+                "checking cloud launch support",
+                Some(super::TIMEOUT),
+                self.uses_launches(),
+            )
+            .await?
+        {
             return self
-                .bootstrap_launch(name, agent, owner, install, plan)
+                .bootstrap_launch(name, agent, owner, install, plan, boot)
                 .await;
         }
-        self.bootstrap_vms(name, agent, owner, install, plan).await
+        boot.wait(
+            BootStage::Create,
+            "starting the managed machine",
+            None,
+            self.bootstrap_vms(name, agent, owner, install, plan),
+        )
+        .await
     }
 }
 
@@ -244,15 +272,23 @@ impl ManagedProvider {
         owner: &str,
         install: &str,
         plan: Option<PlanAsk<'_>>,
+        boot: &BootReporter,
     ) -> CloudResult<BootstrappedAgent> {
         let access = match plan {
             Some(ask) => {
-                let grant = self.plan(name, ask).await?;
+                let grant = boot
+                    .wait(
+                        BootStage::Create,
+                        "authorizing the selected plan",
+                        None,
+                        self.plan(name, ask),
+                    )
+                    .await?;
                 Some(serde_json::from_value(grant).map_err(|_| invalid("plan"))?)
             }
             None => None,
         };
-        self.launch(name, agent, owner, install, access).await
+        self.launch(name, agent, owner, install, access, boot).await
     }
 }
 

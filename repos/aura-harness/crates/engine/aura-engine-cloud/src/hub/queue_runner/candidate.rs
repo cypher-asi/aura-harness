@@ -32,8 +32,8 @@ impl CloudHub {
         self.managed_candidate(repo, target, None).await
     }
 
-    /// Probe a managed runner already holding the observed Git lease.
-    /// This does not prepare, stage or refresh the runner.
+    /// Probe the current owner and verify its live lease and undrained
+    /// page in one read. This does not prepare, stage or refresh the runner.
     ///
     /// # Errors
     /// Refuses missing bindings, changed accounts or a different live lease.

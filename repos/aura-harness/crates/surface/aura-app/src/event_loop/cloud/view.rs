@@ -60,7 +60,11 @@ pub(super) fn placement_state(
         .map(|cost| host_info::machine_cost_view(&cost, asleep));
     PlacementState {
         placement,
-        moving: moving.then(|| placement.moving_label().to_string()),
+        moving: if shared.checking_hub.lock().contains(&agent) {
+            Some("checking cloud hub".into())
+        } else {
+            moving.then(|| placement.moving_label().to_string())
+        },
         asleep,
         machine: machine
             .as_ref()

@@ -43,8 +43,7 @@ pub(super) enum Step {
     MemberTodos,
     /// The cloud hub, and the cloud agents it runs
     Cloud,
-    /// What the last run cut short: turns, owed reports, queues, and the
-    /// worktrees archived agents left
+    /// What the last run cut short: turns, owed reports and queues.
     Resume,
     /// The run trace's history and the model picker
     Extras,
@@ -119,7 +118,8 @@ impl Startup {
                     // may already be running remotely when the desktop exits.
                     inbox::save_now(state).await;
                 }
-                agents::release_archived(&state.hub).await;
+                // The checkpoint service sweeps archived worktrees on its
+                // first tick. Never wait for a series of Git calls here.
             }
             Step::Extras => {
                 state.hub.traces.send_history(active).await;

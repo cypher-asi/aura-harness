@@ -23,6 +23,7 @@ const MAKE_TIMEOUT: Duration = Duration::from_secs(75);
 /// The user calling aura-api's cloud hub routes with their ZID sign-in.
 pub struct AuraApiHubs {
     auth: Arc<AuthManager>,
+    owner: aura_core_auth::Owner,
     origin: String,
 }
 
@@ -31,6 +32,7 @@ impl AuraApiHubs {
     #[must_use]
     pub fn new(auth: Arc<AuthManager>, origin: &str) -> Self {
         Self {
+            owner: auth.owner(),
             auth,
             origin: origin.to_string(),
         }
@@ -38,11 +40,18 @@ impl AuraApiHubs {
 
     /// A ZID token fresh enough for a make.
     async fn token(&self) -> Result<zeroize::Zeroizing<String>, StepError> {
-        self.auth
+        let token = self
+            .auth
             .zid_access_token(FRESH_MARGIN_SECS)
             .await
             .map_err(|err| StepError::Unreachable(format!("renewing your ZID sign-in: {err}")))?
-            .ok_or_else(|| StepError::Refused(aura_config::ZID_REQUIRED_NOTICE.to_string()))
+            .ok_or_else(|| StepError::Refused(aura_config::ZID_REQUIRED_NOTICE.to_string()))?;
+        // Placement and follower setup run in the background. A delayed
+        // callback must never activate or grant access to the next account.
+        if self.auth.owner() != self.owner {
+            return Err(StepError::Refused("The signed-in account changed.".into()));
+        }
+        Ok(token)
     }
 
     fn api(&self, timeout: Duration) -> Result<DeviceApi, StepError> {

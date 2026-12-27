@@ -17,10 +17,17 @@ fn runner() -> NewHubVm {
     }
 }
 
+fn managed_runner() -> Allocation<'static> {
+    Allocation::Runner {
+        secret: SECRET,
+        snapshot: SNAPSHOT,
+    }
+}
+
 #[test]
 fn runner_uses_only_the_reviewed_base_and_one_named_secret() {
     let vm = runner();
-    let request = wire::create_runner_request(&vm, "org", SECRET, SNAPSHOT);
+    let request = managed_runner().request(&vm, "org");
     assert_eq!(
         request,
         proto::CreateVmRequest {
@@ -63,7 +70,7 @@ fn build_snapshot_requests_use_the_exact_id_and_no_runner_secret() {
     );
     for snapshot in [None, Some(&pin)] {
         let vm = runner();
-        let request = build_machine_request(&vm, "org", snapshot);
+        let request = Allocation::Image(snapshot).request(&vm, "org");
         assert_eq!(
             request,
             proto::CreateVmRequest {
@@ -89,9 +96,10 @@ fn build_snapshot_requests_use_the_exact_id_and_no_runner_secret() {
 #[test]
 fn build_snapshot_restore_refuses_each_form_of_inherited_access() {
     let mut clean = reply();
-    clean.machine.as_mut().unwrap().spec =
-        build_machine_request(&runner(), "org", Some(&capture_pin())).spec;
-    assert!(wire::created_private(clean.clone(), NAME, &[]).is_ok());
+    clean.machine.as_mut().unwrap().spec = Allocation::Image(Some(&capture_pin()))
+        .request(&runner(), "org")
+        .spec;
+    assert!(wire::check_machine(clean.machine.as_ref().unwrap(), &runner(), &[], true).is_ok());
     for field in [
         "machine network",
         "network",
@@ -117,7 +125,7 @@ fn build_snapshot_restore_refuses_each_form_of_inherited_access() {
             _ => unreachable!(),
         }
         assert!(
-            wire::created_private(inherited, NAME, &[]).is_err(),
+            wire::check_machine(machine, &runner(), &[], true).is_err(),
             "accepted inherited {field}"
         );
     }
@@ -202,7 +210,8 @@ fn reply() -> proto::CreateVmResponse {
             vm_id: "provider-id".into(),
             isolated: true,
             region: "nyc".into(),
-            spec: wire::create_runner_request(&runner(), "org", SECRET, SNAPSHOT).spec,
+            labels: runner().labels.into_iter().collect(),
+            spec: managed_runner().request(&runner(), "org").spec,
             ..Default::default()
         }),
         ..Default::default()
@@ -213,15 +222,15 @@ fn reply() -> proto::CreateVmResponse {
 fn no_runner_from_an_incomplete_or_conflicting_receipt_or_inherited_secrets() {
     let mut missing = reply();
     missing.machine = None;
-    assert!(wire::created_runner(missing, NAME, SECRET).is_err());
+    assert!(managed_runner().pin(&missing, &runner()).is_err());
     let mut conflict = reply();
     conflict.vm_id = "different-instance".into();
-    assert!(wire::created_runner(conflict, NAME, SECRET).is_err());
+    assert!(managed_runner().pin(&conflict, &runner()).is_err());
     let mut inherited = reply();
     if let Some(spec) = inherited.machine.as_mut().and_then(|vm| vm.spec.as_mut()) {
         spec.secrets.push("OTHER".into());
     }
-    assert!(wire::created_runner(inherited, NAME, SECRET).is_err());
+    assert!(managed_runner().pin(&inherited, &runner()).is_err());
 }
 
 #[test]
@@ -233,13 +242,15 @@ fn exec_keeps_the_instance_id_and_region_when_a_name_moves() -> Result<(), BoxdE
         org: None,
         base_url: DEFAULT_BOXD_BASE_URL.into(),
     })?;
-    let made = wire::created_runner(reply(), NAME, SECRET)?;
+    let answer = reply();
+    managed_runner().pin(&answer, &runner())?;
+    let made = answer.machine.unwrap();
     for invalid in ["", " ", NAME] {
         let mut vm = made.clone();
         vm.vm_id = invalid.into();
-        assert!(client.remember_runner("GetVm", vm).is_err());
+        assert!(client.remember_instance("GetVm", vm).is_err());
     }
-    let (_, id) = client.remember_runner("CreateVm", made)?;
+    let (_, id) = client.remember_instance("CreateVm", made)?;
     client.remember(NAME, "other");
     assert_eq!(id, "provider-id");
     assert_eq!(client.endpoint_of(&id), "https://nyc.boxd.sh:9443");
@@ -284,14 +295,17 @@ async fn fake_never_records_values_or_reuses_an_id() -> Result<(), BoxdError> {
 fn incomplete_build_create_requires_its_own_provider_id() {
     let mut answer = reply();
     answer.machine = None;
-    assert_eq!(super::allocation_id(&answer, NAME).unwrap(), "provider-id");
+    assert_eq!(
+        Allocation::Image(None).pin(&answer, &runner()).unwrap(),
+        Some("provider-id")
+    );
     for id in ["", NAME, " provider-id"] {
         answer.vm_id = id.into();
-        assert!(super::allocation_id(&answer, NAME).is_err());
+        assert!(Allocation::Image(None).pin(&answer, &runner()).is_err());
     }
     answer.vm_id = "provider-id".into();
     answer.name = "someone-else".into();
-    assert!(super::allocation_id(&answer, NAME).is_err());
+    assert!(Allocation::Image(None).pin(&answer, &runner()).is_err());
 }
 
 #[test]
@@ -303,7 +317,7 @@ fn encoded_create_omits_shared_and_defaults_to_private() {
         shared: Option<bool>,
     }
     for pin in [None, Some(&capture_pin())] {
-        let mut create = build_machine_request(&runner(), "billing", pin);
+        let mut create = Allocation::Image(pin).request(&runner(), "billing");
         let encoded = create.encode_to_vec();
         assert_eq!(Visibility::decode(&*encoded).unwrap().shared, None);
         assert!(!proto::CreateVmRequest::decode(&*encoded).unwrap().shared);
@@ -328,7 +342,7 @@ fn visibility_is_independent_of_billing_on_the_wire() {
         let machine = answer.machine.as_mut().unwrap();
         machine.merge(bytes).unwrap();
         assert_eq!(wire::vm_from(machine.clone()).shared, shared);
-        assert_eq!(wire::created_runner(answer, NAME, SECRET).is_err(), shared);
+        assert_eq!(managed_runner().pin(&answer, &runner()).is_err(), shared);
     }
 }
 
@@ -339,15 +353,93 @@ fn image_needs_consistent_private_readbacks() {
     machine.spec.as_mut().unwrap().secrets.clear();
     machine.billing_org_id = "payer".into();
     let private = machine.clone();
-    assert!(wire::checked_image(&answer, private.clone(), NAME).is_ok());
+    let kind = Allocation::Image(None);
+    let check = |receipt: &proto::CreateVmResponse, current: &proto::GetVmResponse| {
+        let id = kind.pin(receipt, &runner())?;
+        kind.check(current, receipt.machine.as_ref(), id, &runner())
+    };
+    assert!(check(&answer, &private).is_ok());
     let mut shared = private.clone();
     shared.org_id = "shared".into();
-    assert!(wire::checked_image(&answer, shared.clone(), NAME).is_err());
+    assert!(check(&answer, &shared).is_err());
     answer.machine = Some(shared);
-    assert!(wire::checked_image(&answer, private.clone(), NAME).is_err());
+    assert!(check(&answer, &private).is_err());
     answer.machine = None;
-    assert!(wire::checked_image(&answer, private.clone(), NAME).is_ok());
+    assert!(check(&answer, &private).is_ok());
     let mut other = private;
     other.vm_id = "replacement".into();
-    assert!(wire::checked_image(&answer, other, NAME).is_err());
+    assert!(check(&answer, &other).is_err());
+}
+
+#[test]
+fn all_machine_roles_check_the_requested_binding_and_access() -> Result<(), BoxdError> {
+    let pin = capture_pin();
+    for (role, kind) in [
+        ("queue-runner", managed_runner()),
+        ("agent", Allocation::Image(Some(&pin))),
+        ("hub", Allocation::Image(Some(&pin))),
+        ("build-provider", Allocation::Legacy),
+    ] {
+        let mut vm = runner();
+        vm.labels.insert("aura.role".into(), role.into());
+        let mut answer = reply();
+        let made = answer.machine.as_mut().unwrap();
+        made.spec = kind.request(&vm, "org").spec;
+        made.labels = vm.labels.clone().into_iter().collect();
+        let initial = made.clone();
+        let id = kind.pin(&answer, &vm)?;
+        assert_eq!(id, Some("provider-id"));
+        kind.check(&initial, Some(&initial), id, &vm)?;
+
+        let mut other = initial.clone();
+        other.vm_id = "same-name-different-instance".into();
+        assert!(kind.check(&other, Some(&initial), id, &vm).is_err());
+        let mut relabelled = initial.clone();
+        relabelled.labels.insert("aura.user".into(), "other".into());
+        relabelled.spec.as_mut().unwrap().labels = relabelled.labels.clone();
+        assert!(kind.check(&relabelled, Some(&relabelled), id, &vm).is_err());
+        let mut inherited = initial.clone();
+        inherited.spec.as_mut().unwrap().secrets.push(VALUE.into());
+        let refused = kind
+            .check(&inherited, Some(&inherited), id, &vm)
+            .unwrap_err();
+        assert!(!refused.to_string().contains(VALUE));
+    }
+    Ok(())
+}
+
+#[test]
+fn only_legacy_machines_can_be_resolved_by_name_or_without_a_spec() -> Result<(), BoxdError> {
+    let vm = runner();
+    let empty = proto::CreateVmResponse::default();
+    let mut current = reply().machine.unwrap();
+    current.spec = None;
+    assert!(Allocation::Legacy.pin(&empty, &vm)?.is_none());
+    Allocation::Legacy.check(&current, None, None, &vm)?;
+    for kind in [managed_runner(), Allocation::Image(Some(&capture_pin()))] {
+        assert!(kind.pin(&empty, &vm).is_err());
+        assert!(kind
+            .check(&current, None, Some(&current.vm_id), &vm)
+            .is_err());
+    }
+    current.org_id = "shared".into();
+    assert!(Allocation::Legacy.check(&current, None, None, &vm).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_runner_receipt_must_pin_a_single_instance_and_its_named_secret() -> Result<(), BoxdError> {
+    let vm = runner();
+    let kind = managed_runner();
+    let mut answer = reply();
+    answer.vm_id.clear();
+    assert_eq!(kind.pin(&answer, &vm)?, Some("provider-id"));
+    assert!(Allocation::Image(None).pin(&answer, &vm).is_err());
+    answer.paused_automations = 1;
+    assert!(kind.pin(&answer, &vm).is_err());
+    answer.paused_automations = 0;
+    let spec = answer.machine.as_mut().unwrap().spec.as_mut().unwrap();
+    spec.secrets = vec!["wrong-name".into()];
+    assert!(kind.pin(&answer, &vm).is_err());
+    Ok(())
 }

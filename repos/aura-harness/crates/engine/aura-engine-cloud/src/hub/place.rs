@@ -17,23 +17,37 @@ use super::store::record_placement;
 use super::{CloudHub, PlaceRequest, PlacedAgent, RepoShare};
 
 mod managed;
+#[cfg(test)]
+mod offline_tests;
 mod start;
 pub use start::StartClaim;
 
 impl CloudHub {
     /// An offline or untracked machine must not get a second writer.
     async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
-        self.check_offline(request)?;
-        let listed = self.fleet.machine_listed_for(hex).await;
+        let retained = self.offline_handback(request)?;
         if let Some(provider) = &self.managed {
-            match &listed {
-                Ok(Some(_)) => return Err(provider.occupied("").await),
-                Err(CloudError::SlotOccupied(origin)) => {
-                    return Err(provider.occupied(origin).await)
-                }
-                _ => {}
+            let name = retained.as_ref().map(|p| p.machine.as_str());
+            return match provider.placement_blocker(&request.owner, name, hex).await {
+                Ok(Some(machine)) if name.is_some() => Err(CloudError::AlreadyHasMachine {
+                    agent: request.name.clone(),
+                    machine,
+                }),
+                Ok(Some(_)) => Err(provider.occupied("").await),
+                Err(CloudError::SlotOccupied(origin)) => Err(provider.occupied(&origin).await),
+                Err(error) => Err(error),
+                Ok(None) => Ok(()),
+            };
+        }
+        if let Some(placed) = retained {
+            if let Some(machine) = self.retained_machine(&placed).await? {
+                return Err(CloudError::AlreadyHasMachine {
+                    agent: request.name.clone(),
+                    machine,
+                });
             }
         }
+        let listed = self.fleet.machine_listed_for(hex).await;
         if let Some(machine) = listed? {
             tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
             return Err(CloudError::AlreadyHasMachine {
@@ -215,6 +229,7 @@ impl CloudHub {
         {
             let mut placements = self.placements.lock();
             let mut next = placements.clone();
+            next.offline.remove(hex);
             next.archives.remove(hex);
             next.allocations.remove(hex);
             if let Some(generation) = view.machine.labels.get("aura.generation") {
@@ -223,6 +238,7 @@ impl CloudHub {
             next.agents.insert(hex.to_string(), placed.clone());
             self.write_placements(&next)?;
             *placements = next;
+            self.finish_handback(hex);
         }
         self.place_in_directory(hex, placed, view);
         self.open_link(hex);
@@ -330,7 +346,8 @@ impl CloudHub {
 }
 
 /// The stages placing an agent goes through.
-const PLACE_STAGES: [BootStage; 9] = [
+const PLACE_STAGES: [BootStage; 10] = [
+    BootStage::CheckPlacement,
     BootStage::Plans,
     BootStage::Repo,
     BootStage::Snapshot,

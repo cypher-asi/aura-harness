@@ -36,6 +36,7 @@ impl BootConsole {
 
     /// Add the `planned` steps not heard of yet, not begun.
     fn plan(&mut self, planned: Vec<BootPlanStep>) {
+        self.has_plan |= !planned.is_empty();
         for planned in planned {
             if self.steps.iter().all(|s| s.key != planned.key) {
                 self.steps.push(BootStep {

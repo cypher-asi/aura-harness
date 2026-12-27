@@ -428,7 +428,7 @@ impl AgentRegistry {
                 &mut self.file.last_numbers,
             ));
         }
-        self.file.agents.push(agent.clone());
+        self.append_agent(agent.clone());
         self.persist()?;
         Ok(agent)
     }

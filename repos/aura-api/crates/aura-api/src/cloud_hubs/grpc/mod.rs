@@ -19,6 +19,7 @@
 //! [`CALL_TIMEOUT`]: super::boxd::CALL_TIMEOUT
 //! [`CREATE_TIMEOUT`]: super::boxd::CREATE_TIMEOUT
 
+mod allocation;
 mod call;
 mod calls;
 mod exec;
@@ -58,7 +59,7 @@ struct Shared {
     /// The org in use, once known.
     org: OnceCell<String>,
     channels: Mutex<HashMap<String, Channel>>,
-    /// Region endpoint by machine name and, for runners, immutable ID.
+    /// Region endpoint by machine name and immutable allocation ID.
     endpoints: Mutex<HashMap<String, String>>,
     /// Unclaimed restores eligible for a single plan attachment, by ID.
     fresh: Mutex<HashMap<String, std::time::Instant>>,

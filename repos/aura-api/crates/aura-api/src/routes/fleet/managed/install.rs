@@ -212,9 +212,9 @@ impl Selection<'_> {
                 url, capability, ..
             } => {
                 stdin.extend(scripts::capability_stdin(capability));
-                bootstrap::install_node(url, sha, "127.0.0.1")
+                bootstrap::install_node(url, sha, bootstrap::NodeRole::Runner)
             }
-            Fetch::Restore(_) => bootstrap::restored_node(sha, "127.0.0.1"),
+            Fetch::Restore(_) => bootstrap::restored_node(sha, bootstrap::NodeRole::Runner),
         };
         let start = format!(
             "set -eu; test ! -e /var/lib/aura/node.sock; test ! -e /workspace/queue; \

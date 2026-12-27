@@ -141,37 +141,20 @@ pub(super) fn vm_from(vm: proto::GetVmResponse) -> Vm {
     }
 }
 
-/// The `CreateVm` request for a hub machine: isolated (no in-machine
-/// boxd credential), private to the creating account (not shared), with
-/// no env, secrets or networks.
-pub(super) fn create_vm_request(vm: &NewHubVm, org: &str) -> proto::CreateVmRequest {
-    private_machine(vm, org, None, Vec::new())
-}
-
-pub(super) fn create_runner_request(
-    vm: &NewHubVm,
-    org: &str,
-    secret: &str,
-    snapshot: &str,
-) -> proto::CreateVmRequest {
-    let base = proto::MachineSpecBase {
-        kind: Some(proto::machine_spec_base::Kind::Snapshot(
-            snapshot.to_string(),
-        )),
-    };
-    private_machine(vm, org, Some(base), vec![secret.to_string()])
-}
-
+/// A private, isolated allocation with no inherited environment or
+/// networks. Only a managed runner receives a named secret.
 pub(super) fn private_machine(
     vm: &NewHubVm,
     org: &str,
-    base: Option<proto::MachineSpecBase>,
-    secrets: Vec<String>,
+    snapshot: Option<&str>,
+    secret: Option<&str>,
 ) -> proto::CreateVmRequest {
     let spec = proto::MachineSpec {
         version: 1,
-        base,
-        secrets,
+        base: snapshot.map(|id| proto::MachineSpecBase {
+            kind: Some(proto::machine_spec_base::Kind::Snapshot(id.to_owned())),
+        }),
+        secrets: secret.into_iter().map(str::to_owned).collect(),
         size: vm.size.clone(),
         labels: vm.labels.clone().into_iter().collect(),
         isolated: true,
@@ -198,61 +181,6 @@ pub(super) fn runner_secret_request(org: &str, secret: &str, value: &str) -> pro
     }
 }
 
-/// A reply without `machine` is not an allocation receipt. A later lookup
-/// by name could identify an entirely different instance.
-pub(super) fn created_runner(
-    answer: proto::CreateVmResponse,
-    name: &str,
-    secret: &str,
-) -> Result<proto::GetVmResponse, BoxdError> {
-    created_private(answer, name, &[secret])
-}
-
-/// Compare the initial receipt and a fresh lookup by the provider ID.
-/// An omitted embedded readback is allowed; a contradictory one is not.
-pub(super) fn checked_image(
-    answer: &proto::CreateVmResponse,
-    current: proto::GetVmResponse,
-    name: &str,
-) -> Result<proto::GetVmResponse, BoxdError> {
-    let shared = |vm: &proto::GetVmResponse| !vm.org.is_empty() || !vm.org_id.is_empty();
-    let initial = answer.machine.as_ref();
-    tracing::warn!(
-        create_shared = ?initial.map(shared),
-        get_shared = shared(&current),
-        get_isolated = current.isolated,
-        same_instance = current.vm_id == answer.vm_id && current.name == name,
-        "image allocation visibility"
-    );
-    if let Some(created) = initial {
-        if shared(created)
-            || !created.isolated
-            || !created.networks.is_empty()
-            || created.vm_id != current.vm_id
-            || created.name != current.name
-            || created.labels != current.labels
-            || created
-                .spec
-                .as_ref()
-                .is_some_and(|spec| Some(spec) != current.spec.as_ref())
-        {
-            return Err(BoxdError::Failed {
-                op: "CreateVm",
-                why: "boxd did not confirm a private machine at creation".into(),
-            });
-        }
-    }
-    created_private(
-        proto::CreateVmResponse {
-            vm_id: answer.vm_id.clone(),
-            machine: Some(current),
-            ..Default::default()
-        },
-        name,
-        &[],
-    )
-}
-
 /// Snapshot restores merge lists and maps. Require the exact intended
 /// access both at creation and around a live spec change.
 pub(super) fn private_access(
@@ -271,43 +199,39 @@ pub(super) fn private_access(
         && spec.secrets.as_slice() == secrets
 }
 
-pub(super) fn created_private(
-    answer: proto::CreateVmResponse,
-    name: &str,
+/// The effective machine and its spec must agree with the requested
+/// binding. Older fleet servers may omit the spec for a plain create.
+pub(super) fn check_machine(
+    made: &proto::GetVmResponse,
+    vm: &NewHubVm,
     secrets: &[&str],
-) -> Result<proto::GetVmResponse, BoxdError> {
-    let refused = || BoxdError::Failed {
-        op: "CreateVm",
-        why: "boxd did not confirm a private machine with the requested access".into(),
+    require_spec: bool,
+) -> Result<(), BoxdError> {
+    let access = match &made.spec {
+        Some(spec) => private_access(made, spec, secrets) && spec.labels == made.labels,
+        None => {
+            !require_spec
+                && made.isolated
+                && made.org.is_empty()
+                && made.org_id.is_empty()
+                && made.networks.is_empty()
+        }
     };
-    let made = answer.machine.ok_or_else(|| {
-        tracing::warn!("private allocation: missing readback");
-        refused()
-    })?;
-    let spec = made.spec.as_ref().ok_or_else(|| {
-        tracing::warn!("private allocation: missing spec");
-        refused()
-    })?;
-    if made.name != name
-        || (!answer.vm_id.is_empty() && answer.vm_id != made.vm_id)
-        || (!answer.name.is_empty() && answer.name != made.name)
-        || !private_access(&made, spec, secrets)
+    if !access
+        || made.name != vm.name
+        || made.labels.len() != vm.labels.len()
+        || vm
+            .labels
+            .iter()
+            .any(|(key, value)| made.labels.get(key) != Some(value))
     {
-        tracing::warn!(
-            isolated = made.isolated,
-            shared = !made.org.is_empty(),
-            org_id = !made.org_id.is_empty(),
-            networks = made.networks.len(),
-            spec_networks = spec.networks.len(),
-            environment = spec.env.len(),
-            connections = spec.connections.len(),
-            agents = spec.agents.len(),
-            secrets = spec.secrets.len(),
-            "private allocation: inconsistent readback"
-        );
-        return Err(refused());
+        return Err(BoxdError::Failed {
+            op: "CreateVm",
+            why: "boxd did not confirm a private machine with the requested labels and access"
+                .into(),
+        });
     }
-    Ok(made)
+    Ok(())
 }
 
 /// `ListVms`' label selector: one `key=value` per label, ANDed.

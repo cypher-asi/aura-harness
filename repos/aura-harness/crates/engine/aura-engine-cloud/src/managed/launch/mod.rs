@@ -23,6 +23,7 @@ use aura_launch::wire::{
 use uuid::Uuid;
 
 use super::{CloudResult, MachineInfo, ManagedProvider};
+use crate::boot::BootReporter;
 use crate::provider::BootstrappedAgent;
 use crate::CloudError;
 
@@ -65,6 +66,7 @@ impl ManagedProvider {
         owner: &str,
         install: &str,
         plan: Option<PlanAccess>,
+        boot: &BootReporter,
     ) -> CloudResult<BootstrappedAgent> {
         let token = NodeToken::from_bytes(random_bytes());
         let start = StartRequest {
@@ -76,7 +78,8 @@ impl ManagedProvider {
             plan: plan.as_ref().map(PlanAccess::choice),
         };
         tracing::info!(operation = "launch", "starting a cloud launch");
-        let started = self.drive(Call::Start, &start, Phase::Reserve).await?;
+        let driver = self.driver(Some(boot));
+        let started = driver.reserve(&start).await?;
         let advance = AdvanceRequest {
             protocol: LAUNCH_PROTOCOL,
             node_token: token.clone(),
@@ -84,7 +87,7 @@ impl ManagedProvider {
         };
         // An older server can return an existing, already ready machine by
         // member. Only Advance verifies that our token owns this launch.
-        let view = self.advance_launch(started, &advance).await?;
+        let view = driver.advance_launch(started, &advance).await?;
         let slot = receipt::validate(&view, name, agent, owner, install, &token)?;
         let generation = slot
             .machine
@@ -145,7 +148,11 @@ impl ManagedProvider {
         };
         let id = launched.id;
         // After lost acknowledgments, read back this exact launch once.
-        let view = match self.drive(Call::Ready(id), &ready, Phase::Probe).await {
+        let view = match self
+            .driver(None)
+            .drive(Call::Ready(id), &ready, Phase::Probe, None)
+            .await
+        {
             Err(CloudError::Launch(error))
                 if error.code == aura_launch::wire::Code::ApiUnreachable =>
             {
@@ -183,7 +190,10 @@ impl ManagedProvider {
     /// Repeat DELETE itself. An advance while a different request holds
     /// the lease could otherwise create the machine we mean to cancel.
     async fn cancel_launch(&self, name: &str, id: Uuid) -> CloudResult<()> {
-        let view = self.drive(Call::Cancel(id), &(), Phase::Cleanup).await?;
+        let view = self
+            .driver(None)
+            .drive(Call::Cancel(id), &(), Phase::Cleanup, None)
+            .await?;
         if !view.state.is_terminal() {
             return Err(driver::failed(view));
         }

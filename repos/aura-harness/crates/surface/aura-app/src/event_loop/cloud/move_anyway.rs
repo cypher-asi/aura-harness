@@ -123,8 +123,6 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
         // Confirmed already; the checkpoint only keeps what it can.
         let why = Why::Transition(Transition::Destroy);
         let saved = checkpoints::checkpoint_member(&agents, agent, why, true).await;
-        let (boot, events) = BootReporter::channel();
-        let shown = console.pump(events);
         let destroying = Destroying {
             hub: Arc::clone(&hub),
             agent,
@@ -133,10 +131,11 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
             workspace,
             end: checkpoints::machine_end(&agents, agent),
         };
-        let destroy = destroy_reported(destroying, "destroyed at the user's word", &boot);
-        let result = console.within(destroy).await;
-        drop(boot);
-        let _ = shown.await;
+        let result = console
+            .report(async |boot| {
+                destroy_reported(destroying, "destroyed at the user's word", &boot).await
+            })
+            .await;
         let (ok, note) = match result {
             Ok(outcome) => {
                 let note = done_note(what, &outcome);

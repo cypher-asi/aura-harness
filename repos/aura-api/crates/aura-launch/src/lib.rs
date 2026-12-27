@@ -30,6 +30,7 @@ pub mod provider;
 pub mod record;
 pub mod routes;
 pub mod store;
+pub mod vm;
 pub mod wire;
 
 #[doc(hidden)]

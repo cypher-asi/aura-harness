@@ -91,7 +91,7 @@ use crate::names;
 use crate::provider::VmProvider;
 
 /// Bump when [`base_packages`] or the node start changes.
-pub const BOOTSTRAP_VERSION: &str = "4";
+pub const BOOTSTRAP_VERSION: &str = "5";
 /// Where a machine finds out which snapshot it came from.
 pub const SNAPSHOT_MANIFEST: &str = "/etc/aura/snapshot.json";
 /// Builders delete themselves after this long, seconds.
@@ -116,13 +116,7 @@ pkill -x aura || true; \
 for i in $(seq 1 30); do pgrep -x aura >/dev/null || break; sleep 1; done; \
 pkill -9 -x aura || true; while pgrep -x aura >/dev/null; do sleep 1; done";
 
-/// Install and start the same supervised node as managed fleet launches.
-pub const START_NODE: &str = concat!(
-    include_str!("../vm/service.sh"),
-    include_str!("../vm/node.sh"),
-    include_str!("../vm/node.service"),
-    include_str!("../vm/ready.sh"),
-);
+pub use aura_launch::vm::START_NODE;
 
 /// Setup commands of the base builder, run in order as the machine's
 /// user (with `sudo` where root is needed), so the toolchains land in

@@ -59,65 +59,19 @@ const LOCAL_SHELL: &str = "local-shell";
 
 /// The unit, complete: it names [`HUB_USER`] and its folders itself, so
 /// nothing is filled in on the machine.
-pub const HUB_UNIT: &str = "\
-[Unit]
-Description=aura hub (the user's cloud hub)
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=0
+pub const HUB_UNIT: &str = include_str!("../vm/hub.service");
 
-[Service]
-Type=notify
-NotifyAccess=main
-WatchdogSec=120
-User=aura-hub
-Group=aura-hub
-WorkingDirectory=/var/lib/aura-hub
-Environment=HOME=/var/lib/aura-hub
-Environment=USER=aura-hub
-Environment=LANG=C.UTF-8
-Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-Environment=AURA_STATE_KEY_FILE=/var/lib/aura-hub/store.key
-StateDirectory=aura-hub
-StateDirectoryMode=0700
-LogsDirectory=aura
-NoNewPrivileges=yes
-CapabilityBoundingSet=
-AmbientCapabilities=
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-RestrictSUIDSGID=yes
-UMask=0077
-ReadWritePaths=/var/lib/aura-hub /var/log/aura
-ExecStart=/usr/local/bin/aura hub serve --cloud --dir /var/lib/aura-hub
-StandardInput=null
-StandardOutput=append:/var/log/aura/hub.log
-StandardError=inherit
-Restart=on-failure
-RestartSec=5
-TimeoutStopSec=60
-
-[Install]
-WantedBy=multi-user.target
-";
-
-/// The command that installs, enables and starts [`HUB_UNIT`], given on
-/// its stdin. The machine's login user runs it (it has sudo); it makes
-/// [`HUB_USER`] a system user with no shell and no sudo, and gives it a
-/// `0700` data folder.
+/// Install the unit from stdin and reload systemd so its configuration
+/// can be checked. Activation enables and starts it only after the hub
+/// has its own key and grant.
 #[must_use]
 pub fn install_hub_unit_script() -> String {
-    format!(
-        "set -e; getent passwd {HUB_USER} >/dev/null || sudo useradd --system --user-group \
-         --shell /usr/sbin/nologin --home-dir {HUB_DATA_DIR} --no-create-home {HUB_USER}; \
-         for g in sudo wheel admin; do sudo gpasswd -d {HUB_USER} \"$g\" >/dev/null 2>&1 || true; done; \
-         sudo rm -f /etc/sudoers.d/{HUB_USER}; \
-         sudo install -d -o {HUB_USER} -g {HUB_USER} -m 0700 {HUB_DATA_DIR}; \
-         {service}install_service {HUB_UNIT_NAME}",
-        service = include_str!("../vm/service.sh")
+    concat!(
+        include_str!("../vm/service.sh"),
+        include_str!("../vm/hub.sh")
     )
+    .trim_end()
+    .to_owned()
 }
 
 /// A read-only command that reports whether the hub is in cloud-hub

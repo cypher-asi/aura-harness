@@ -275,12 +275,13 @@ impl std::io::Write for Logged {
 async fn wake_shown(agent: AgentId) -> String {
     let (commands, _ui) = tokio::sync::mpsc::channel(64);
     let console = BootConsoleUi::new(AgentUi::new(commands, agent), BootKind::Wake).cause("user");
-    let (boot, events) = BootReporter::channel();
-    let shown = console.pump(events);
-    let waking = boot.run(BootStage::Wake, async { Ok::<_, String>(()) });
-    console.within(waking).await.expect("woke");
-    drop(boot);
-    shown.await.expect("shown");
+    console
+        .report(async |boot| {
+            boot.run(BootStage::Wake, async { Ok::<_, String>(()) })
+                .await
+        })
+        .await
+        .expect("woke");
     console
         .end(true, "The cloud machine is awake.".into())
         .await;
@@ -330,5 +331,69 @@ fn what_runs_within_a_console_logs_in_its_span_and_its_end_sums_the_boot_up() {
     assert!(
         ended.contains("summary=\"The cloud machine is awake.\""),
         "{ended}"
+    );
+}
+
+/// A background worker holding a clone must never hold the console open.
+/// All roles have the same stage stream, including the final update.
+#[tokio::test]
+async fn all_cloud_roles_flush_before_end_even_when_a_worker_keeps_a_reporter() {
+    for kind in [
+        BootKind::Move,
+        BootKind::Start,
+        BootKind::MergeRunner,
+        BootKind::CloudHub,
+        BootKind::Wake,
+    ] {
+        let (commands, mut ui) = tokio::sync::mpsc::channel(64);
+        let console = BootConsoleUi::new(AgentUi::new(commands, AgentId::new([57; 32])), kind);
+        let work = console.report(async |boot| {
+            let step = boot.step(BootStage::Create);
+            step.waiting("Starting the machine", Some(Duration::from_secs(30)));
+            step.finish();
+            boot
+        });
+        let worker = tokio::time::timeout(Duration::from_secs(2), work)
+            .await
+            .expect("foreground finished");
+        assert!(!worker.is_active());
+        worker.begin(BootStage::Destroy);
+        console.end(true, "Ready".into()).await;
+        let mut updates = Vec::new();
+        while let Ok(command) = ui.try_recv() {
+            let UiCommand::ForAgent { command, .. } = command else {
+                continue;
+            };
+            if let UiCommand::Boot { id, update } = *command {
+                assert_eq!(id, console.id);
+                updates.push(update);
+            }
+        }
+        assert_complete_stream(&updates);
+    }
+}
+
+fn assert_complete_stream(updates: &[BootUpdate]) {
+    assert!(
+        matches!(
+            updates,
+            [
+                BootUpdate::Begin { .. },
+                BootUpdate::Stage {
+                    state: BootStageState::Running,
+                    ..
+                },
+                BootUpdate::Waiting {
+                    limit_ms: Some(30_000),
+                    ..
+                },
+                BootUpdate::Stage {
+                    state: BootStageState::Done { .. },
+                    ..
+                },
+                BootUpdate::End { ok: true, .. }
+            ]
+        ),
+        "{updates:?}"
     );
 }

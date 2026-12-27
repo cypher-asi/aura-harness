@@ -65,7 +65,7 @@ impl ManagedProvider {
         if pending.phase != Phase::Wake || pending.state != LaunchState::Pending {
             return Err(failed(pending));
         }
-        let ready = self.advance_launch(pending, &advance).await?;
+        let ready = self.driver(None).advance_launch(pending, &advance).await?;
         if ready.phase != Phase::Wake || ready.state != LaunchState::Ready {
             return Err(failed(ready));
         }

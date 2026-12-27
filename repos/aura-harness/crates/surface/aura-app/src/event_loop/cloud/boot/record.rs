@@ -53,6 +53,8 @@ static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 pub(in crate::event_loop::cloud) enum BootKind {
     /// A channel member starting on a machine of its own
     Start,
+    /// The user connecting or moving the repository merge queue
+    MergeRunner,
     /// The user moving an agent to the cloud
     Move,
     /// An agent brought back to this computer
@@ -79,6 +81,7 @@ impl BootKind {
     pub(in crate::event_loop::cloud) const fn key(self) -> &'static str {
         match self {
             Self::Start => "start",
+            Self::MergeRunner => "merge_runner",
             Self::Move => "move",
             Self::Recall => "recall",
             Self::Wake => "wake",
@@ -95,6 +98,7 @@ impl BootKind {
     pub(in crate::event_loop::cloud) const fn title(self) -> &'static str {
         match self {
             Self::Start => "Starting in the cloud",
+            Self::MergeRunner => "Connecting cloud merge runner",
             Self::Move => "Moving to the cloud",
             Self::Recall => "Bringing the agent back",
             Self::Wake => "Waking cloud machine",
@@ -103,7 +107,7 @@ impl BootKind {
             Self::Replace => "Replacing the cloud machine",
             Self::MoveAnyway => "Moving the agent back anyway",
             Self::Destroy => "Destroying the cloud machine",
-            Self::CloudHub => "Making your cloud hub",
+            Self::CloudHub => "Cloud hub",
         }
     }
 }

@@ -1,8 +1,8 @@
 //! The commands aura-api runs on a hub's machine over boxd `Exec`, as
-//! its login user (who has sudo). Everything about the hub itself (its
-//! unit, its checks, where its machine name goes) is run by the
-//! hub's own build, `aura hub cloud-setup`, so it is written once, in the
-//! harness (`aura-engine-cloud` `hub_host`).
+//! its login user (who has sudo). The API and the direct activation path
+//! embed the same unit and installer. Older releases' `cloud-setup unit`
+//! also start the service, before its key and grant exist. The verified
+//! release still runs the checks and writes its own files.
 //!
 //! # Invariants
 //!
@@ -54,8 +54,8 @@ pub fn capability_stdin(capability: &str) -> Vec<u8> {
 
 /// The command that starts the setup job, detached in a transient
 /// systemd unit so it outlives the `Exec`. The job checks the installed
-/// aura is `sha256` (exit 3 when it isn't), installs the hub's unit
-/// (`aura hub cloud-setup unit`) and writes its exit status to `status`
+/// aura is `sha256` (exit 3 when it isn't), installs the hub's unit without
+/// starting it and writes its exit status to `status`
 /// in [`SETUP_DIR`]. It takes nothing on stdin and downloads nothing.
 /// `None` when `sha256` isn't one.
 #[must_use]
@@ -63,23 +63,39 @@ pub fn setup_job(sha256: &str) -> Option<String> {
     if !is_sha256(sha256) {
         return None;
     }
-    let inner = format!(
-        "set -u; d={SETUP_DIR}; rm -f $d/status; \
-         ( set -e; \
-           if echo \"{sha256}  {AURA}\" | sha256sum -c --status 2>/dev/null; then \
-             echo \"aura {sha256} is installed\"; \
-           else \
-             echo \"the installed aura is not sha256 {sha256}\" >&2; exit 3; \
-           fi; \
-           {AURA} hub cloud-setup unit \
-         ) > $d/log 2>&1; echo $? > $d/status"
-    );
+    // Keep the script and its quoted unit in the root-only setup directory.
+    // This avoids shell and systemd variable expansion across the two hops.
     Some(format!(
-        "if systemctl is-active --quiet {SETUP_UNIT}; then echo running; exit 0; fi; \
-         sudo -n install -d -m 0700 {SETUP_DIR} || exit 1; \
-         sudo -n systemctl reset-failed {SETUP_UNIT} >/dev/null 2>&1; \
-         sudo -n systemd-run --quiet --collect --unit={SETUP_UNIT} /bin/sh -c '{inner}' \
-         && echo started"
+        r#"set -eu
+if systemctl is-active --quiet {SETUP_UNIT}; then echo running; exit 0; fi
+sudo -n install -d -m 0700 {SETUP_DIR}
+sudo -n rm -f {SETUP_DIR}/status
+sudo -n tee {SETUP_DIR}/setup.sh >/dev/null <<'AURA_SETUP'
+d={SETUP_DIR}
+(
+    set -eu
+    if ! echo "{sha256}  {AURA}" | sha256sum -c --status; then
+        echo "the installed aura is not sha256 {sha256}" >&2
+        exit 3
+    fi
+{service}{hub} <<'AURA_UNIT'
+{unit}AURA_UNIT
+) > "$d/log" 2>&1
+echo $? > "$d/status.new" && mv "$d/status.new" "$d/status"
+AURA_SETUP
+sudo -n systemctl reset-failed {SETUP_UNIT} >/dev/null 2>&1 || true
+sudo -n systemd-run --quiet --collect --unit={SETUP_UNIT} /bin/sh {SETUP_DIR}/setup.sh
+echo started"#,
+        service = include_str!(
+            "../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/service.sh"
+        ),
+        hub = include_str!(
+            "../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/hub.sh"
+        )
+        .trim_end(),
+        unit = include_str!(
+            "../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/hub.service"
+        ),
     ))
 }
 
@@ -165,7 +181,9 @@ pub fn hub_granted(hub_id: &str, user: &str, api: &str) -> Option<String> {
 /// Restarts the hub, so it starts with its grant.
 #[must_use]
 pub fn restart() -> String {
-    "sudo -n systemctl restart aura-hub.service".to_string()
+    include_str!("../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/start-hub.sh")
+        .trim()
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -180,15 +198,98 @@ mod tests {
     fn the_setup_job_checks_the_restored_release_and_downloads_nothing() {
         let job = setup_job(SHA).expect("plain");
         assert!(job.contains(&format!("{SHA}  /usr/local/bin/aura")));
-        assert!(job.find("sha256sum -c") < job.find("hub cloud-setup unit"));
+        let checksum = job.find("sha256sum -c").unwrap();
+        let install = job.find("install_service aura-hub.service").unwrap();
+        assert!(checksum < install);
+        assert!(job.contains("ExecStart=/usr/local/bin/aura hub serve --cloud"));
+        assert!(job.contains("systemctl daemon-reload"));
         assert!(job.contains("exit 3"));
         assert!(job.contains("systemd-run"));
-        for absent in ["curl", "capability", "cat >", "https://"] {
+        for absent in [
+            "curl",
+            "capability",
+            "https://",
+            "cloud-setup unit",
+            "systemctl start",
+            "systemctl restart",
+            "enable",
+        ] {
             assert!(!job.contains(absent), "{absent}");
         }
         for bad in ["abc", "'; id; '", &"A".repeat(64)] {
             assert!(setup_job(bad).is_none(), "{bad}");
         }
+    }
+
+    // Exercise both levels of shell quoting and the real installer, without
+    // running any privileged commands or talking to the host system manager.
+    #[cfg(target_os = "linux")]
+    fn run_setup(dir: &std::path::Path, command: &str) -> bool {
+        let fake = r#"
+                getent() { return 0; }
+                systemctl() {
+                    case "$1" in
+                        is-active) test -f active ;;
+                        --quiet) test "$2" = enable && touch enabled ;;
+                        restart) test -f grant && touch active ;;
+                        daemon-reload|reset-failed) return 0 ;;
+                        *) return 1 ;;
+                    esac
+                }
+                sudo() {
+                    test "$1" = -n || return 1
+                    shift
+                    case "$1 $2" in
+                        'systemd-run '*) (set +e; . ./setup.sh) ;;
+                        'install -m'|'tee ./setup.sh'|'systemctl '*) "$@" ;;
+                        'install -d'|'gpasswd -d'|'rm -f') return 0 ;;
+                        *) return 1 ;;
+                    esac
+                }
+            "#;
+        let script = command
+            .replace(SETUP_DIR, ".")
+            .replace("/run/systemd/system", ".")
+            .replace("/etc/systemd/system/", "./")
+            .replace("  /usr/local/bin/aura", "  ./aura");
+        std::process::Command::new("sh")
+            .args(["-c", &format!("{fake}\n{script}")])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fresh_setup_installs_the_unit_but_only_the_granted_hub_can_start() {
+        use sha2::{Digest, Sha256};
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let run = |command: &str| run_setup(dir.path(), command);
+        let path = |file: &str| dir.path().join(file);
+        fs::write(path("aura"), b"release").unwrap();
+        assert!(run(&setup_job(SHA).unwrap()));
+        assert_eq!(fs::read_to_string(path("status")).unwrap().trim(), "3");
+        assert!(!path("aura-hub.service").exists());
+        let sha = hex::encode(Sha256::digest(b"release"));
+        assert!(run(&setup_job(&sha).unwrap()));
+        assert_eq!(fs::read_to_string(path("status")).unwrap().trim(), "0");
+        let unit = fs::read_to_string(path("aura-hub.service")).unwrap();
+        assert_eq!(
+            unit,
+            include_str!(
+                "../../../../../aura-harness/crates/engine/aura-engine-cloud/src/vm/hub.service"
+            )
+        );
+        assert!(!path("active").exists() && !path("enabled").exists());
+        assert!(!run(&restart()), "an unsuccessful service start must fail");
+        fs::write(path("grant"), b"granted").unwrap();
+        assert!(run(&restart()));
+        assert!(path("active").exists() && path("enabled").exists());
     }
 
     #[test]

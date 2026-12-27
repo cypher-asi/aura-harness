@@ -44,7 +44,7 @@ use crate::provider::{ExecOutput, MachineInfo, MachineOrigin, NewMachine, VmProv
 /// owned by [`HUB_USER`], in its data folder.
 pub const HUB_BOXD_KEY_FILE: &str = "/var/lib/aura-hub/boxd.key";
 
-/// Longest a step run on `HUB1` may take (installing the unit starts it).
+/// Longest a step run on `HUB1` may take, including readiness at startup.
 const STEP_TIMEOUT: Duration = Duration::from_secs(120);
 /// Longest the fence's `Exec` of `true` may take.
 const FENCE_TIMEOUT: Duration = crate::boxd::CALL_TIMEOUT;
@@ -275,8 +275,7 @@ pub(super) async fn run_step(
     Ok(output)
 }
 
-/// Install, enable and start [`HUB_UNIT`] on `machine`, the unit given on
-/// stdin.
+/// Install [`HUB_UNIT`] on `machine` from stdin. Startup follows the grant.
 ///
 /// # Errors
 ///

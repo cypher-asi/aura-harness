@@ -1,6 +1,7 @@
 //! The HTTP calls of a launch: one place that builds each request and
 //! reads each answer, a [`LaunchView`] or the server's [`ErrorBody`].
 
+use aura_core_auth::Owner;
 use aura_launch::wire::{Capabilities, ErrorBody, LaunchView};
 use reqwest::{Method, StatusCode};
 use serde::Serialize;
@@ -38,7 +39,7 @@ impl Call {
         }
     }
 
-    const fn op(self) -> &'static str {
+    pub(super) const fn op(self) -> &'static str {
         match self {
             Self::Start => "launch start",
             Self::Advance(_) => "launch advance",
@@ -80,6 +81,15 @@ impl ManagedProvider {
         call: Call,
         body: &(impl Serialize + Sync),
     ) -> CloudResult<LaunchView> {
+        self.launch_call_as(&self.owner(), call, body).await
+    }
+
+    pub(super) async fn launch_call_as(
+        &self,
+        owner: &Owner,
+        call: Call,
+        body: &(impl Serialize + Sync),
+    ) -> CloudResult<LaunchView> {
         let base = self.launches();
         let (method, url) = match call {
             Call::Start => (Method::POST, base),
@@ -91,7 +101,20 @@ impl ManagedProvider {
             Call::Claim => (Method::POST, format!("{base}/claim")),
             Call::Cancel(id) => (Method::DELETE, format!("{base}/{id}")),
         };
+        // Refresh the authorization on each request, but never carry a
+        // node token or plan across a sign-out or switch of accounts.
+        let check_owner = || {
+            if &self.owner() == owner {
+                Ok(())
+            } else {
+                Err(CloudError::Auth(
+                    "Cloud account changed during launch.".into(),
+                ))
+            }
+        };
+        check_owner()?;
         let mut request = self.agent_request(method.clone(), url).await?;
+        check_owner()?;
         if method == Method::POST {
             request = request.json(body);
         }
@@ -99,6 +122,7 @@ impl ManagedProvider {
             .await
             .map_err(|err| self.request_error(call.op(), &err))?;
         let view = self.launch_answer(call.op(), response).await?;
+        check_owner()?;
         if call.id().is_some_and(|expected| view.id != expected) {
             return Err(invalid(call.op()));
         }

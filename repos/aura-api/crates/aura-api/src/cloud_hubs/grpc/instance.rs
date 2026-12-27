@@ -3,7 +3,7 @@ use crate::cloud_hubs::boxd::{BoxdError, Vm};
 impl GrpcBoxd {
     /// Exec addresses the ID directly, so cache its region independently
     /// of where a later machine with the same name may be placed.
-    pub(super) fn remember_runner(
+    pub(super) fn remember_instance(
         &self,
         op: &'static str,
         mut machine: proto::GetVmResponse,
@@ -12,7 +12,7 @@ impl GrpcBoxd {
         if id.is_empty() || id.trim() != id || id == machine.name {
             return Err(BoxdError::Failed {
                 op,
-                why: "boxd did not identify the runner instance".into(),
+                why: "boxd did not identify the machine instance".into(),
             });
         }
         self.remember(&machine.name, &machine.region);

@@ -19,8 +19,76 @@ pub(crate) use super::bootstrap::account_slot;
 pub(crate) const VM_PREFIX: &str = "aura-vm-";
 
 impl ManagedProvider {
+    /// Start checks every member reservation and every unbound legacy row
+    /// before allocating. Only the original, unreserved primary can appear
+    /// in vm-list without a reservation. Check that one name directly.
+    /// A handback must still account for its exact (possibly retired) name.
+    pub(crate) async fn placement_blocker(
+        &self,
+        owner: &Owner,
+        retained: Option<&str>,
+        agent: &str,
+    ) -> CloudResult<Option<String>> {
+        self.check_placement_owner(owner)?;
+        let inventory = if retained.is_some() {
+            if self.grant_backed() {
+                return Err(CloudError::Auth(
+                    "Sign in on the desktop as the owner of the retained machine.".into(),
+                ));
+            }
+            self.call("list", "").await?
+        } else if self.uses_launches().await? {
+            self.check_placement_owner(owner)?;
+            let primary = self.account_base().ok_or_else(|| super::invalid("get"))?;
+            let slots = self.call("get", &primary).await?;
+            if slots.len() > 1 || slots.iter().any(|slot| slot.name != primary) {
+                return Err(super::invalid("get"));
+            }
+            slots
+        } else {
+            self.call("vm-list", "").await?
+        };
+        self.check_placement_owner(owner)?;
+        for vm in inventory {
+            if retained == Some(vm.name.as_str()) {
+                return Ok(Some(vm.name));
+            }
+            if vm.labels.get(crate::names::LABEL_AGENT).map(String::as_str) != Some(agent) {
+                continue;
+            }
+            // Only Start can distinguish a live owner from a failed launch
+            // awaiting cleanup. Unknown or legacy machines still block.
+            if !self.reserved_slot(&vm) || !self.uses_launches().await? {
+                return Ok(Some(vm.name));
+            }
+            self.check_placement_owner(owner)?;
+        }
+        Ok(None)
+    }
+
+    pub(crate) fn check_placement_owner(&self, owner: &Owner) -> CloudResult<()> {
+        if !matches!(owner, Owner::Zid { .. }) || self.owner() != *owner {
+            return Err(CloudError::Auth(
+                "Sign in as the owner of this cloud placement and try again.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn reserved_slot(&self, vm: &super::Slot) -> bool {
+        self.account_base()
+            .is_some_and(|base| account_slot(&base, &vm.name))
+            && vm.labels.get("aura.managed").map(String::as_str) == Some("image-v1")
+            && vm.labels.get(crate::names::LABEL_ROLE).map(String::as_str)
+                == Some(crate::names::ROLE_AGENT)
+            && vm
+                .labels
+                .get("aura.generation")
+                .is_some_and(|id| crate::build_cache::is_sha256(id))
+    }
+
     /// The signed-in ZID owner's slot-0 VM name, `aura-vm-` and 32 hex
-    /// digits; slots 1 to 63 add `-1` to `-63`. `None` when no ZID owner
+    /// digits. Other slots append their ordinal. `None` when no ZID owner
     /// is signed in.
     pub(crate) fn account_base(&self) -> Option<String> {
         let owner = self.owner();

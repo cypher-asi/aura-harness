@@ -108,11 +108,9 @@ async fn host_action_note(
             let console = BootConsoleUi::new(ui.clone(), BootKind::Wake)
                 .about(agents)
                 .cause("user");
-            let (boot, events) = BootReporter::channel();
-            let shown = console.pump(events);
-            let result = console.within(hub.wake(agent, &boot)).await;
-            drop(boot);
-            let _ = shown.await;
+            let result = console
+                .report(async |boot| hub.wake(agent, &boot).await)
+                .await;
             let (ok, note) = match result {
                 Ok(()) => (true, "The cloud machine is awake.".to_string()),
                 Err(err) => (false, format!("Could not wake the machine: {err}")),

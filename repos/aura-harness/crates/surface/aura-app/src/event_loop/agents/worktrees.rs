@@ -27,7 +27,7 @@ fn worktrees_of(hub: &AgentHub, agents: &[AgentId]) -> Vec<(AgentId, PathBuf)> {
         .collect()
 }
 
-/// At startup and once a day: remove the worktrees archived and removed
+/// On the first checkpoint tick and daily, remove the worktrees archived and removed
 /// agents left once their project's recovery window (`keep_days` of
 /// `.aura/checkpoints.toml`, R5.1) is over, when they hold no
 /// uncommitted work, as [`remove`] does. Until then a worktree stays for

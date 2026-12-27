@@ -35,7 +35,6 @@ use super::{
 use crate::api_keys::KeyReach;
 use crate::boot::{BootReporter, BootStage};
 use crate::build_cache::CachedBuild;
-use crate::hub_host::HUB_UNIT_NAME;
 use crate::machine_up;
 use crate::provider::{MachineInfo, VmProvider};
 use crate::roster::OrgRoster;
@@ -150,8 +149,8 @@ pub async fn activate(run: Activation<'_>) -> Result<Activated, ActivationError>
     step(ActivationStep::Grant);
     let grant = grant_hub(run.device, run.grants, &info).await?;
     step(ActivationStep::Start);
-    let restart = format!("sudo systemctl restart {HUB_UNIT_NAME}");
-    run_step(run.device, &machine, "restarting the hub", &restart, None).await?;
+    let restart = include_str!("../../vm/start-hub.sh").trim();
+    run_step(run.device, &machine, "restarting the hub", restart, None).await?;
     Ok(Activated {
         machine,
         created,

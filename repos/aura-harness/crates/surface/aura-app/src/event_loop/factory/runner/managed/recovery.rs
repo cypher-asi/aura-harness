@@ -96,7 +96,7 @@ impl RunnerHook {
         let owner = format!("runner:{}", pending.peer.name);
         verified_lease(&owner, attempt.epoch, current.as_ref())?;
         // Recheck the process-pinned page and read Git again before linking.
-        self.publish_candidate(cloud, job, pending.peer.clone(), &attempt, Attach::Switch)
+        self.publish_staged(cloud, job, pending.peer.clone(), &attempt)
             .await
     }
 }

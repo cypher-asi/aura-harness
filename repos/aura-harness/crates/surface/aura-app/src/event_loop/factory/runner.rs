@@ -29,6 +29,8 @@ mod local;
 mod managed;
 mod monitor;
 mod preship;
+mod progress;
+pub(super) use progress::Progress;
 mod provider;
 pub(in crate::event_loop) use provider::retry_provider;
 mod start;

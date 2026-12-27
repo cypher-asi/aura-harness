@@ -46,6 +46,34 @@ fn updates_build_the_console() {
 }
 
 #[test]
+fn step_counts_dont_measure_the_entire_boot_until_it_has_a_plan() {
+    let mut history = BootHistory {
+        id: "b1".into(),
+        updates: vec![
+            BootUpdate::Plan(Vec::new()),
+            stage("upload", BootStageState::Running),
+            BootUpdate::Progress {
+                key: "upload".into(),
+                done: 1,
+                total: 2,
+            },
+        ],
+        at_ms: Vec::new(),
+        elapsed_ms: None,
+    };
+    let console = BootConsole::replay(&history, None);
+    assert_eq!(console.planned_fraction(), None);
+    assert_eq!(console.steps[0].progress, Some((1, 2)));
+
+    history.updates.push(BootUpdate::Plan(vec![BootPlanStep {
+        key: "upload".into(),
+        label: "Upload".into(),
+    }]));
+    let console = BootConsole::replay(&history, None);
+    assert_eq!(console.planned_fraction(), Some(0.5));
+}
+
+#[test]
 fn a_plan_lists_the_steps_to_come_and_unplanned_ones_go_before_them() {
     let mut console = BootConsole::new("b1", "Bringing the agent back");
     console.apply(BootUpdate::Plan(

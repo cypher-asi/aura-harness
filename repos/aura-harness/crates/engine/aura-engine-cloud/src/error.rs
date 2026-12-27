@@ -151,8 +151,8 @@ pub enum CloudError {
     },
     /// The fleet refused an operation in the machine's current state.
     #[error(
-        "{agent} already has cloud machine {machine}, which this hub has no placement for; \
-         not starting a second one (restarting the app removes machines no agent owns)"
+        "{agent} still has a cloud machine ({machine}). Recover its work and confirm \
+         it has been retired before moving this local copy to Cloud."
     )]
     AlreadyHasMachine {
         /// The agent's name.

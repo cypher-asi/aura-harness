@@ -214,7 +214,7 @@ impl AgentRegistry {
                 &mut self.file.last_numbers,
             ));
         }
-        self.file.agents.push(agent.clone());
+        self.append_agent(agent.clone());
         if let Err(error) = self.persist() {
             tracing::warn!(
                 agent = %agent.agent_id().to_hex(),

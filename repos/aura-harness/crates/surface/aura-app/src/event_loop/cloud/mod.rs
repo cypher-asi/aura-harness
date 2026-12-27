@@ -118,7 +118,8 @@ pub(crate) use forward::forward_followed;
 
 pub(super) use account_machines::handle_account_machines;
 pub(in crate::event_loop) use blocked_starts::StartCause;
-use blocked_starts::{start_within, watch_snapshot_stage, StartFailure};
+use blocked_starts::{start_within, StartFailure};
+pub(in crate::event_loop) use boot::runner_boot;
 #[cfg(test)]
 pub(super) use boot::{fail_start_events, show_start_events, show_turn_events};
 use boot::{BootConsoleUi, BootKind};
@@ -195,6 +196,8 @@ struct Shared {
     hub: Mutex<Option<Arc<CloudHub>>>,
     /// Agents being moved, each held by a [`MoveMark`].
     moving: Mutex<HashSet<AgentId>>,
+    /// Placed coordinators waiting on their hub. They can already run work.
+    checking_hub: Mutex<HashSet<AgentId>>,
     /// The cloud agents the hub's saved placements name, marked while the
     /// hub is down ([`offline::load_saved`])
     saved: Mutex<std::collections::HashMap<AgentId, aura_engine_cloud::hub::SavedPlacement>>,
@@ -262,6 +265,8 @@ pub(crate) struct CloudState {
     shared: Arc<Shared>,
     publisher: Option<tokio::task::JoinHandle<()>>,
     connecting: Option<connection::Connection>,
+    /// Moves requested while the hub is starting. MoveMark excludes duplicates.
+    pending_moves: Vec<placement::PendingMove>,
     /// The hub's folder, whose saved placements name the cloud agents
     /// while the hub is down ([`offline`])
     saved: Option<PathBuf>,
@@ -275,6 +280,7 @@ impl CloudState {
             shared: Arc::default(),
             publisher: None,
             connecting: None,
+            pending_moves: Vec::new(),
             saved: Some(cloud_home()),
         }
     }

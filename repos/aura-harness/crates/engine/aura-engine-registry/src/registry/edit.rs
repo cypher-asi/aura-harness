@@ -46,6 +46,7 @@ impl AgentRegistry {
             return Ok(());
         }
         self.file.agents.remove(index);
+        self.positions.take();
         self.persist()
     }
 
@@ -205,6 +206,7 @@ impl AgentRegistry {
                 agent.removed = true;
             }
         }
+        self.positions.take();
         self.file.agents.retain(|agent| {
             let id = agent.agent_id();
             !in_project(agent) || archived.contains(&id) || hiding.contains(&id)
@@ -315,6 +317,7 @@ impl AgentRegistry {
         if reorder_slots(&mut self.file.agents, &slots, order, |a| {
             a.agent_id().to_hex()
         }) {
+            self.positions.take();
             self.persist()?;
         }
         Ok(())

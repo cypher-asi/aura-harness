@@ -165,7 +165,7 @@ pub enum HubSubcommand {
 /// A step of `aura hub cloud-setup`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum CloudSetupStep {
-    /// Install and start the hub's unit.
+    /// Install the hub's unit. Start it only after granting its key.
     Unit,
     /// Check the hub runs `--cloud` as `aura-hub`, without sudo or
     /// `local-shell`: prints `ok` or why not.

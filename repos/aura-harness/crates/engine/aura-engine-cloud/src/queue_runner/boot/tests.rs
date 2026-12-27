@@ -65,3 +65,53 @@ fn supervised_services_recover_but_never_replace_an_active_role() {
     let unit = std::fs::read_to_string(dir.path().join("aura-node.service")).unwrap();
     assert!(!unit.contains('$'));
 }
+
+/// systemctl start can succeed before a Type=simple unit is active.
+/// An early status 3 must not escape the readiness loop under set -e.
+#[cfg(unix)]
+#[test]
+fn startup_retries_status_three_and_requires_all_readiness_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = crate::snapshots::START_NODE
+        .replace("/run/systemd/system", ".")
+        .replace("/etc/systemd/system/", "./")
+        .replace("test -S /var/lib/aura/node.sock", "test -f socket");
+    let fake = r#"
+        attempts=3
+        sudo() { shift; "$@"; }
+        sleep() { touch polled; }
+        systemctl() {
+            case "$1" in
+                start) touch started;;
+                is-active) test -f started && test -f polled && test -f active || return 3;;
+                show) echo 'ExecMainStatus=1';;
+            esac
+            return 0
+        }
+        curl() { test -f healthy; }
+    "#;
+    for missing in ["active", "socket", "healthy", ""] {
+        for file in ["active", "socket", "healthy", "started", "polled"] {
+            let path = dir.path().join(file);
+            if ["started", "polled", missing].contains(&file) {
+                let _ = std::fs::remove_file(path);
+            } else {
+                std::fs::write(path, "").unwrap();
+            }
+        }
+        let result = std::process::Command::new("sh")
+            .args(["-c", &format!("{fake}\n{script}")])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert!(dir.path().join("polled").exists());
+        assert_eq!(
+            result.status.success(),
+            missing.is_empty(),
+            "{missing}: {result:?}"
+        );
+        if !missing.is_empty() {
+            assert!(String::from_utf8_lossy(&result.stderr).contains("ExecMainStatus=1"));
+        }
+    }
+}

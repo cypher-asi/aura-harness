@@ -64,7 +64,7 @@ impl VmFleet {
             "Aura API reserves the account slot at bootstrap",
         );
         let (result, mut unkept) = boot
-            .run(BootStage::Create, self.bootstrap_slot(&request))
+            .run(BootStage::Create, self.bootstrap_slot(&request, boot))
             .await?;
         machine_facts(boot, &result.machine, &[]);
         boot.skip(BootStage::Configure, "the fleet API configured the node");
@@ -151,7 +151,9 @@ impl VmFleet {
     async fn bootstrap_slot(
         &self,
         request: &ProvisionRequest,
+        boot: &BootReporter,
     ) -> CloudResult<(BootstrappedAgent, Unkept)> {
+        let boot = boot.clone();
         let provider = Arc::clone(&self.provider);
         let (name, agent, owner) = (
             request.name.clone(),
@@ -171,7 +173,14 @@ impl VmFleet {
                         message: "managed startup unavailable".into(),
                     })?;
                 let result = managed
-                    .bootstrap(&name, &agent, &owner, &install, model.as_deref())
+                    .bootstrap_with_reporter(
+                        &name,
+                        &agent,
+                        &owner,
+                        &install,
+                        model.as_deref(),
+                        &boot,
+                    )
                     .await?;
                 let unkept = Unkept::bootstrapped(provider, result.machine.clone());
                 Ok((result, unkept))

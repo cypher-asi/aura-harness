@@ -1437,6 +1437,7 @@ dependencies = [
  "async-trait",
  "axum",
  "blake3",
+ "futures-util",
  "hex",
  "serde",
  "serde_json",

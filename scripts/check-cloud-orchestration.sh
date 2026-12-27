@@ -13,6 +13,10 @@ queue=()
 case "${1:-}" in
     --sandbox)
         echo 'Restricted suite. Skipping loopback tests and tests needing a clean temporary root.'
+        # The merge tests create disposable worktrees under the user cache.
+        test_cache=$(mktemp -d)
+        trap 'rm -rf -- "$test_cache"' EXIT
+        export XDG_CACHE_HOME="$test_cache"
         api_unit=(--skip github::http::tests::a_bad_code --skip github::http::tests::a_custom_role
                   --skip github::http::tests::a_mint --skip github::http::tests::an_installation
                   --skip github::http::tests::lists_are --skip github::http::tests::the_app
@@ -54,18 +58,21 @@ fi
     cargo test --locked -p aura-app -p aura-engine-cloud -p aura-exec-tools \
         -p aura-cli -p aura-core-auth --lib -- \
         event_loop::{channels,cloud,coordinator_view,factory,inbox,recover}:: \
-        event_loop::tests::{always_on_coordinators,cancelled_starts,channel_plan,cloud_} \
+        event_loop::tests::{always_on_coordinators,boot_records,cancelled_starts,channel_plan,cloud_} \
         event_loop::tests::{held_members,hub_switch_flips,inbox,local_fallback,managed_members} \
         event_loop::tests::{offline_cloud,plan_limited_starts,power_stop,recovery,startup_cloud,workflows} \
         event_loop::tests::{lost_reports,placement_overrides,selected_model_dispatch} \
         hub_client::tests:: hub_switch::tests:: hub_renew::tests:: \
-        hub_serve::zid_door:: hub::tests::queue_runner:: \
+        hub_serve::zid_door:: hub::tests::queue_runner:: hub::place::offline_tests:: \
+        hub::tests::local_fallback:: hub_host:: \
         hub::tests::ship_home::an_agent_that_is_not_placed \
-        managed::launch:: managed::candidate:: managed::provision_tests::launch:: \
+        boot::tests:: managed::launch:: managed::candidate:: managed::provision_tests::launch:: \
         managed::provision_tests::model:: \
         github::broker::tests:: repos::read_tests:: git_tool::tests::relay:: \
         only_an_explicit_orchestration_opt_in a_subject_must_name_an_account "${app[@]}"
     cargo test --locked -p aura-node --lib -- queue_managed::
+    cargo test --locked -p aura-ui-terminal --lib -- app::host_tab:: renderer::boot:: app::host_chat::copy_tests::
+    cargo test --locked -p aura-ui-widgets --lib -- components::boot::
     cargo test --locked -p aura-app --test it -- hub_serve::a_hub_with_no_ui
     cargo test --locked -p aura-exec-merge-queue --lib
     cargo test --locked -p aura-exec-merge-queue --test it -- "${queue[@]}"

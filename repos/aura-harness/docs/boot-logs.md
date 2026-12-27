@@ -1,6 +1,6 @@
 # Boot logs: what happened when a cloud machine came up
 
-Every cloud machine boot the app shows (an agent moved to the cloud, a channel member started, a sleeping machine woken for a turn, a node updated, a machine replaced or destroyed, an agent brought back) leaves two kinds of trace:
+Every cloud machine boot the app shows (an agent moved to the cloud, a merge runner connected, a coordinator or member started, a sleeping machine woken for a turn, a node updated, a machine replaced or destroyed, an agent brought back) leaves two kinds of trace:
 
 - **The boot journal**, `AURA_HOME/logs/boots.jsonl`: one JSON record when a boot begins and one when it ends. It holds boots only, so it covers weeks of them, across launches, builds of the app, channels and projects. Start here to compare boots or to find the slow or failing ones.
 - **The app's log**, `AURA_HOME/logs/aura.log`: every line logged while the boot ran, inside a span naming the boot. Go here for one boot's full story: each call it waited on, each retry, the engine's view of it.
@@ -8,6 +8,12 @@ Every cloud machine boot the app shows (an agent moved to the cloud, a channel m
 `AURA_HOME` is `~/.aura` unless set. The journal rotates at 10 MB into `boots.jsonl.1` up to `.4` (the oldest is `.4`), and the app's log at 10 MB into `aura.log.1` up to `.3`. A busy day of turns fills `aura.log` within hours, so a boot older than that is usually only in the journal. The code is `crates/surface/aura-app/src/app_log/journal.rs` (the journal), `crates/surface/aura-app/src/event_loop/cloud/boot/record.rs` (the records) and `crates/engine/aura-engine-cloud/src/boot.rs` (what a boot reports).
 
 Nothing secret reaches either file: every line is masked before it is written, boot facts are built from machine info and names only, and the output of the node claim (whose input carries tokens) is never streamed.
+
+## When the switch feels slow
+
+Selecting Cloud acknowledges the request on the input frame. The switch stays busy until the desktop receives the outcome. A move requested during reconnection waits in the same console and checks ownership again when the hub is ready. A second click cannot enqueue the same move twice.
+
+Compare the time of the click with the journal's `begun_at`. For delays before that timestamp, look in `aura.log` for `event_loop::timing` warnings. Within the boot, `check_placement` covers launch capability and the original primary VM. The API checks numbered reservations and older rows during `create`. A retained offline placement or legacy API still needs a full inventory. A reservation retry repeats only the same launch intent. Keep the final request ID for support if it remains busy.
 
 ## The boot journal (`aura.boot/v1`)
 
@@ -20,7 +26,7 @@ Both records:
 | `schema` | `aura.boot/v1`. Fields are only added within a version; one that changes meaning or goes away bumps it. |
 | `event` | `begin` or `end`. |
 | `boot` | The console's id, `boot-<ms since epoch>-<n>`. The app's log names the boot by it. |
-| `kind` | What the boot is for: `start`, `move`, `recall`, `wake`, `reconnect`, `update`, `replace`, `move_anyway`, `destroy`. |
+| `kind` | The operation, one of `start`, `move`, `merge_runner`, `cloud_hub`, `recall`, `wake`, `reconnect`, `update`, `replace`, `move_anyway`, `destroy`. |
 | `title` | What the console's header said (`Starting in the cloud`). |
 | `cause` | What started it: `work` (a channel member given work), `user` (asked for in the UI), `retry <n>` (the app retrying a failed start, its nth retry), `turn` (a turn needed the machine), `coordinator` (a channel's coordinator replaced the machine), `returned to local` or `agent archived` (a recall). `null` when not known. |
 | `agent` | `{id, name, code}`: the full 64-hex id, what the UI calls it, its code (`RUS253`). |
@@ -52,9 +58,13 @@ The `end` record also has:
 
 ### Stages
 
-A boot runs some of these, in this order (`BootStage` in `crates/engine/aura-engine-cloud/src/boot.rs`):
+The desktop uses one console per request. `BootConsoleUi::report` opens the console before work starts, forwards the events and drains them before the summary. `BootReporter::step` and `BootReporter::run` use the same stage lifecycle for callbacks and futures. The stage names live in `crates/engine/aura-engine-cloud/src/boot/stage.rs`.
 
-- Moves and starts: `connect` (the app's cloud hub coming up), `plans` (plan tokens), `repo` (the project's GitHub repository), `snapshot` (the base and project snapshots: found, built, or waited on while another start builds it), `quota`, `create` (boxd making the machine), `configure`, `claim` (the node taking the agent), `sync_files` (the project's uncommitted files), `import_record`.
+- Coordinator and member moves share `check_placement`, project preparation, `create`, `readiness`, file sync and record import. A user move can also save and restore a checkpoint. The coordinator can then activate its separate `cloud_hub` service in the same console.
+- A merge runner checks placement against the Git owner. A new handoff drains local work, creates the machine, transfers the lease and checks readiness. An existing owner goes straight to verification.
+- Managed node creation checks the pinned release, installs the same unit and waits for the service, its claim socket and HTTP health together. The runner uses a loopback listener and its own identity. The hub runs its own service after receiving its grant.
+- During `create`, a named wait shows the current server phase, deadline and retry. A busy reservation retries after two and four seconds with the same launch key and token. This leaves the saved checkpoint and Git setup in place. A failed launch shows its cause while cleanup runs. The API checks the allocation generation and the exclusive lease before resuming cleanup.
+
 - Wakes and reconnects: `wake`, `reattach`.
 - Node updates before a turn: `check_version`, `upload_build`, `check_build`, `install_build`, `restart_node`, `reclaim`.
 - Recalls: `seal`, `copy_record`, `pull_changes`, `destroy`.

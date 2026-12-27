@@ -1716,10 +1716,9 @@ of automatic fallback. Current recovery follows §§4 and 6.
 ### Requesting a channel handoff
 
 On the controlling desktop, choose **Run on this machine** (`/runner local`) or **Run in the cloud**
-(`/runner cloud`) once for the repository. A saved local choice starts the
-desktop queue processor without consulting cloud credentials. A saved cloud
-choice reconnects rather than allocating. Neither choice replaces the Git
-lease. The legacy automatic default checks credentials only if no choice
+(`/runner cloud`) once for the repository. At startup the desktop checks Git
+for a live managed owner even if the last saved choice was local. A saved
+cloud choice reconnects without allocating a new runner. The legacy automatic default checks credentials only if no choice
 is saved and the runner is enabled.
 
 For managed cloud the desktop user initiates the move. No separate machine
@@ -1727,8 +1726,11 @@ launch or release input is required. The account needs a GitHub link, App
 access and enabled operator capacity (see the [pool prerequisites](../../aura-api/README.md)).
 If preparation is refused, correct setup before requesting cloud again;
 the local journal and lease were not transferred. After an uncertain
-transfer check `/runner status` and Git ownership first. Reconnecting to a
-live managed owner verifies its epoch and queue page without restaging.
+transfer check `/runner status` and Git ownership first. For a live managed owner,
+the desktop verifies the queue page returned by the probe and rechecks
+the origin, owner and epoch in Git. A lease renewal can extend the expiry
+during this check. Reconnecting skips local drain, staging and transfer.
+Only a newly staged runner needs a separate first page after transfer.
 Never force a second transfer or delete the journal to clear a hold.
 
 A **pending** managed handoff means the desktop lacks a live local grant,

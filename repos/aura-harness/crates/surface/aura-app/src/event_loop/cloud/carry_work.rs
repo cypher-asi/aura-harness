@@ -34,3 +34,19 @@ impl CarryWork {
         ))
     }
 }
+
+/// Last, after every placement script, while the move still holds its work.
+pub(super) async fn restore(
+    hub: &CloudHub,
+    ui: &AgentUi,
+    agent: AgentId,
+    boot: &BootReporter,
+    note: &mut String,
+) {
+    let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
+    ui.send(UiCommand::SetSandboxRemote(root)).await;
+    if let Some(warning) = checkpoints::restore::restore_reported(hub, agent, boot).await {
+        note.push(' ');
+        note.push_str(warning);
+    }
+}

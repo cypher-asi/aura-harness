@@ -34,7 +34,9 @@ const CAPABILITY: &str = "cap-0123456789";
 const JWK: &str = r#"{"jwk":{"kty":"OKP","crv":"Ed25519","x":"abc"},"jkt":"t"}"#;
 const GOOD_EXEC: &str = "{ path=/usr/local/bin/aura ; argv[]=/usr/local/bin/aura hub serve \
                          --cloud --dir /var/lib/aura-hub ; ignore_errors=no }";
-const RESTART: &str = "sudo systemctl restart aura-hub.service";
+const RESTART: &str = "sudo -n systemctl --quiet enable aura-hub.service &&
+sudo -n systemctl restart aura-hub.service &&
+systemctl is-active --quiet aura-hub.service";
 
 /// How the fake hub machine answers.
 #[derive(Debug, Clone)]

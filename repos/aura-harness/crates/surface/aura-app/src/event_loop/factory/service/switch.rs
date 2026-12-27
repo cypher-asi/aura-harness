@@ -3,7 +3,9 @@
 //! first stills the queue: it stops that merge, or waits for it to end,
 //! saying which as it goes ([`Handover`]).
 
+use super::super::runner::Progress;
 use super::{coordinators, QueueService};
+use aura_engine_cloud::{BootReporter, BootStage};
 use aura_exec_merge_queue::{MergeQueue, MergeStatus};
 use std::time::Duration;
 
@@ -15,7 +17,9 @@ pub(crate) struct Handover {
     /// Stop that merge now; it waits again, uncharged, for the cloud
     /// runner. Otherwise the move waits for it to end.
     pub(crate) stop_running: bool,
-    /// Told what the move waits on as it does
+    /// The console for this request only. An unattended retry never owns it.
+    pub(crate) boot: BootReporter,
+    /// Separate notices and fallback progress when there is no console.
     pub(crate) say: Box<dyn Fn(String) + Send + Sync>,
 }
 
@@ -29,7 +33,22 @@ const DRAINED_POLL: Duration = Duration::from_secs(2);
 pub(crate) async fn switch_runner(
     channel_id: &str,
     requested: Option<bool>,
+    mut handover: Option<Handover>,
+) -> Result<String, String> {
+    let boot = handover
+        .as_mut()
+        .map(|h| std::mem::take(&mut h.boot))
+        .unwrap_or_default();
+    let mut progress = Progress::new(&boot);
+    let result = switch(channel_id, requested, handover, &mut progress).await;
+    progress.finish(result)
+}
+
+async fn switch(
+    channel_id: &str,
+    requested: Option<bool>,
     handover: Option<Handover>,
+    progress: &mut Progress,
 ) -> Result<String, String> {
     if requested == Some(false) {
         if let Some(why) = super::refuse_local_landing() {
@@ -52,41 +71,61 @@ pub(crate) async fn switch_runner(
     // Only a desktop user can opt into recovering an unlinked queue.
     // Coordinator requests have no Handover and still require a clean drain.
     let user_requested = handover.is_some();
-    let held = match handover.filter(|_| requested == Some(true)) {
-        Some(handover) => {
-            // Reject unavailable transfers before interrupting a local run.
-            if !super::super::runner::cloud().is_some_and(|hub| hub.managed_fleet()) {
-                return Err(
-                    "Cloud handoff requires a managed connection. Local ownership is unchanged."
-                        .into(),
-                );
-            }
-            // An independent runner can still land when the hub is
-            // unavailable. Never stop a local merge during a grant check.
-            if let Err(why) = handover.device.orchestrate_running().await {
-                (handover.say)(format!(
-                    "Cloud hub access could not be confirmed. {why}. Continuing the runner switch."
-                ));
-            }
-            service.hand_over(&queue.queue, &handover).await?;
-            true
+    let handover = handover.filter(|_| requested == Some(true));
+    let mut held = false;
+    if let Some(request) = &handover {
+        if !super::super::runner::cloud().is_some_and(|hub| hub.managed_fleet()) {
+            return Err("Cloud handoff requires a managed connection.".into());
         }
-        None => false,
-    };
+        // Reconnecting to an existing owner has no local work to drain.
+        // A real transfer still requires an idle reservation and Git CAS.
+        if hook.lease().holds().await {
+            progress.step(BootStage::QueueDrain, "Checking for a merge in progress");
+            service.hand_over(&queue.queue, request, progress).await?;
+            held = true;
+        }
+    }
     let result = hook
-        .switch(&service.poll_job(&queue), requested, user_requested)
+        .switch(
+            &service.poll_job(&queue),
+            requested,
+            user_requested,
+            progress,
+        )
         .await;
-    if held && result.is_err() {
+    if held {
         queue.queue.drain_for(Duration::ZERO);
     }
-    result
+    // A standalone runner needs no hub. Enable a running follower after
+    // connection, without delaying the desktop or holding a local drain.
+    if let Some(request) = handover.filter(|_| result.is_ok()) {
+        request.follow();
+    }
+    hook.wait_for_attachment(progress, result).await
+}
+
+impl Handover {
+    fn follow(self) {
+        tokio::spawn(async move {
+            if let Err(why) = self.device.orchestrate_running().await {
+                (self.say)(crate::app_log::mask_message(&format!(
+                    "Could not connect the cloud hub to the queue. {why}"
+                )));
+            }
+        });
+    }
 }
 
 impl QueueService {
     /// Still `queue` for a move to the cloud: hold its next steps, and
     /// stop or wait out the one under way as `handover` says. The hold is
     /// let go if the queue never stills.
-    async fn hand_over(&self, queue: &MergeQueue, handover: &Handover) -> Result<(), String> {
+    async fn hand_over(
+        &self,
+        queue: &MergeQueue,
+        handover: &Handover,
+        progress: &Progress,
+    ) -> Result<(), String> {
         let drain = crate::event_loop::factory::runner::DRAIN;
         if queue.drain_for(drain) {
             return Ok(());
@@ -100,18 +139,22 @@ impl QueueService {
                 || "The merge under way".to_string(),
                 |entry| format!("{} ({})", entry.id, entry.branch),
             );
-        let wait = if handover.stop_running {
-            (handover.say)(format!(
-                "stopping {running} here; it waits again, uncharged, for the cloud runner"
-            ));
-            self.processors.restart(queue).await;
-            STOPPED_WAIT
+        let (text, wait) = if handover.stop_running {
+            (
+                "Stopping the local merge so it can run in the cloud",
+                STOPPED_WAIT,
+            )
         } else {
-            (handover.say)(format!(
-                "waiting for {running} to finish here; merges move to the cloud after it"
-            ));
-            drain
+            ("Waiting for the current local merge to finish", drain)
         };
+        if progress.active() {
+            progress.waiting(text, Some(wait));
+        } else {
+            (handover.say)(format!("{text} ({running})"));
+        }
+        if handover.stop_running {
+            self.processors.restart(queue).await;
+        }
         let deadline = tokio::time::Instant::now() + wait;
         while !queue.drained() {
             if tokio::time::Instant::now() >= deadline {

@@ -134,7 +134,15 @@ impl App {
             self.notify("A move is already under way", NotificationType::Success);
             return;
         }
-        if current.placement == placement {
+        // A coordinator can be placed even though its hub failed to start.
+        // Send the same Cloud request from both the menu and /cloud to retry it.
+        let retry_hub = current.placement == PlacementView::Cloud
+            && placement == PlacementView::Cloud
+            && self
+                .channels()
+                .iter()
+                .any(|c| c.coordinator_id == self.active_agent_id);
+        if current.placement == placement && !retry_hub {
             let note = format!(
                 "This agent already runs {}",
                 match placement {
@@ -152,20 +160,44 @@ impl App {
             );
             return;
         }
+        self.queue_placement(current, placement, retry_hub);
+    }
+
+    fn queue_placement(
+        &mut self,
+        current: PlacementState,
+        placement: PlacementView,
+        retry_hub: bool,
+    ) {
         let asked = self.try_send_event(UiEvent::SetPlacement {
             agent_id: self.active_agent_id.clone(),
             placement,
         });
-        if asked {
-            // A guess until the app's next update, which confirms it or
-            // puts the switch back.
-            let guess = PlacementState {
-                moving: Some(current.placement.moving_label().to_string()),
-                ..current
-            };
-            let agent_id = self.active_agent_id.clone();
-            self.host.cloud.placements.insert(agent_id, guess);
+        if !asked {
+            self.notify(
+                "Couldn’t queue the move. Try again.",
+                NotificationType::Error,
+            );
+            return;
         }
+        // Acknowledge on the input frame, even while the event loop is
+        // restoring saved work. Only the hub can confirm a placement.
+        let (label, notice) = match (placement, retry_hub) {
+            (_, true) => ("checking cloud hub", "Cloud hub check queued"),
+            (PlacementView::Cloud, _) => (current.placement.moving_label(), "Cloud move queued"),
+            (PlacementView::Local, _) => (
+                current.placement.moving_label(),
+                "Move to this machine queued",
+            ),
+        };
+        self.host.cloud.placements.insert(
+            self.active_agent_id.clone(),
+            PlacementState {
+                moving: Some(label.into()),
+                ..current
+            },
+        );
+        self.notify(notice, NotificationType::Success);
     }
 
     /// A left press on the switch opens the placement menu (see

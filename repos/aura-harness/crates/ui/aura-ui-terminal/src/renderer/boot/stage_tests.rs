@@ -61,8 +61,31 @@ fn a_bar_at_nought_percent_has_no_fill() {
     let filled = bar.chars().filter(|c| matches!(c, '█' | '▓' | '▒')).count();
     assert_eq!(filled, 0, "nothing done, nothing drawn full: {bar}");
     assert!(bar.contains(EMPTY), "{bar}");
-    let none = bar_of(&BootConsole::new("u0", "Reconnecting…"));
-    assert!(none.ends_with("  0%") && !none.contains(SOLID), "{none}");
+}
+
+#[test]
+fn before_the_plan_the_bar_has_neither_a_percent_nor_fill() {
+    let mut console = BootConsole::new("u0", "Reconnecting…");
+    let check = |console: &BootConsole| {
+        let bar = bar_of(console);
+        assert!(bar.contains(EMPTY), "{bar}");
+        assert!(!bar.contains('%') && !bar.contains(SOLID), "{bar}");
+    };
+    check(&console);
+    for state in [BootStageState::Running, BootStageState::Done { ms: 200 }] {
+        console.apply(BootUpdate::Stage {
+            key: "preflight".into(),
+            label: "Checking the account".into(),
+            state,
+        });
+        check(&console);
+    }
+    console.apply(BootUpdate::Plan(vec![BootPlanStep {
+        key: "connect".into(),
+        label: "Connecting".into(),
+    }]));
+    let bar = bar_of(&console);
+    assert!(bar.contains(SOLID) && bar.ends_with(" 50%"), "{bar}");
 }
 
 #[test]
@@ -112,6 +135,32 @@ fn a_quiet_console_names_the_step_it_waits_on_and_a_slow_one() {
         "{shown}"
     );
     assert!(shown.contains("2m 00s, longer than usual"), "{shown}");
+}
+
+#[test]
+fn a_named_wait_uses_its_clock_and_still_warns_if_updates_stop() {
+    let mut console = update(&[("check_version", BootStageState::Running)]);
+    let wait = BootUpdate::Waiting {
+        key: "check_version".into(),
+        what: Some("Reading the installed version".into()),
+        limit_ms: Some(180_000),
+    };
+    let render = |console: &BootConsole| {
+        text(&boot_lines(console, false, "⠋", (120, false), &Theme::cyber()).0)
+    };
+    console.apply_at(wait.clone(), Instant::now() - Duration::from_secs(95));
+    console.last_update = Instant::now() - Duration::from_secs(20);
+    let shown = render(&console);
+    assert!(shown.contains("1m 35s of 3m 00s"), "{shown}");
+    assert!(!shown.contains("no news"), "{shown}");
+
+    console.last_update = Instant::now() - Duration::from_secs(75);
+    let stale = render(&console);
+    assert!(stale.contains("last update 1m 15s ago"), "{stale}");
+    console.apply(wait);
+    let live = render(&console);
+    assert!(!live.contains("last update"), "{live}");
+    assert!(live.contains("1m 35s of 3m 00s"), "{live}");
 }
 
 #[test]

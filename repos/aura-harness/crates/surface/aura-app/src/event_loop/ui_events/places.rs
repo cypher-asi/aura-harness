@@ -71,6 +71,27 @@ async fn cloud_event(state: &mut LoopState<'_>, event: UiEvent) {
     }
 }
 
+fn runner_address(
+    coordinator: Option<String>,
+) -> impl Fn(aura_ui::UiCommand) -> aura_ui::UiCommand + Clone {
+    move |command| match &coordinator {
+        Some(agent_id) => aura_ui::UiCommand::ForAgent {
+            agent_id: agent_id.clone(),
+            command: Box::new(command),
+        },
+        None => command,
+    }
+}
+
+fn runner_note(name: String) -> impl Fn(String) -> aura_ui::UiCommand + Clone {
+    move |text| {
+        aura_ui::UiCommand::ShowMessage(aura_ui::events::MessageData::new(
+            aura_ui::events::MessageRole::System,
+            format!("Merge runner of #{name}: {text}"),
+        ))
+    }
+}
+
 /// `/runner` or the merge runner's menu: what the move waits on and its
 /// answer go to the channel's coordinator, whose chat is the channel's.
 /// Unaddressed, the desktop gives them to the tab of the session's active
@@ -91,25 +112,15 @@ fn request_runner(
         let coordinator = channel
             .map(|channel| channel.coordinator_id.clone())
             .filter(|id| !id.is_empty());
-        let address = move |command: aura_ui::UiCommand| match &coordinator {
-            Some(agent_id) => aura_ui::UiCommand::ForAgent {
-                agent_id: agent_id.clone(),
-                command: Box::new(command),
-            },
-            None => command,
-        };
-        let note = {
-            let name = name.clone();
-            move |text: String| {
-                aura_ui::UiCommand::ShowMessage(aura_ui::events::MessageData::new(
-                    aura_ui::events::MessageRole::System,
-                    format!("Merge runner of #{name}: {text}"),
-                ))
-            }
-        };
+        let agent = coordinator
+            .as_deref()
+            .and_then(|id| aura_core_types::AgentId::from_hex(id).ok());
+        let address = runner_address(coordinator);
+        let note = runner_note(name.clone());
         let handover = factory::service::Handover {
             device,
             stop_running,
+            boot: aura_engine_cloud::BootReporter::none(),
             say: Box::new({
                 let (commands, address, note) = (commands.clone(), address.clone(), note.clone());
                 move |text| {
@@ -119,6 +130,16 @@ fn request_runner(
                 }
             }),
         };
+        // Slash command and menu dispatch the same event. Keep a single
+        // console in the coordinator's chat for the entire cloud request.
+        if let (Some(true), Some(agent)) = (requested, agent) {
+            let _ = cloud::runner_boot(&hub, agent, async move |boot| {
+                let request = factory::service::Handover { boot, ..handover };
+                factory::service::switch_runner(&channel_id, requested, Some(request)).await
+            })
+            .await;
+            return;
+        }
         let result = factory::service::switch_runner(&channel_id, requested, Some(handover)).await;
         let reply = match result {
             Ok(text) => note(text),

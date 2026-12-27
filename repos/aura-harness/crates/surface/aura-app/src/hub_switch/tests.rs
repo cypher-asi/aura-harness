@@ -12,6 +12,7 @@ use super::*;
 /// aura-api's cloud hub routes, answering from a script.
 #[derive(Default)]
 pub(crate) struct Scripted {
+    pub(crate) stall: bool,
     /// What `GET /v1/hub` answers.
     pub(crate) row: Mutex<Option<HubRow>>,
     /// `GET /v1/hub` can't be answered.
@@ -42,6 +43,9 @@ impl CloudHubs for Scripted {
 
     async fn make_step(&self) -> Result<CloudHubView, StepError> {
         self.calls.lock().1 += 1;
+        if self.stall {
+            return std::future::pending().await;
+        }
         let mut steps = self.steps.lock();
         if steps.len() > 1 {
             steps.pop_front().unwrap_or_else(|| Err(no_script()))
@@ -355,4 +359,17 @@ async fn no_grant_is_requested_for_a_missing_or_sleeping_activation() {
         assert!(hubs.switch().make(&|_| {}).await.is_err());
         assert!(hubs.enabled.lock().is_empty());
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_deadline_includes_a_hub_request_that_never_replies() {
+    let hubs = Scripted {
+        stall: true,
+        ..Scripted::default()
+    };
+    let start = tokio::time::Instant::now();
+    let (result, _) = made(&hubs, quick()).await;
+    assert!(result.unwrap_err().contains("wasn't ready"));
+    assert_eq!(start.elapsed(), quick().limit);
+    assert_eq!(hubs.makes(), 1);
 }

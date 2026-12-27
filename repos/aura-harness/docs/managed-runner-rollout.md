@@ -1,6 +1,6 @@
 # Supervised cloud startup and runner handoff
 
-Build from the monorepo. Both fleet and the harness include `aura-engine-cloud/src/vm` scripts. The shared installer requires systemd, enables and starts the unit and verifies it is active. It refuses changing the unit of a running workload. Two detached node launch paths and the runner-only post-install step are gone. The startup change removed 265 lines and added 177, including tests.
+Build from the monorepo. Both fleet and the harness include `aura-engine-cloud/src/vm` scripts. The shared installer reloads systemd and refuses to replace an active workload's unit. Nodes start immediately after installation. Hub activation checks the unit and saves the hub's own key and grant before enabling the service. Both paths require an active service. The API embeds the shared installer so it can also restore releases whose setup command started the hub too early.
 
 Agents, build providers and queue runners use the node unit under the guest login. Direct snapshots supply machine.env. Managed launches supply explicit authentication and workspace settings; the runner additionally binds loopback and reads a root-installed identity file. The coordinator uses the same installer but a dedicated account, unit, pairing and readiness checks. Provisioning, artifact verification and claim authorization remain role specific. Health is not proof of a claim. A supervised process restart is not permission to reuse an old claim or adopt a journal.
 

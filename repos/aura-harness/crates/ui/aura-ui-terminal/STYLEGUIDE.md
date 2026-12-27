@@ -1587,13 +1587,13 @@ under a fold arrow, then the timeline, newest first.
   for a reconnect's next try. An upload's line reads `Uploading build
   42% · 12.3 MiB of 29.0 MiB · 4.1 MiB/s`. A step past its usual time
   says `, longer than usual` after its time, in `warning`.
-- **Boot progress bar**: solid `█` for work done, in the color of the
-  step it falls in, and `░` `faint` for the rest, with a band of `text`
-  light passing over the running step's `░`. Solid cells and the percent
-  are one number (finished steps, and the running one's bytes or count),
-  so `0%` never shows a solid cell. A console quiet for 15s says `no news
-  for 15.0s from <the running step>` in its header, `warning` past a
-  minute or once the step takes longer than usual.
+- **Boot progress bar**. Before a plan arrives, sweep a light band across
+  the empty bar and omit the percentage. Once the plan is known, use
+  solid `█` for completed steps and measured progress within a step,
+  with `░` for remaining work. Use the same fraction for fill and percent.
+  A named wait shows its elapsed time and limit even in narrow windows.
+  After one minute without an update, show the last update's age.
+  Unnamed waits show the silence notice after 15 seconds.
 - **Live tail**: while a turn runs, the working line flush with the
   reply: `⬢` in `success`, the label `foreground` (a shimmer from
   `muted` while spinners animate), the elapsed time `muted`. The to-do

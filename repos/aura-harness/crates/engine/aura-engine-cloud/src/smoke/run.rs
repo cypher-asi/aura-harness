@@ -55,21 +55,21 @@ pub async fn run(
         steps.push(t);
     };
     let started = Instant::now();
-    let before = names(&provider).await?;
-    if !provider
-        .uses_launches()
-        .await
-        .map_err(|error| step("capabilities", error))?
-    {
-        return Err(SmokeError::NoLaunches);
-    }
+    let before = preflight(&provider).await?;
     time("list and capabilities", started);
     let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
     let name = format!("aura-vm-{}", &hash[..32]);
     let tag = crate::names::owner_tag(&owner);
     let started = Instant::now();
     let slot = provider
-        .launch(&name, smoke.agent, &tag, smoke.install, None)
+        .launch(
+            &name,
+            smoke.agent,
+            &tag,
+            smoke.install,
+            None,
+            &crate::BootReporter::none(),
+        )
         .await
         .map_err(|error| step("launch", error))?;
     let machine = slot.machine.clone();
@@ -87,6 +87,18 @@ pub async fn run(
     check_gone(&names(&provider).await?, &machine.name)?;
     time("gone", started);
     Ok(steps)
+}
+
+async fn preflight(provider: &ManagedProvider) -> Result<Vec<String>, SmokeError> {
+    let before = names(provider).await?;
+    if !provider
+        .uses_launches()
+        .await
+        .map_err(|error| step("capabilities", error))?
+    {
+        return Err(SmokeError::NoLaunches);
+    }
+    Ok(before)
 }
 
 /// Ready, health, sleep, wake, health, destroy.

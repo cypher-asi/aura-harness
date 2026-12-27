@@ -25,7 +25,7 @@ use aura_store_db::{AgentStore, RocksStore};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -357,6 +357,9 @@ pub struct AgentRegistry {
     /// Folder of the project agents go in when nothing else says which.
     launch_dir: PathBuf,
     file: RegistryFile,
+    /// First position by agent id, shared by roster, peer and placement lookups.
+    /// Only insertion, removal or reordering can change these positions.
+    positions: std::sync::OnceLock<HashMap<AgentId, usize>>,
     /// Agents in a channel, as the hub tells it
     /// ([`Self::mark_channel_members`]). They live with their channel, not
     /// a project: removing their project keeps them, and they stay listed.

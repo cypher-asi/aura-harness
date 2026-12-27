@@ -77,18 +77,16 @@ pub(super) fn recall(
             drop(mark);
             return;
         }
-        console.begin().await;
-        // The recall copies its work home; a checkpoint first keeps it
-        // on the remote too, whatever the copy comes to.
-        let why = Why::Transition(Transition::Recall);
-        let saved = checkpoints::checkpoint_member(&recalling.agents, agent, why, true).await;
-        let (boot, events) = BootReporter::channel();
-        let shown = console.pump(events);
         let agents = Arc::clone(&recalling.agents);
-        let came = console.within(recalling.run(saved.as_ref(), &boot)).await;
+        let came = console
+            .report(async |boot| {
+                let why = Why::Transition(Transition::Recall);
+                let saved =
+                    checkpoints::checkpoint_member(&recalling.agents, agent, why, true).await;
+                recalling.run(saved.as_ref(), &boot).await
+            })
+            .await;
         mark.returned = returning.filter(|_| came.ok);
-        drop(boot);
-        let _ = shown.await;
         // A console that never showed leaves a loss for the chat to say.
         if !console.end(came.ok, came.note.clone()).await && came.warn_chat {
             unsaved::say(&agents, agent, &came.note).await;

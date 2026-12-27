@@ -1,7 +1,6 @@
 //! Poll the current owner or look for a verified incumbent. Never recycle,
 //! drain, upgrade, replace or hand over from a monitor tick.
 use super::*;
-use aura_exec_merge_queue::lease::LeaseSeen;
 use tokio::time::Instant;
 
 #[derive(Default)]
@@ -31,21 +30,27 @@ impl RunnerHook {
         // A desktop can exit after the Git write but before saving Cloud.
         // A preference cannot override a live owner. Use the ordinary,
         // authenticated reconnect path and never stage on startup.
-        if self.local_token().is_cancelled() {
-            tokio::select! {
-                () = job.quit.cancelled() => return,
-                () = self.restore_owner() => {}
-            }
-        }
+        let mut restore = self.local_token().is_cancelled().then(Instant::now);
         loop {
             let local = self.local_token();
             if !local.is_cancelled() {
+                restore = None;
                 tokio::select! {
                     biased;
                     () = job.quit.cancelled() => return,
                     () = local.cancelled() => continue,
                     () = self.run_cloud(&job) => return,
                 }
+            }
+            if restore.is_some_and(|at| Instant::now() >= at) {
+                restore = tokio::select! {
+                    () = job.quit.cancelled() => return,
+                    result = self.restore_owner() => result.err().map(|error| {
+                        warn!(%error, "Could not check the saved runner at startup, retrying");
+                        Instant::now() + RETRY_AFTER
+                    }),
+                };
+                continue;
             }
             // Never cancel a desktop lease transfer midway through its CAS.
             tokio::select! {
@@ -61,9 +66,9 @@ impl RunnerHook {
         }
     }
 
-    pub(super) async fn restore_owner(&self) {
-        let Ok(Some(record)) = self.lease.peek().await else {
-            return;
+    pub(super) async fn restore_owner(&self) -> Result<(), QueueError> {
+        let Some(record) = self.lease.peek().await? else {
+            return Ok(());
         };
         let _operation = self.operation.lock().await;
         if self.follower
@@ -79,20 +84,17 @@ impl RunnerHook {
             || record.expires_at <= chrono::Utc::now()
             || self.lease.holds().await
         {
-            return;
+            return Ok(());
         }
-        self.gate.store(false, std::sync::atomic::Ordering::SeqCst);
-        *lock(&self.local) = CancellationToken::new();
-        self.show(status::Shown::resumed);
+        self.follow_owner();
+        Ok(())
     }
 
     async fn run_cloud(&self, job: &PollJob) {
         let mut retry = Retry::default();
-        let mut lease = LeaseRead::default();
         loop {
             let pause = {
                 let _operation = self.operation.lock().await;
-                self.refresh_effective(&mut lease).await;
                 let link = self.link.read().await.clone();
                 self.observe_cloud(job, link.as_deref(), &mut retry).await
             };
@@ -116,6 +118,12 @@ impl RunnerHook {
             let state = self.poll(link, job).await;
             let busy = queue_busy(&job.queue).await;
             self.note(Some(state), busy).await;
+            // A switch result is a snapshot. Once linked, publish the live
+            // poll outcome, including a lost connection, instead of caching
+            // the last command (or polling Git a second time for the UI).
+            if lock(&self.placement).take().is_some() {
+                self.changed.notify_one();
+            }
             if state != LinkState::Runner {
                 self.handoff_held();
                 return idle_pause(busy, &self.config).min(RETRY_AFTER);
@@ -160,35 +168,6 @@ impl RunnerHook {
                 "Runner turnover held. Waiting for the verified owner to answer.".into(),
             ));
         });
-    }
-}
-
-/// How often the lease is read from GitHub while work waits.
-const LEASE_EVERY: Duration = Duration::from_secs(60);
-
-/// The lease as last read, at most every [`LEASE_EVERY`].
-#[derive(Default)]
-pub(super) struct LeaseRead {
-    at: Option<Instant>,
-    seen: Option<LeaseSeen>,
-}
-
-impl LeaseRead {
-    /// The lease, read again when the last read is older than
-    /// [`LEASE_EVERY`]; `None` when it couldn't be read (logged).
-    pub(super) async fn read(&mut self, lease: &RemoteLease) -> Option<LeaseSeen> {
-        if self.at.is_some_and(|at| at.elapsed() < LEASE_EVERY) {
-            return self.seen.clone();
-        }
-        self.at = Some(Instant::now());
-        self.seen = match lease.seen().await {
-            Ok(seen) => Some(seen),
-            Err(error) => {
-                tracing::debug!(%error, "Could not read the merge queue's landing lease");
-                None
-            }
-        };
-        self.seen.clone()
     }
 }
 

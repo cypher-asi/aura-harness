@@ -2,8 +2,9 @@
 //!
 //! # Invariant
 //!
-//! The bar's solid cells and its percent come from the one fraction
-//! ([`BootConsole::fraction`]): steps finished count whole, a running
+//! Until a plan arrives the band sweeps the whole bar without a percent.
+//! Then the solid cells and percent come from [`BootConsole::planned_fraction`].
+//! Steps finished count whole, a running
 //! step by its progress (an upload's bytes). So a bar reading `0%` has no
 //! solid cell, and every solid cell is work done. The band of light that
 //! passes over a running step is drawn in the empty glyph, never as fill.
@@ -41,12 +42,15 @@ type BarCell = (char, Color, Option<usize>);
 /// is in, and what is left empty, with a band of light passing over the
 /// running step's part. The percent and the solid cells are one number.
 pub(super) fn bar_line(console: &BootConsole, width: usize, theme: &Theme) -> Line<'static> {
-    let percent = percent_of(console.fraction());
-    let label = format!("  {percent:>3}%");
+    let percent = console.planned_fraction().map(percent_of);
+    let label = percent.map_or_else(String::new, |n| format!("  {n:>3}%"));
     let cells = width
         .saturating_sub(BODY.len() + display_width(&label))
         .clamp(4, MAX_BAR_CELLS);
-    let mut look = bar_cells(console, (cells, solid_cells(percent, cells)), theme);
+    let mut look = match percent {
+        Some(n) => bar_cells(console, (cells, solid_cells(n, cells)), theme),
+        None => vec![(EMPTY, theme.colors.faint, Some(0)); cells],
+    };
     let tick = console.started.elapsed().as_millis() / SWEEP_MS;
     sweep_bands(&mut look, tick, theme);
     let mut spans = bar_spans(&look);
@@ -87,11 +91,7 @@ fn bar_cells(console: &BootConsole, (cells, solid): (usize, usize), theme: &Them
                 };
                 return (SOLID, color, None);
             }
-            let band = if steps == 0 {
-                Some(0)
-            } else {
-                index.filter(|index| Some(*index) == running)
-            };
+            let band = index.filter(|index| Some(*index) == running);
             (EMPTY, theme.colors.faint, band)
         })
         .collect()

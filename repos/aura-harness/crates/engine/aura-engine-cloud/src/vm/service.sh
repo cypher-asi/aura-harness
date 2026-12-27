@@ -16,7 +16,4 @@ install_service() (
         sudo -n install -m 0644 "$unit" "$path"
     fi
     sudo -n systemctl daemon-reload
-    sudo -n systemctl --quiet enable "$name"
-    sudo -n systemctl start "$name"
-    systemctl is-active --quiet "$name"
 )

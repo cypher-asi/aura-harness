@@ -5,6 +5,7 @@ use aura_config::BoxdToken;
 use aura_core_protocol::cloud::NodeClaimed;
 
 use super::MachineInfo;
+use crate::boot::BootReporter;
 use crate::error::CloudResult;
 
 /// One running agent slot with a verified claim for the requested identity.
@@ -77,4 +78,20 @@ pub trait ManagedBootstrap: Send + Sync {
         install: &str,
         model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent>;
+
+    /// Bootstrap with live progress for the create stage.
+    ///
+    /// # Errors
+    /// The same errors as [`Self::bootstrap`].
+    async fn bootstrap_with_reporter(
+        &self,
+        name: &str,
+        agent: &str,
+        owner: &str,
+        install: &str,
+        model: Option<&str>,
+        _boot: &BootReporter,
+    ) -> CloudResult<BootstrappedAgent> {
+        self.bootstrap(name, agent, owner, install, model).await
+    }
 }

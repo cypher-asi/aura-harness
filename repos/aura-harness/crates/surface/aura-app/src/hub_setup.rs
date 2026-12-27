@@ -1,9 +1,9 @@
 //! `aura hub cloud-setup`: what aura-api runs, over boxd `Exec`, on a new
 //! cloud hub's machine once this build is installed there
 //! (`docs/aura-in-the-cloud.md` section 4, "Activation"). Each step runs
-//! one of `aura-engine-cloud`'s `hub_host` scripts, so the hub's unit,
-//! its checks and where its key and machine name go are written once,
-//! here in the harness, and aura-api only calls them.
+//! one of `aura-engine-cloud`'s `hub_host` scripts. The API also embeds
+//! the shared unit installer to support releases that used to start the
+//! hub before enrollment.
 //!
 //! ## Invariants
 //!
@@ -23,7 +23,7 @@ use aura_engine_cloud::hub_host::{
 /// A step of setting up a cloud hub's machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupStep {
-    /// Install and start the hub's unit (`aura-hub.service`).
+    /// Install the hub's unit without starting it (`aura-hub.service`).
     Unit,
     /// Check the hub: `--cloud`, user `aura-hub`, no sudo, no
     /// `local-shell`.

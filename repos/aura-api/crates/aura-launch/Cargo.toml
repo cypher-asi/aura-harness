@@ -19,6 +19,7 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 # The node token's hash (`wire::NodeToken`), as the old path hashes it.
 blake3 = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 hex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

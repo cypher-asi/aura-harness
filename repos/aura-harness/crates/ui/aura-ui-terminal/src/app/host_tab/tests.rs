@@ -154,6 +154,18 @@ fn a_move_under_way_is_not_asked_for_again() {
 }
 
 #[test]
+fn a_closed_event_queue_reports_failure_on_the_input_frame() {
+    let (mut app, rx) = app();
+    drop(rx);
+    app.request_placement(PlacementView::Cloud);
+    assert_eq!(app.placement().moving, None);
+    assert!(app
+        .notifications
+        .current()
+        .is_some_and(|(_, kind)| *kind == NotificationType::Error));
+}
+
+#[test]
 fn clicking_the_switch_shows_the_move_before_the_app_answers() {
     let (mut app, mut rx) = app();
     let row = Rect::new(0, 30, 100, 1);
@@ -163,6 +175,11 @@ fn clicking_the_switch_shows_the_move_before_the_app_answers() {
     assert!(app.click_placement_switch(click));
     assert!(rx.try_recv().is_err(), "the click only opens the menu");
     app.pick_menu_item(MenuItem::RunCloud);
+    assert!(app
+        .notifications
+        .current()
+        .is_some_and(|(text, _)| text == "Cloud move queued"));
+    assert_eq!(app.placement().placement, PlacementView::Local);
     assert!(matches!(
         rx.try_recv(),
         Ok(UiEvent::SetPlacement {

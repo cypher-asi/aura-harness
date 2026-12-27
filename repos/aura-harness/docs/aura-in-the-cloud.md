@@ -336,28 +336,25 @@ user's computer for it. The central account's key is aura-api's
 `BOXD_API_KEY`, a production variable of the Vercel project; it never
 reaches a desktop or a hub (`repos/aura-api/README.md`, "Cloud hubs").
 
-1. `aura login`, then `GET /v1/hub`. A running cloud hub is used as it
-   is.
-2. With none, the coordinator's switch flipped to the cloud (or
-   `aura cloud activate`, for scripts) calls `POST /v1/hub/cloud` with
-   the user's own zauth token, renewed before each call, and again every
-   few seconds until the answer is `ready` or `failed`. There is no
-   prompt: the flip is the request.
+1. After sign-in, choose **Run in the cloud** for the coordinator. The
+   desktop places it first. A failed placement stops the request before
+   it can create a separate hub.
+2. The desktop then calls `POST /v1/hub/cloud` with the user's own
+   zauth token, renewed before each call. This one route creates, wakes
+   or returns the hub. The desktop polls until it is ready or failed.
+   Scripts can use `aura cloud activate` directly.
 3. aura-api, with the central key, makes the user's machine
    `aura-hub-<user id>`: private (not shared), isolated, labelled
-   `aura.role=hub` and `aura.user=<user id>`, one per user. It installs
-   the cloud build the desktop's members run, which the desktop names
-   in the request: `HUB1` fetches it from the org's build provider or
-   runner holding it (aura-api reads the holder from boxd and checks it
-   is a shared `build-provider` or `queue-runner`), checks its sha256,
-   and the build's own `aura hub cloud-setup` installs the unit and runs
-   the hub's checks.
-   It mints the hub's `org`-kind key, checks the fence with it, and hands
-   it over on `Exec` stdin (P6a). Each poll runs about 18 s of steps,
-   since a Vercel Function does no work after it answers.
+   `aura.role=hub` and `aura.user=<user id>`, one per user. It restores
+   the published snapshot and verifies the installed binary's SHA-256.
+   The shared installer loads the unit into systemd. The verified build
+   checks the unit, service account and build features before the hub
+   receives a grant. Each poll runs about 18 s of steps, since a Vercel
+   Function does no work after it answers.
 4. The hub makes an Ed25519 key pair of its own (`aura hub key`), and
    aura-api, serving the user's own fresh sign-in, registers the `hubs`
-   row and writes a **hub grant** for that key. The hub exchanges it for
+   row and writes a **hub grant** for that key. Only then does the API
+   enable and start the hub service. The hub exchanges the grant for
    15-minute hub tokens bound to its key with DPoP proofs, so it holds
    **no ZID session**, no service key and no `DATABASE_URL`
    (`docs/cloud-isolation.md` D1, D3, D4, I3).
@@ -1368,24 +1365,17 @@ footer switch, flipped from "Run on this machine" to "Run in the cloud"
 on a desktop's own hub, takes the user to the cloud, and the first flip
 makes their cloud hub when they have none.
 
-1. **The flip** asks aura-api whether the user's cloud hub runs
-   (`GET /v1/hub`: a row `active` on a machine; at most 10 s, on the
-   loop). If it does, the coordinator moves to a machine of its own at
-   once, as any agent does.
-2. **If none runs**, the coordinator moves all the same, and once its
-   move ended (moved or not) a console "Making your cloud hub" in its
-   chat polls `POST /v1/hub/cloud` every few seconds, with a ZID token
-   renewed before each call, a line per step aura-api reports, until the
-   hub is made or the step that stopped says why. The hub doesn't wait
-   on the move: it no longer needs anything the placement writes.
-3. **Every flip to the cloud** asks aura-api for the hub with `{}`.
-   aura-api makes it from the release CI published (`POST
-   /v1/cloud/images`, the one cloud VM launches use): its machine is
-   restored from that release's boxd snapshot and the binary's sha256 is
-   checked. An asleep hub is woken; a made hub is answered `ready` at
-   once and keeps its release, saying when a newer one is published (it
-   applies when the hub is made again). No release published yet is 503
-   `HUB_RELEASE_UNAVAILABLE`.
+1. **Run in the cloud** moves a local coordinator through the same
+   placement path as any member. Once placed, the coordinator can run
+   queued work while its hub starts. Placement and hub startup share
+   one progress report.
+2. **Hub activation** uses `POST /v1/hub/cloud` with `{}`. The API
+   restores the published release and checks its SHA-256 on a new hub,
+   wakes a sleeping hub, or returns a ready hub. The desktop then
+   confirms access for cloud agents and following the merge runner.
+3. **Retry** by choosing **Run in the cloud** again or entering `/cloud`.
+   A coordinator already in the cloud keeps its machine. Only the hub
+   step runs again. A missing release gives `HUB_RELEASE_UNAVAILABLE`.
 4. **Flipping back** brings the coordinator home as before. Once no
    other coordinator of the desktop's hub runs in the cloud, the desktop
    asks aura-api to put the cloud hub to sleep (`POST
@@ -1435,15 +1425,10 @@ Choices made (each can be changed):
   `docs/cloud-isolation.md` §4, until an org per user or label-scoped
   keys. The capability that opens the build goes on `Exec` stdin into a
   root-only file the setup job removes, and is never stored.
-- *The coordinator still moves through the desktop's own placement*,
-  which places it with the desktop's boxd setup as for any member.
-  Carrying the channel to the cloud hub, so the hub places it, is P9.
-- *aura-api unreachable at the flip keeps the coordinator here*, saying
-  so, rather than moving it without knowing about the hub.
+- *A hub error after placement* leaves the coordinator on its machine.
+  The desktop reports which step failed and can retry it in place.
 - *Signed out with `AURA_CLOUD_REQUIRE_ZID=0`* (development only), the
   coordinator moves without the hub step, as before.
-- *To retry a hub that wasn't made*, flip the coordinator back and to
-  the cloud again, or run `aura cloud activate`.
 - *Not built yet.* The channel's own state (history, todos, inbox, the
   queue) is still coordinated by the desktop's hub: carrying it to the
   cloud hub is P9's `aura cloud move`, and a desktop attaching to the

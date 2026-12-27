@@ -24,6 +24,22 @@ impl MoveMark {
             returned: None,
         }
     }
+
+    /// Release queued work as soon as the machine is ready. Until the hub
+    /// answers, keep just the placement switch busy.
+    pub(super) fn checking_hub(self) -> HubCheck {
+        self.shared.checking_hub.lock().insert(self.agent);
+        HubCheck(Arc::clone(&self.shared), self.agent)
+    }
+}
+
+pub(super) struct HubCheck(Arc<Shared>, AgentId);
+
+impl Drop for HubCheck {
+    fn drop(&mut self) {
+        self.0.checking_hub.lock().remove(&self.1);
+        self.0.publish_now();
+    }
 }
 
 impl Drop for MoveMark {
@@ -67,6 +83,18 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(1), shared.changed.notified())
             .await
             .is_ok()
+    }
+
+    #[tokio::test]
+    async fn hub_activation_holds_only_the_switch_and_cleans_up_on_cancellation() {
+        let shared = Arc::new(Shared::default());
+        let agent = AgentId::new([3; 32]);
+        let check = MoveMark::take(&shared, agent).checking_hub();
+        assert!(!shared.moving.lock().contains(&agent));
+        let state = placement_state(None, &shared, agent, &aura_core_auth::Owner::Local);
+        assert_eq!(state.moving.as_deref(), Some("checking cloud hub"));
+        drop(check);
+        assert!(shared.checking_hub.lock().is_empty());
     }
 
     #[tokio::test]

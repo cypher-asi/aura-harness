@@ -280,4 +280,5 @@ async fn an_api_from_before_the_claim_route_is_named_as_the_reason() {
     assert_eq!(backend.node.script().claims.len(), 1, "nothing was claimed");
 }
 
+mod progress;
 mod recovery;

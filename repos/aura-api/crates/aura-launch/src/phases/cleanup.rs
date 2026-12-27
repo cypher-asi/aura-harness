@@ -13,25 +13,45 @@
 use super::{timed, Env, Step};
 use crate::record::Launch;
 use crate::wire::messages::{ProviderOp, Remaining};
-use crate::wire::{Ident, LaunchState, Phase};
+use crate::wire::{Ident, LaunchState, Phase, PlanChoice};
 
 /// Seconds the client waits before cleanup is tried again.
 pub const RETRY_CLEANUP_SECS: u32 = 30;
 const CALL_SECS: u32 = 10;
 
+// The launch records a plan choice at reservation. No secret is written
+// until Plans. Once Plans starts even a missing template is inconclusive:
+// attaching the secret can succeed while its reply is lost.
+pub(super) fn before_plans(launch: &Launch, phase: Phase) -> bool {
+    matches!(phase, Phase::Create | Phase::Boot | Phase::Node)
+        && launch.body.plan_templates.is_empty()
+        && launch.body.claimed.is_none()
+}
+
+fn pending_plan(launch: &Launch) -> Option<PlanChoice> {
+    // Old cleanup_pending records still carry the original failure phase.
+    let failed_early = launch
+        .body
+        .failure
+        .as_ref()
+        .is_some_and(|failure| before_plans(launch, failure.phase));
+    launch
+        .body
+        .plan
+        .filter(|_| !launch.body.cleanup.plan_removed && !failed_early)
+}
+
 pub(crate) async fn cleanup(env: Env<'_>, mut launch: Launch) -> Step {
-    if !launch.body.cleanup.plan_removed {
-        if let Some(plan) = launch.body.plan {
-            let removal = env.provider.remove_plan(&launch.generation, plan);
-            if timed(ProviderOp::DeleteSecret, CALL_SECS, removal)
-                .await
-                .is_err()
-            {
-                return Step::Wait(launch, RETRY_CLEANUP_SECS);
-            }
+    if let Some(plan) = pending_plan(&launch) {
+        let removal = env.provider.remove_plan(&launch.generation, plan);
+        if timed(ProviderOp::DeleteSecret, CALL_SECS, removal)
+            .await
+            .is_err()
+        {
+            return Step::Wait(launch, RETRY_CLEANUP_SECS);
         }
-        launch.body.cleanup.plan_removed = true;
     }
+    launch.body.cleanup.plan_removed = true;
     if !launch.body.cleanup.vm_absent {
         if !gone(env, &launch).await {
             return Step::Wait(launch, RETRY_CLEANUP_SECS);
@@ -95,7 +115,7 @@ async fn gone(env: Env<'_>, launch: &Launch) -> bool {
 pub fn remaining(launch: &Launch) -> Vec<Remaining> {
     let steps = launch.body.cleanup;
     let mut left = Vec::new();
-    if !steps.plan_removed && launch.body.plan.is_some() {
+    if pending_plan(launch).is_some() {
         left.push(Remaining::PlanSecret);
     }
     if !steps.vm_absent {

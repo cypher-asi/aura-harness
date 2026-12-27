@@ -305,6 +305,28 @@ fn a_running_step_shows_what_it_waits_on_and_its_limit() {
 }
 
 #[test]
+fn a_long_wait_keeps_its_clock_and_limit_in_a_narrow_chat() {
+    let theme = Theme::cyber();
+    let mut console = BootConsole::new("b1", "Moving to the cloud");
+    console.apply_at(
+        BootUpdate::Waiting {
+            key: "create".into(),
+            what: Some("Checking the cloud account for an existing machine".into()),
+            limit_ms: Some(180_000),
+        },
+        std::time::Instant::now() - std::time::Duration::from_secs(120),
+    );
+    for width in [24, 40, 64] {
+        let lines = super::boot_lines(&console, false, "⠋", (width, true), &theme).0;
+        let shown = text(&lines);
+        assert!(shown.contains("↳ Checking"), "{shown}");
+        assert!(shown.contains("machine"), "{shown}");
+        assert!(shown.contains("2m 00s of 3m 00s"), "{shown}");
+        assert!(lines.iter().all(|line| line.width() <= width), "{shown}");
+    }
+}
+
+#[test]
 fn a_quiet_console_says_how_long_it_has_heard_nothing() {
     let theme = Theme::cyber();
     let mut console = console();

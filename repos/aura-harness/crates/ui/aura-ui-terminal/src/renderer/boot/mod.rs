@@ -182,7 +182,7 @@ pub(super) fn boot_lines(
         }
     }
     lines.extend(
-        step_lines(console, spinner, theme)
+        step_lines(console, spinner, width, theme)
             .into_iter()
             .map(|line| clip(line, width)),
     );
@@ -240,22 +240,23 @@ fn header(
     ));
     // A boot that hears nothing for a while says so, so a stall shows.
     let quiet = console.quiet_ms();
-    if console.is_running() && quiet >= QUIET_AFTER_MS {
+    if let Some(note) = step::quiet_note(console, quiet) {
         let style = if quiet >= QUIET_WARN_MS {
             Style::default().fg(theme.colors.warning)
         } else {
             faint
         };
-        spans.push(Span::styled(
-            format!("  ·  {}", step::quiet_note(console, quiet)),
-            style,
-        ));
+        spans.push(Span::styled(format!("  ·  {note}"), style));
     }
     Line::from(spans)
 }
 
-fn step_lines(console: &BootConsole, spinner: &str, theme: &Theme) -> Vec<Line<'static>> {
-    let faint = Style::default().fg(theme.colors.faint);
+fn step_lines(
+    console: &BootConsole,
+    spinner: &str,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for step in &console.steps {
         let repeated = matches!(&step.state, BootStageState::Failed(reason)
@@ -266,7 +267,7 @@ fn step_lines(console: &BootConsole, spinner: &str, theme: &Theme) -> Vec<Line<'
             .as_ref()
             .filter(|_| step.state == BootStageState::Running)
         {
-            lines.push(wait_line(wait, theme, faint));
+            lines.extend(wait_lines(wait, width, theme));
         }
     }
     lines
@@ -274,24 +275,45 @@ fn step_lines(console: &BootConsole, spinner: &str, theme: &Theme) -> Vec<Line<'
 
 /// `↳ boxd is creating aura-1 · 42.0s of 3m 00s`: what a running step
 /// waits on, its clock turning to a warning near its limit and past it.
-fn wait_line(wait: &BootWait, theme: &Theme, faint: Style) -> Line<'static> {
+fn wait_lines(wait: &BootWait, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let faint = Style::default().fg(theme.colors.faint);
     let waited = wait.waited_ms();
+    let clock = wait_clock(wait);
+    let indent = width
+        .saturating_sub(display_width(&clock))
+        .min(BODY.len() + 4);
     let (clock, style) = match wait.limit_ms {
         Some(limit) if waited >= limit => (
-            format!("{}, past its time limit", wait_clock(wait)),
+            format!("{clock}, past its time limit"),
             Style::default().fg(theme.colors.error),
         ),
         Some(limit) if waited.saturating_mul(4) >= limit.saturating_mul(3) => {
-            (wait_clock(wait), Style::default().fg(theme.colors.warning))
+            (clock, Style::default().fg(theme.colors.warning))
         }
-        _ => (wait_clock(wait), faint),
+        _ => (clock, faint),
     };
-    Line::from(vec![
-        Span::raw(format!("{BODY}  ")),
-        Span::styled("↳ ", faint),
-        Span::styled(wait.what.clone(), Style::default().fg(theme.colors.muted)),
-        Span::styled(format!("  ·  {clock}"), style),
-    ])
+    let mut lines = Vec::new();
+    let room = width.saturating_sub(BODY.len() + 4).max(1);
+    for row in wrap_words(&wait.what, room) {
+        let lead = if lines.is_empty() { "↳ " } else { "  " };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{BODY}  {lead}"), faint),
+            Span::styled(row, Style::default().fg(theme.colors.muted)),
+        ]));
+    }
+    // Keep the elapsed time and limit together, even in a narrow chat.
+    let suffix = format!("  ·  {clock}");
+    if let Some(line) = lines
+        .last_mut()
+        .filter(|l| l.width() + display_width(&suffix) <= width)
+    {
+        line.spans.push(Span::styled(suffix, style));
+    } else {
+        for row in wrap_words(&clock, width - indent) {
+            lines.push(Line::styled(format!("{}{row}", " ".repeat(indent)), style));
+        }
+    }
+    lines
 }
 
 fn step_line(step: &BootStep, spinner: &str, theme: &Theme, repeated: bool) -> Line<'static> {

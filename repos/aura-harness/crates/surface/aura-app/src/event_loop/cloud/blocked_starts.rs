@@ -135,29 +135,6 @@ async fn unpaused_within<T>(
     }
 }
 
-/// A reporter passing on to `boot` what it is sent, and whether the
-/// project snapshot stage runs now, by what it was sent.
-pub(super) fn watch_snapshot_stage(
-    boot: &BootReporter,
-) -> (BootReporter, tokio::sync::watch::Receiver<bool>) {
-    let (watched, mut events) = BootReporter::channel();
-    let (running, snapshot) = tokio::sync::watch::channel(false);
-    let boot = boot.clone();
-    tokio::spawn(async move {
-        while let Some(event) = events.recv().await {
-            if let BootEvent::Stage {
-                stage: BootStage::Snapshot,
-                state,
-            } = &event
-            {
-                running.send_replace(matches!(state, StageState::Started));
-            }
-            boot.send(event);
-        }
-    });
-    (watched, snapshot)
-}
-
 /// Whether `agent` may start now, for `cause`. When it may not, its work
 /// was turned away: its sender told, its chat too.
 pub(super) async fn may_start(
@@ -251,7 +228,7 @@ mod tests {
     #[tokio::test]
     async fn the_snapshot_stage_is_watched_on_its_way_to_the_console() {
         let (boot, mut console) = BootReporter::channel();
-        let (watched, mut snapshot) = watch_snapshot_stage(&boot);
+        let (watched, mut snapshot) = boot.watch_stage(BootStage::Snapshot);
         watched.begin(BootStage::Snapshot);
         snapshot.changed().await.expect("began");
         assert!(*snapshot.borrow_and_update());

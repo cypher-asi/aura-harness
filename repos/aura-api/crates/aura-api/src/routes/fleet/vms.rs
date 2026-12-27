@@ -427,15 +427,11 @@ async fn start_node(
 ) -> Result<String, Error> {
     diagnostic.stage = "domain";
     let url = format!("https://{}", bootstrap::domain(vm)?);
-    let command = format!(
-        "set -eu\numask 077\necho '{}  /usr/local/bin/aura' | sha256sum -c --status\n{}",
-        image.sha256,
-        bootstrap::run_node("0.0.0.0")
-    );
+    let command = bootstrap::restored_node(&image.sha256, bootstrap::NodeRole::Agent);
     diagnostic.stage = "node_exec";
     let out = hubs
         .boxd
-        .exec(id, &command, None, Duration::from_secs(14))
+        .exec(id, &command, None, Duration::from_secs(20))
         .await
         .map_err(|_| Error::Fleet)?;
     diagnostic.stage = "node_start";

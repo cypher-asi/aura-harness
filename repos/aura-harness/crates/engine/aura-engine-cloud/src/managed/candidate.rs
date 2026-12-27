@@ -143,13 +143,15 @@ impl ManagedProvider {
                 .candidate_refusal(response, trace, request.action.operation())
                 .await);
         }
-        let invalid = || request.action.invalid_reply(trace);
+        let invalid = |reason| request.action.invalid_receipt(trace, reason);
         let reply: Reply = self
             .read_json(OP, response, MAX_REPLY)
             .await
-            .map_err(|_| invalid())?;
-        if &self.queue_caller().map_err(|_| invalid())? != caller || &reply.pins.owner != caller {
-            return Err(invalid());
+            .map_err(|_| invalid("The runner sent an incomplete or unreadable reply."))?;
+        if self.queue_caller().as_ref().ok() != Some(caller) || &reply.pins.owner != caller {
+            return Err(invalid(
+                "The runner account does not match the signed-in account.",
+            ));
         }
         Ok((reply, trace))
     }
@@ -176,6 +178,14 @@ impl Action<'_> {
             refusal::invalid_stage(trace)
         } else {
             refusal::invalid(trace, self.operation())
+        }
+    }
+
+    fn invalid_receipt(&self, trace: Uuid, reason: &'static str) -> CloudError {
+        if matches!(self, Self::Probe) {
+            refusal::failure(trace, "probe", Some(200), reason)
+        } else {
+            self.invalid_reply(trace)
         }
     }
 }
@@ -218,6 +228,51 @@ impl Pins {
     }
 }
 
+impl Reply {
+    fn verified_pins(
+        self,
+        request: &Request<'_>,
+        lease: Option<&LeaseRecord>,
+        trace: Uuid,
+    ) -> CloudResult<Pins> {
+        let Self {
+            pins,
+            lease: observed,
+            result,
+        } = self;
+        let invalid = |reason| request.action.invalid_receipt(trace, reason);
+        if !pins.valid_for(request.repository, request.repository_id, request.target) {
+            return Err(invalid(
+                "The runner identity, repository or branch did not match.",
+            ));
+        }
+        if let Some(before) = lease {
+            // Probe already returns page(0) from the installed process. A
+            // renewal may extend this lease between the two observations.
+            let now = observed.ok_or_else(|| invalid("The runner has no active lease."))?;
+            if !pins.live(before, before.epoch) || !pins.live(&now, before.epoch) {
+                return Err(invalid(
+                    "The Git lease expired or the runner owner or epoch changed.",
+                ));
+            }
+            if now.expires_at < before.expires_at {
+                return Err(invalid("The runner reported an older lease than Git."));
+            }
+            let page = pins.page(result).map_err(|_| {
+                invalid("The queue page is invalid or belongs to another runner or repository.")
+            })?;
+            if page.drained {
+                return Err(invalid(
+                    "The cloud runner is drained and cannot accept work.",
+                ));
+            }
+        } else if observed.is_some() || !result.is_null() {
+            return Err(request.action.invalid_reply(trace));
+        }
+        Ok(pins)
+    }
+}
+
 /// A managed queue client pinned to one account, installation and process.
 /// A newly prepared candidate cannot serve queue calls until staged.
 pub struct ManagedCandidate {
@@ -252,32 +307,8 @@ impl ManagedCandidate {
             },
             fence: None,
         };
-        let (
-            Reply {
-                pins,
-                lease: observed,
-                result,
-            },
-            trace,
-        ) = provider.queue_call(caller, &request).await?;
-        if !pins.valid_for(repository, repository_id, target) {
-            return Err(request.action.invalid_reply(trace));
-        }
-        // A renewal can land between the desktop's Git read and the
-        // runner's probe. The owner and epoch identify the lease. Its
-        // expiration may advance, but a stale or expired reply cannot.
-        match (lease, observed) {
-            (Some(before), Some(now))
-                if pins.live(before, before.epoch)
-                    && pins.live(&now, before.epoch)
-                    && now.expires_at >= before.expires_at =>
-            {
-                pins.page(result)
-                    .map_err(|_| request.action.invalid_reply(trace))?;
-            }
-            (None, None) if result.is_null() => {}
-            _ => return Err(request.action.invalid_reply(trace)),
-        }
+        let (reply, trace) = provider.queue_call(caller, &request).await?;
+        let pins = reply.verified_pins(&request, lease, trace)?;
         Ok(Self {
             name: pins.name.clone(),
             provider: Arc::clone(provider),

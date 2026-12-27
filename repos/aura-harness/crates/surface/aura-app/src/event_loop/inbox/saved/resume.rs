@@ -42,8 +42,8 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
         images_dropped,
         overlaps_dropped,
     } = resume;
-    // Routing between members needs their peers before anything runs.
-    crate::event_loop::cloud::refresh_reach(state).await;
+    // install_hub sets up routing before publishing the hub. Repeating
+    // the full channel lookup here would hold up the first UI events.
     let pace = &state.hub.restart_pace;
     let mut resumed = HashSet::new();
     for (agent, _) in running {

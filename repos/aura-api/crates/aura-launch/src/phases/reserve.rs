@@ -17,6 +17,7 @@ use crate::record::{numbered, Body, Launch, Lease, Release, Secured, LAST_ORDINA
 use crate::store::{Reserved, Slot};
 use crate::wire::messages::{self, MachineState, Occupant, Occupier, ProviderOp};
 use crate::wire::{Ident, LaunchState, Phase, StartRequest};
+use futures_util::{stream::FuturesOrdered, StreamExt};
 use std::collections::BTreeSet;
 
 /// Seconds each read of a candidate's name may take.
@@ -49,9 +50,7 @@ pub(crate) async fn reserve(
         let vm = Ident::parse_or(&slot.machine, "this-machine");
         return Err(messages::member_already_placed(None, &vm, state).into());
     }
-    for slot in slots.iter().filter(|s| s.member.is_none()) {
-        legacy_member(env, slot, &start.agent).await?;
-    }
+    check_legacy(env, &slots, &start.agent).await?;
     let reserved: BTreeSet<u16> = slots.iter().map(|s| s.ordinal).collect();
     let mut occupied = Vec::new();
     for ordinal in (0..=LAST_ORDINAL).filter(|o| !reserved.contains(o)) {
@@ -71,6 +70,25 @@ pub(crate) async fn reserve(
         }
     }
     Err(messages::capacity_exhausted(&occupied).into())
+}
+
+// A large account can have dozens of rows from before we recorded the
+// member. Overlap read-only lookups within Start's request budget. Consume
+// them in ordinal order, and never reserve until every check has passed.
+async fn check_legacy(env: Env<'_>, slots: &[Slot], agent: &str) -> Result<(), Failed> {
+    let mut checks = FuturesOrdered::new();
+    for slot in slots.iter().filter(|s| s.member.is_none()) {
+        checks.push_back(legacy_member(env, slot, agent));
+        if checks.len() == 8 {
+            if let Some(result) = checks.next().await {
+                result?;
+            }
+        }
+    }
+    while let Some(result) = checks.next().await {
+        result?;
+    }
+    Ok(())
 }
 
 /// A legacy row records no member: its machine's `aura.agent` label says

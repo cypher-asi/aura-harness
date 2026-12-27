@@ -2,6 +2,7 @@
 //! before create. Never infer availability from power state or reuse a name.
 use super::*;
 use aura_db::{Tenant, VmSlot};
+use futures_util::{stream, StreamExt, TryStreamExt};
 
 impl Bootstrap {
     pub(super) async fn launch(
@@ -323,18 +324,22 @@ pub(in crate::routes::fleet) async fn inventory(
 ) -> Result<Vec<Value>, Error> {
     let account = || Account::new(t.user_id.to_string(), subject);
     let rows = hubs.makings.vm_slots(t).await?;
-    let mut result = Vec::new();
-    if !rows.iter().any(|r| r.ordinal == 0) {
-        if let Some((vm, _)) = current(hubs, &account()).await? {
-            result.push(view(&vm));
-        }
-    }
-    for row in rows {
-        if let Some((vm, _)) = current(hubs, &account().bind(row)?).await? {
-            result.push(view(&vm));
-        }
-    }
-    Ok(result)
+    // Every row needs a verified provider read. Bound fan-out across
+    // independent machines, retaining reservation order and failing the
+    // entire inventory on any uncertain ownership or provider error.
+    let primary = (!rows.iter().any(|r| r.ordinal == 0)).then(|| Ok(account()));
+    let accounts = primary
+        .into_iter()
+        .chain(rows.into_iter().map(|row| account().bind(row)));
+    let machines: Vec<_> = stream::iter(accounts)
+        .map(|account| async move {
+            let account = account?;
+            Ok::<_, Error>(current(hubs, &account).await?.map(|(vm, _)| view(&vm)))
+        })
+        .buffered(8)
+        .try_collect()
+        .await?;
+    Ok(machines.into_iter().flatten().collect())
 }
 
 pub(super) async fn launch(

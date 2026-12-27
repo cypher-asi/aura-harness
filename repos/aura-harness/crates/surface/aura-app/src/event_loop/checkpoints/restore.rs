@@ -12,17 +12,13 @@
 //! of a cloud turn, the preamble of a local one.
 
 use super::book::short;
-use super::{lock, place_of, AgentHub, Place};
+use super::{lock, place_of, AgentHub, Place, CLOUD_LIMIT};
 use aura_core_types::AgentId;
-use aura_engine_cloud::hub::CloudHub;
+use aura_engine_cloud::{hub::CloudHub, BootReporter, BootStage};
 use aura_exec_tools::git_tool::checkpoint::{Restore, RestoreState};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
-
-/// Longest a restore on a cloud machine may take.
-const CLOUD_LIMIT: Duration = Duration::from_secs(240);
 
 /// The notes waiting for each member's next turn.
 fn notes() -> &'static Mutex<HashMap<AgentId, String>> {
@@ -36,6 +32,34 @@ pub(crate) async fn restore_cloud(cloud: &CloudHub, member: AgentId) -> Restore 
     let restore = cloud.restore_work(member, CLOUD_LIMIT).await;
     settle(member, &restore, aura_core_types::time::now_ms());
     restore
+}
+
+/// Placement is already committed. Report a checkpoint problem separately.
+pub(crate) async fn restore_reported(
+    cloud: &CloudHub,
+    member: AgentId,
+    boot: &BootReporter,
+) -> Option<&'static str> {
+    let step = boot.step(BootStage::RestoreWork);
+    step.waiting("Checking for a saved checkpoint", Some(CLOUD_LIMIT));
+    let warning = match restore_cloud(cloud, member).await.state {
+        RestoreState::Failed => {
+            "The checkpoint could not be restored. Check the saved work before continuing."
+        }
+        RestoreState::RefusedDirty => {
+            "The VM has local changes. Its checkpoint was left untouched."
+        }
+        RestoreState::NoCheckpoint => {
+            step.skip("No saved checkpoint");
+            return None;
+        }
+        _ => {
+            step.finish();
+            return None;
+        }
+    };
+    step.skip(warning);
+    Some(warning)
 }
 
 /// The worktree of `member` to restore before its turn: a member

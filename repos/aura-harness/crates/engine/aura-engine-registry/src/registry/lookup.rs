@@ -19,7 +19,7 @@ impl AgentRegistry {
 
     #[must_use]
     pub fn find(&self, agent_id: AgentId) -> Option<&RegisteredAgent> {
-        self.file.agents.iter().find(|a| a.agent_id() == agent_id)
+        self.file.agents.get(self.position(agent_id)?)
     }
 
     /// The project with id `id`.
@@ -91,10 +91,23 @@ impl AgentRegistry {
     }
 
     pub(super) fn position(&self, agent_id: AgentId) -> Option<usize> {
-        self.file
-            .agents
-            .iter()
-            .position(|agent| agent.agent_id() == agent_id)
+        let positions = self.positions.get_or_init(|| {
+            let mut index = std::collections::HashMap::with_capacity(self.file.agents.len());
+            for (position, agent) in self.file.agents.iter().enumerate() {
+                index.entry(agent.agent_id()).or_insert(position);
+            }
+            index
+        });
+        positions.get(&agent_id).copied()
+    }
+
+    pub(super) fn append_agent(&mut self, agent: RegisteredAgent) {
+        if let Some(index) = self.positions.get_mut() {
+            index
+                .entry(agent.agent_id())
+                .or_insert(self.file.agents.len());
+        }
+        self.file.agents.push(agent);
     }
 
     /// Data directory the registry belongs to.

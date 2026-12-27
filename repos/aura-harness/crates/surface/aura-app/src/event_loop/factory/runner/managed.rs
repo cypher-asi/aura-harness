@@ -4,6 +4,7 @@ use super::{lock, start::repo_of, status, CloudHub, PollJob, RunnerHook};
 use aura_config::MachineSize;
 use aura_engine_cloud::github::RepoRef;
 use aura_engine_cloud::hub::queue_runner::ManagedCandidate;
+use aura_engine_cloud::BootStage;
 use aura_exec_merge_queue::lease::{LeaseRecord, LeaseSeen};
 use aura_exec_merge_queue::runner::{RunnerApi, RunnerError, RunnerPage};
 use aura_exec_merge_queue::{MergeStatus, QueueState, QUEUE_FILE};
@@ -69,12 +70,6 @@ struct Attempt<'a> {
     epoch: u64,
 }
 
-#[derive(Clone, Copy)]
-enum Attach {
-    Switch,
-    Reconnect,
-}
-
 fn verify_page(page: Result<RunnerPage, RunnerError>, owner: &str) -> Result<(), String> {
     let page = page.map_err(|e| format!("runner page unavailable: {e}"))?;
     if page.drained || page.owner != owner || page.repository_id.is_none() {
@@ -108,7 +103,9 @@ impl RunnerHook {
         generation: u64,
         slot: &super::intent::Slot,
         pending: Option<&super::intent::Intent>,
+        progress: &mut super::Progress,
     ) -> Result<LeaseSeen, String> {
+        progress.waiting("Checking the Git queue owner", None);
         let target = job.target.target();
         let repo = repo_of(job)
             .await
@@ -137,13 +134,25 @@ impl RunnerHook {
             epoch: local.epoch,
         };
         if pending.is_none() && candidate_owner(&local.owner) {
+            // The owner has already moved. Follow it even if the first
+            // probe fails, just as on desktop restart. Never stage again.
+            self.check_switch(job, &attempt)?;
+            self.follow_owner();
+            progress.step(BootStage::Readiness, "Verifying the existing cloud runner");
             return self
-                .resume_peer(cloud, job, &attempt, &local, Attach::Switch)
+                .resume_peer(cloud, job, &attempt, &local)
                 .await
-                .map_err(|why| format!("existing managed owner; readiness unconfirmed: {why}"));
+                .map_err(|why| format!("Retrying the cloud connection. {why}"));
         }
-        self.transfer_drained(cloud, job, attempt, &local, slot, pending)
-            .await
+        self.transfer_drained(
+            cloud,
+            job,
+            attempt,
+            &local,
+            pending.map(|intent| (slot, intent)),
+            progress,
+        )
+        .await
     }
 
     async fn transfer_drained(
@@ -152,8 +161,8 @@ impl RunnerHook {
         job: &PollJob,
         mut attempt: Attempt<'_>,
         local: &LeaseRecord,
-        slot: &super::intent::Slot,
-        pending: Option<&super::intent::Intent>,
+        pending: Option<(&super::intent::Slot, &super::intent::Intent)>,
+        progress: &mut super::Progress,
     ) -> Result<LeaseSeen, String> {
         if local.owner != self.lease.owner()
             || !self.lease.holds().await
@@ -171,19 +180,30 @@ impl RunnerHook {
         let account = cloud
             .runner_account()
             .ok_or("no signed-in managed account")?;
-        if let Some(intent) = pending {
+        if let Some((slot, intent)) = pending {
             if !intent.matches(&account, attempt.repo, attempt.target, chrono::Utc::now()) {
                 return Err("desktop handoff expired or destination changed".into());
             }
             slot.clear().await?;
         }
-        let peer = self.stage_candidate(cloud, job, &attempt, local).await?;
+        progress.step(
+            BootStage::Create,
+            "Reading the queue before starting the runner",
+        );
+        let peer = self
+            .stage_candidate(cloud, job, &attempt, local, progress)
+            .await?;
         if cloud.runner_account().as_ref() != Some(&account) {
             return Err("managed account changed during staging; lease not transferred".into());
         }
+        progress.step(
+            BootStage::QueueTransfer,
+            "Transferring queue ownership in Git",
+        );
         attempt.epoch = self.transfer(local, &peer.name).await?;
         let peer = self.await_verification(peer.into(), account, &attempt);
-        self.publish_candidate(cloud, job, peer, &attempt, Attach::Switch)
+        progress.step(BootStage::Readiness, "Verifying the runner and its queue");
+        self.publish_staged(cloud, job, peer, &attempt)
             .await
             .inspect_err(|why| tracing::warn!(%why, "Waiting for the cloud runner after transfer"))
     }
@@ -194,6 +214,7 @@ impl RunnerHook {
         job: &PollJob,
         attempt: &Attempt<'_>,
         local: &LeaseRecord,
+        progress: &super::Progress,
     ) -> Result<ManagedCandidate, String> {
         let path = job.queue.repo().queue_dir().join(QUEUE_FILE);
         let bytes = tokio::fs::read(&path)
@@ -201,11 +222,13 @@ impl RunnerHook {
             .map_err(|e| format!("cannot checkpoint queue: {e}"))?;
         let journal = checkpoint(&bytes)?;
         self.check_switch(job, attempt)?;
+        progress.waiting("Starting the cloud runner from the verified release", None);
         let mut peer = cloud
             .prepare_candidate(attempt.repo, attempt.target)
             .await
             .map_err(|e| format!("cannot prepare runner: {e}"))?;
         self.check_switch(job, attempt)?;
+        progress.waiting("Verifying the queue on the runner", None);
         peer.stage(local, &journal)
             .await
             .map_err(|e| format!("lease not transferred; {e}"))?;
@@ -311,36 +334,46 @@ impl RunnerHook {
         ))
     }
 
-    async fn publish_candidate(
+    // Only a new transfer needs a pinned first page. A reconnect has
+    // already read and verified that page in the managed probe.
+    async fn publish_staged(
         &self,
         cloud: &CloudHub,
         job: &PollJob,
         peer: Peer,
         attempt: &Attempt<'_>,
-        mode: Attach,
+    ) -> Result<LeaseSeen, String> {
+        verify_page(peer.api.page(0).await, &format!("runner:{}", peer.name))?;
+        self.link_verified(cloud, job, peer, attempt).await
+    }
+
+    pub(super) fn follow_owner(&self) {
+        self.gate.store(false, Ordering::SeqCst);
+        if self.local_token().is_cancelled() {
+            *lock(&self.local) = CancellationToken::new();
+            self.show(status::Shown::resumed);
+            self.resume.notify_one();
+        }
+    }
+
+    async fn link_verified(
+        &self,
+        cloud: &CloudHub,
+        job: &PollJob,
+        peer: Peer,
+        attempt: &Attempt<'_>,
     ) -> Result<LeaseSeen, String> {
         let mut slot = self.link.write().await;
         if slot.is_some() {
             return Err("a runner is already linked".into());
         }
         let seen = self
-            .confirm_peer(
-                job,
-                attempt,
-                &format!("runner:{}", peer.name),
-                peer.api.page(0).await,
-            )
+            .confirm_lease(job, attempt, &format!("runner:{}", peer.name))
             .await?;
-        match mode {
-            Attach::Reconnect if !self.may_attach(slot.as_deref()) => {
-                return Err("managed reconnect cancelled".into());
-            }
-            Attach::Reconnect => {}
-            Attach::Switch => {
-                self.gate.store(false, Ordering::SeqCst);
-                self.show(status::Shown::resumed);
-                *lock(&self.local) = CancellationToken::new();
-            }
+        if self.awaiting_verification() {
+            self.follow_owner();
+        } else if !self.may_attach(slot.as_deref()) {
+            return Err("managed reconnect cancelled".into());
         }
         self.install_link(
             cloud,
@@ -350,21 +383,16 @@ impl RunnerHook {
             job,
             &mut slot,
         );
-        if matches!(mode, Attach::Switch) {
-            *lock(&self.transferring) = None;
-            self.resume.notify_one();
-        }
+        *lock(&self.transferring) = None;
         Ok(seen)
     }
 
-    async fn confirm_peer(
+    async fn confirm_lease(
         &self,
         job: &PollJob,
         attempt: &Attempt<'_>,
         owner: &str,
-        page: Result<RunnerPage, RunnerError>,
     ) -> Result<LeaseSeen, String> {
-        verify_page(page, owner)?;
         let current = self.lease.peek().await.map_err(|e| e.to_string())?;
         self.check_origin(job, attempt).await?;
         verified_lease(owner, attempt.epoch, current.as_ref())
@@ -395,9 +423,8 @@ impl RunnerHook {
             generation,
             epoch: lease.epoch,
         };
-        let seen = self
-            .confirm_peer(job, &attempt, &owner, link.probe().await)
-            .await?;
+        verify_page(link.probe().await, &owner)?;
+        let seen = self.confirm_lease(job, &attempt, &owner).await?;
         if link.is_stopped() {
             return Err("linked runner stopped".into());
         }
@@ -418,14 +445,9 @@ impl RunnerHook {
             generation: self.stop_generation.load(Ordering::SeqCst),
             epoch: lease.epoch,
         };
-        self.resume_peer(cloud, job, &attempt, lease, Attach::Reconnect)
-            .await?;
-        // A restart can find the remote owner ahead of a stale local
-        // preference. Persist only after verifying its page and Git again.
-        if !self.follower && super::switch::saved_cloud(job.queue.repo()).await == Some(false) {
-            if let Err(error) = super::switch::save_preference(job.queue.repo(), true).await {
-                tracing::warn!(%error, "Connected to Cloud but could not save the choice");
-            }
+        let seen = self.resume_peer(cloud, job, &attempt, lease).await?;
+        if !self.follower {
+            self.connected(job, seen).await?;
         }
         Ok(())
     }
@@ -436,15 +458,13 @@ impl RunnerHook {
         job: &PollJob,
         attempt: &Attempt<'_>,
         lease: &LeaseRecord,
-        mode: Attach,
     ) -> Result<LeaseSeen, String> {
         self.check_switch(job, attempt)?;
         let peer = cloud
             .resume_candidate(attempt.repo, attempt.target, lease)
             .await
             .map_err(|e| e.to_string())?;
-        self.publish_candidate(cloud, job, peer.into(), attempt, mode)
-            .await
+        self.link_verified(cloud, job, peer.into(), attempt).await
     }
 }
 

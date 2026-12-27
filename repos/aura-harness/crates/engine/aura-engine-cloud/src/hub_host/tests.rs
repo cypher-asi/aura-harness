@@ -62,25 +62,28 @@ fn the_install_grants_the_hub_user_no_sudo() {
     for banned in ["usermod", "-aG", "gpasswd -a", "adduser", "visudo", "tee"] {
         assert!(!script.contains(banned), "{banned}");
     }
-    let removal = format!("sudo rm -f /etc/sudoers.d/{HUB_USER}");
+    let removal = format!("sudo -n rm -f /etc/sudoers.d/{HUB_USER}");
     assert!(script.contains(&removal));
     // The only mention of sudoers.d is the removal.
     assert_eq!(
         script.matches("sudoers").count(),
         script.matches(&removal).count()
     );
-    assert!(script.contains(&format!("sudo gpasswd -d {HUB_USER} \"$g\"")));
+    assert!(script.contains(&format!("sudo -n gpasswd -d {HUB_USER} \"$g\"")));
 }
 
 #[test]
-fn the_install_makes_a_private_data_folder_and_starts_the_unit() {
+fn the_install_makes_a_private_data_folder_and_defers_start_until_granted() {
     let script = install_hub_unit_script();
     assert!(script.contains(&format!(
-        "sudo install -d -o {HUB_USER} -g {HUB_USER} -m 0700 {HUB_DATA_DIR}"
+        "sudo -n install -d -o {HUB_USER} -g {HUB_USER} -m 0700 {HUB_DATA_DIR}"
     )));
     assert!(script.contains("sudo -n install -m 0644"));
     assert!(script.contains("cat > \"$unit\""));
-    assert!(!script.contains("sed"));
+    assert!(script.contains("systemctl daemon-reload"));
+    for premature in ["systemctl start", "systemctl restart", "enable", "--now"] {
+        assert!(!script.contains(premature), "{premature}");
+    }
     assert!(script.ends_with(&format!("install_service {HUB_UNIT_NAME}")));
 }
 

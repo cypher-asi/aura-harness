@@ -11,7 +11,7 @@
 mod agents;
 mod bootstrap;
 /// The node start script, shared with the launch routes (`routes::launch`).
-pub(super) use bootstrap::run_node;
+pub(super) use bootstrap::{restored_node, NodeRole, RELEASE_MISMATCH};
 pub(super) mod catalog;
 mod channel;
 pub(super) mod images;

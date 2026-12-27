@@ -55,7 +55,16 @@ pub async fn launch_at(
     install: &str,
 ) -> CloudResult<BootstrappedAgent> {
     let provider = crate::managed::ManagedProvider::at(auth, origin)?;
-    provider.launch(name, agent, owner, install, None).await
+    provider
+        .launch(
+            name,
+            agent,
+            owner,
+            install,
+            None,
+            &crate::BootReporter::none(),
+        )
+        .await
 }
 
 #[cfg(test)]

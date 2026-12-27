@@ -41,6 +41,20 @@ pub(super) struct BootConsoleUi {
     record: Arc<Mutex<BootRecord>>,
 }
 
+/// Ordered event delivery for both single futures and operations that
+/// finish on a later turn of the desktop event loop.
+pub(super) struct Updates {
+    finish: tokio::sync::oneshot::Sender<()>,
+    shown: tokio::task::JoinHandle<()>,
+}
+
+impl Updates {
+    pub(super) async fn drain(self) {
+        drop(self.finish);
+        let _ = self.shown.await;
+    }
+}
+
 impl BootConsoleUi {
     pub(super) fn new(ui: AgentUi, kind: BootKind) -> Self {
         let id = format!(
@@ -146,11 +160,12 @@ impl BootConsoleUi {
     /// Show the console now.
     pub(super) async fn begin(&self) {
         if !self.begun.swap(true, Ordering::Relaxed) {
-            self.record_begin().await;
             self.send(BootUpdate::Begin {
                 title: self.kind.title().to_string(),
             })
             .await;
+            // Channel metadata is for the journal. Draw before reading it.
+            self.record_begin().await;
         }
     }
 
@@ -186,18 +201,42 @@ impl BootConsoleUi {
         }
     }
 
-    /// Show everything sent on `events` until its reporter is dropped.
-    pub(super) fn pump(
-        &self,
-        mut events: tokio::sync::mpsc::UnboundedReceiver<BootEvent>,
-    ) -> tokio::task::JoinHandle<()> {
+    /// One reporting path for placement, wake, hub activation and runner
+    /// attachment. Publish the console before starting network or disk work.
+    /// Drain updates in order before the caller can finish the console.
+    pub(super) async fn report<T>(&self, work: impl AsyncFnOnce(BootReporter) -> T) -> T {
+        let (boot, updates) = self.listen().await;
+        let result = self.within(work(boot)).await;
+        updates.drain().await;
+        result
+    }
+
+    pub(super) async fn listen(&self) -> (BootReporter, Updates) {
+        self.begin().await;
+        let (boot, mut events) = BootReporter::channel();
+        // A reconnect worker may keep a reporter after the foreground
+        // operation. Close the receiver when the work returns, then drain
+        // everything it sent before the final summary.
+        let (finish, mut finished) = tokio::sync::oneshot::channel::<()>();
         let console = self.clone();
-        tokio::spawn(async move {
+        let shown = tokio::spawn(async move {
             let mut batch = Vec::new();
-            while events.recv_many(&mut batch, 256).await > 0 {
-                console.show(std::mem::take(&mut batch)).await;
+            let mut collecting = true;
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut finished, if collecting => {
+                        collecting = false;
+                        events.close();
+                    }
+                    n = events.recv_many(&mut batch, 256) => {
+                        if n == 0 { break; }
+                        console.show(std::mem::take(&mut batch)).await;
+                    }
+                }
             }
-        })
+        });
+        (boot, Updates { finish, shown })
     }
 
     /// End the console with `summary`. Returns `false` when it never
@@ -222,6 +261,25 @@ impl BootConsoleUi {
         self.send(BootUpdate::End { ok, summary }).await;
         true
     }
+}
+
+/// A user-initiated runner change has the same live console, boot
+/// journal and failure summary as the channel's other cloud machines.
+pub(in crate::event_loop) async fn runner_boot(
+    hub: &Arc<AgentHub>,
+    agent: AgentId,
+    work: impl AsyncFnOnce(BootReporter) -> Result<String, String>,
+) -> Result<String, String> {
+    let ui = AgentUi::new(hub.commands().clone(), agent);
+    let console = BootConsoleUi::new(ui, BootKind::MergeRunner)
+        .about(hub)
+        .cause("user");
+    let result = console.report(work).await;
+    let summary = match &result {
+        Ok(note) | Err(note) => note.clone(),
+    };
+    console.end(result.is_ok(), summary).await;
+    result
 }
 
 /// Who `agent` is, as `hub`'s registry has them; its channel is read as

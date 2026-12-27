@@ -75,6 +75,11 @@ async fn closed(
     if found.node_token_hash == request.node_token_hash || found.phase == Phase::Wake {
         return Ok(false);
     }
+    // This launch has already failed or been cancelled. A fresh attempt
+    // need not wait for the abandonment cutoff to finish its teardown.
+    if found.state == LaunchState::CleanupPending && found.phase == Phase::Cleanup {
+        return super::run::finish_cleanup(env, found.id, owner).await;
+    }
     let before = env.clock.now_ms() - sweep::ABANDONED_MS;
     if !sweep_one(env, found.id, owner, before).await? {
         return Ok(false);
@@ -91,7 +96,14 @@ fn checked_start(launch: &Launch, request: &StartRequest) -> Result<LaunchView, 
         let state = match launch.state {
             LaunchState::Sleeping => MachineState::Sleeping,
             LaunchState::Ready | LaunchState::ReadyServer => MachineState::Running,
-            _ => return Err(messages::slot_contended().into()),
+            _ => {
+                // A previous attempt by this same member is distinct from
+                // another member winning the ordinal in reserve().
+                let mut failure = messages::slot_contended().for_launch(launch.id);
+                failure.message =
+                    "An earlier launch of this agent still holds its cloud reservation.".into();
+                return Err(failure.into());
+            }
         };
         return Err(messages::member_already_placed(None, &vm_ident(launch), state).into());
     }

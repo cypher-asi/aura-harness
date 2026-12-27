@@ -344,13 +344,14 @@ The Boxd credential is never sent to any hub, desktop or machine.
   `aura.user=<user id>`), restored from the published release's boxd
   snapshot, with boxd's restore timer disarmed; wait until it runs and
   check boxd's view of it; a detached setup job (`systemd-run`) checks
-  the installed aura is the release's sha256 (nothing is downloaded) and
-  runs `aura hub cloud-setup unit`; the
-  hub's own checks (`aura hub cloud-setup check`: `--cloud`, user
-  `aura-hub`, no sudo, no `local-shell`); the machine name (no Boxd key); the `hubs` row
-  (`cloud`, `activating`) and a grant for the key the hub made
-  (`aura hub key`), written for the caller; `aura hub granted`; a
-  restart.
+  the installed binary against the release's SHA-256. The API embeds the
+  same unit and installer as direct activation, so even older snapshots
+  wait for a grant before startup. The restored build runs `aura hub
+  cloud-setup check` to verify `--cloud`, the `aura-hub` user, no sudo
+  and no `local-shell`. It records its machine name and makes its own
+  key. The API registers the hub and grants the key. After `aura hub
+  granted` persists the grant, systemd enables and starts the service
+  and waits for the hub to signal readiness.
 - **One hub per user**: one row per user, one machine name per user, and
   a machine of that name not labelled as the user's hub is refused. A
   live cloud hub already in the user's `hubs` row is returned as it is.
@@ -864,8 +865,9 @@ the toolchain the repo's `rust-toolchain.toml` pins.
 1. **Settings, Build and Deployment:**
    - Root Directory: `repos/aura-api`.
    - "Include files outside the root directory in the Build Step": on.
-     The build needs `repos/aura-db`, a path dependency, and the top's
-     `rust-toolchain.toml`.
+     The build needs `repos/aura-db`, the shared service files under
+     `repos/aura-harness/crates/engine/aura-engine-cloud/src/vm/` and
+     the top-level `rust-toolchain.toml`.
    - Framework Preset: Other. Leave the Build, Output and Install
      commands at their defaults (off). `public/` is the output folder,
      so Vercel publishes only its `robots.txt`, never the sources.

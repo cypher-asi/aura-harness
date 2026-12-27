@@ -1,44 +1,18 @@
-//! A channel coordinator's footer switch, flipped on this computer's hub,
-//! moves the user's cloud hub with it (`docs/aura-in-the-cloud.md` P6a,
-//! "The switch"; the work is [`crate::hub_switch`]'s, the hub aura-api's).
-//!
-//! - **A flip to the cloud.** Signed out, it is refused as any move to
-//!   the cloud is. Else aura-api is asked whether the user's cloud hub
-//!   runs (at most [`LOOKUP_WITHIN`]), the coordinator moves as any
-//!   agent does, and once the move ended, moved or not, a console in its
-//!   chat asks aura-api to make, refresh or wake the hub using the
-//!   release it selects. Before success the device confirms the hub's
-//!   GitHub, agent launch and runner follow access with the signed-in user.
-//! - **A flip home.** The coordinator comes home as before; once no other
-//!   coordinator of this hub runs in the cloud, aura-api puts the cloud
-//!   hub to sleep until a coordinator moves to the cloud again.
-//!
-//! ## Invariants
-//!
-//! - Making the hub needs neither a local cloud connection nor a cached build.
-//! - No boxd key on this computer is needed or used for the hub, and
-//!   nothing runs on the hub's machine from here.
-//! - Only a coordinator's flip, on a hub that isn't itself in the cloud,
-//!   comes here; every other move is as before.
-//! - The hub is made after the coordinator's move, off the loop, and the
-//!   coordinator isn't held as moving meanwhile. Putting it to sleep is
-//!   off the loop too, and a failure there only logs.
+//! Desktop coordinator placement and hub activation share a single progress
+//! report. Only a coordinator placed in the cloud needs its hub. The API
+//! can create, resume or wake it in one call, with no discovery preflight.
+//! A repeat selection on a placed coordinator only rechecks the hub.
+//! Bringing the last coordinator home puts the hub to sleep.
 
 use aura_core_auth::Owner;
 
 use super::*;
 use crate::hub_switch::HubSwitch;
 
-/// Longest a flip waits for aura-api to say whether a hub runs.
-pub(super) const LOOKUP_WITHIN: Duration = Duration::from_secs(10);
-
 /// Makes the user's [`HubSwitch`]; tests give one over a scripted
 /// aura-api.
 pub(in crate::event_loop) type SwitchMaker =
     Arc<dyn Fn() -> Result<HubSwitch, String> + Send + Sync>;
-
-/// What runs once a move to the cloud ended, told whether it moved.
-pub(super) type AfterMove = Box<dyn FnOnce(bool) -> BoxFuture<'static, ()> + Send>;
 
 /// The switch's hooks for tests.
 #[derive(Default)]
@@ -51,48 +25,11 @@ pub(super) struct SwitchHooks {
     require_zid: std::sync::atomic::AtomicBool,
 }
 
-/// What a coordinator's flip to the cloud does.
-pub(super) enum Go {
-    /// Nothing moves; the chat says why.
-    Stay,
-    /// The coordinator moves as any agent does.
-    Move,
-    /// It moves, then this makes (or refreshes, or wakes) the hub.
-    MoveThenMake(AfterMove),
-}
-
 /// Whether `agent`'s flips come here: a channel's coordinator, on a hub
 /// that isn't itself in the cloud.
 pub(super) fn applies(state: &LoopState<'_>, agent: AgentId) -> bool {
     !state.hub.is_cloud_hub()
         && crate::event_loop::channels::is_coordinator_agent(&state.hub, agent)
-}
-
-/// The coordinator `agent`'s flip to the cloud.
-pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
-    let switch = match switch_for(state) {
-        Ok(Some(switch)) => switch,
-        Ok(None) => return Go::Move,
-        Err(note) => return stay(state, agent, note).await,
-    };
-    match tokio::time::timeout(LOOKUP_WITHIN, switch.running()).await {
-        Ok(Ok(_)) => Go::MoveThenMake(after_move(state, agent, switch)),
-        Ok(Err(err)) => {
-            let note = format!(
-                "aura-api couldn't say whether you have a cloud hub: {err}. The coordinator \
-                 stays here."
-            );
-            stay(state, agent, note).await
-        }
-        Err(_) => {
-            let note = format!(
-                "aura-api didn't say within {} s whether you have a cloud hub. The \
-                 coordinator stays here; flip the switch again to retry.",
-                LOOKUP_WITHIN.as_secs()
-            );
-            stay(state, agent, note).await
-        }
-    }
 }
 
 /// The coordinator `agent`'s flip home: once no other coordinator of
@@ -167,25 +104,6 @@ pub(in crate::event_loop) fn require_zid(state: &LoopState<'_>) {
         .store(true, Ordering::SeqCst);
 }
 
-/// What a flip makes the hub with once `agent`'s move ended, `moved` or
-/// not.
-#[cfg(test)]
-pub(in crate::event_loop) async fn after_move_ended(
-    state: &LoopState<'_>,
-    agent: AgentId,
-    switch: HubSwitch,
-    moved: bool,
-) {
-    after_move(state, agent, switch)(moved).await;
-}
-
-/// Put the switch back and say `note` in `agent`'s chat.
-async fn stay(state: &LoopState<'_>, agent: AgentId, note: String) -> Go {
-    state.cloud.shared.publish_now();
-    system(state, agent, note).await;
-    Go::Stay
-}
-
 /// Why a signed-out user's flip is refused, if it is.
 fn refusal(state: &LoopState<'_>) -> Option<&'static str> {
     #[cfg(test)]
@@ -208,7 +126,7 @@ fn refusal(state: &LoopState<'_>) -> Option<&'static str> {
 /// The user's switch: refused without the ZID sign-in cloud needs;
 /// `None` signed out with that rule off (development), when the
 /// coordinator moves without a hub, as before.
-fn switch_for(state: &LoopState<'_>) -> Result<Option<HubSwitch>, String> {
+pub(super) fn switch_for(state: &LoopState<'_>) -> Result<Option<HubSwitch>, String> {
     if let Some(why) = refusal(state) {
         return Err(why.to_string());
     }
@@ -222,53 +140,42 @@ fn switch_for(state: &LoopState<'_>) -> Result<Option<HubSwitch>, String> {
     Ok(Some(HubSwitch::for_user(Arc::clone(&state.auth))))
 }
 
-/// What makes the hub once `agent`'s move ended, on a console of its own.
-fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> AfterMove {
-    let ui = AgentUi::new(state.commands.clone(), agent);
-    let console = BootConsoleUi::new(ui, BootKind::CloudHub)
-        .about(&state.hub)
-        .cause("user");
-    Box::new(move |moved| Box::pin(async move { make_hub(&switch, &console, moved).await }))
-}
-
-/// Ask aura-api to activate the hub, logging each new step on `console`.
-/// `moved` says whether the coordinator runs in the cloud now.
-async fn make_hub(switch: &HubSwitch, console: &BootConsoleUi, moved: bool) {
-    console.begin().await;
-    let (boot, events) = BootReporter::channel();
-    let pumped = console.pump(events);
-    if !moved {
-        boot.log(BootStage::CloudHub, false, STAYS_HERE);
-    }
-    let made = {
-        let on_line = |line: String| boot.log(BootStage::CloudHub, false, line);
-        let work = switch.make(&on_line);
-        console.within(boot.run(BootStage::CloudHub, work)).await
+/// The agent is already in the cloud. Report a grant or service failure
+/// separately from the placement, so a retry can leave the VM alone.
+pub(super) async fn finish(
+    switch: Option<HubSwitch>,
+    console: &BootConsoleUi,
+    placement: String,
+    mark: MoveMark,
+) {
+    let Some(switch) = switch else {
+        console.end(true, placement).await;
+        return;
     };
-    drop(boot);
-    let _ = pumped.await;
+    let _checking = mark.checking_hub();
+    let made = console
+        .report(async |boot| {
+            let stage = BootStage::CloudHub;
+            let on_line = |line: String| {
+                boot.waiting(stage, &line, Some(switch.poll.limit));
+                boot.log(stage, false, line);
+            };
+            let make = boot.wait(
+                stage,
+                "Waiting for the hub service",
+                Some(switch.poll.limit),
+                switch.make(&on_line),
+            );
+            boot.run(stage, make).await
+        })
+        .await;
     let ok = made.is_ok();
-    let note = made_note(&made, moved);
-    info!(ok, %note, "cloud hub from the switch");
-    console.end(ok, note).await;
-}
-
-/// The line a make after a failed move begins with.
-const STAYS_HERE: &str =
-    "The coordinator didn't move to the cloud and stays here; making your cloud hub all the same.";
-
-/// What the console ends with.
-fn made_note(made: &Result<crate::hub_switch::Made, String>, moved: bool) -> String {
-    let coordinator = if moved {
-        "The coordinator runs in the cloud."
-    } else {
-        "The coordinator stays here; flip its switch to the cloud again to move it."
-    };
-    match made {
-        Ok(made) => format!("{} {coordinator}", made.describe()),
+    let note = match made {
+        Ok(hub) => format!("{placement} {}", hub.describe()),
         Err(why) => format!(
-            "Cloud activation failed. {why}. {coordinator} To try again, flip the switch to \
-             the cloud again, or run `aura cloud activate`."
+            "{placement} Cloud hub activation failed. {why}. Select Cloud again to retry the hub."
         ),
-    }
+    };
+    info!(ok, "cloud hub activation finished");
+    console.end(ok, note).await;
 }

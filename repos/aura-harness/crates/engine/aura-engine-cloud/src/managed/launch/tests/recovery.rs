@@ -263,7 +263,7 @@ async fn a_stalled_api_is_bounded_and_never_reported_as_clean() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_pending_cleanup_preserves_the_original_error_when_its_budget_expires() {
+async fn a_pending_cleanup_retries_once_and_preserves_the_original_error() {
     use aura_launch::wire::CleanupState;
     let backend = Arc::new(FakeBackend::default());
     backend.node.script().start_exit = 1;
@@ -290,7 +290,7 @@ async fn a_pending_cleanup_preserves_the_original_error_when_its_budget_expires(
     let fleet = serve(&dir, app);
     let start = tokio::time::Instant::now();
     let err = launch(&fleet).await.err().unwrap();
-    assert_eq!(start.elapsed().as_secs(), 600);
+    assert_eq!(start.elapsed().as_secs(), 60);
     assert!(!err.is_retryable_launch());
     assert!(err.to_string().contains("reservation"), "{err}");
     assert!(matches!(err, CloudError::Launch(failure) if failure.code == Code::NodeStartFailed));

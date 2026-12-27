@@ -19,9 +19,14 @@ left alone.
 Offline handback cannot prove a VM stopped. Aura retains its machine identity and
 unsynced work for recovery, and it may still run and incur charges. It will not be
 reattached or deleted by the orphan sweep. Once boxd recovers, `recover_work` can
-list and checkpoint that retained machine. Returning the same agent to cloud is
-refused while its old machine remains recorded, to avoid silently adopting a
-potentially divergent copy.
+list retained machines. Checkpointing requires an accessible node.
+
+To move the local copy back to Cloud, select **Cloud** on the controlling
+desktop under the original account and project. Aura checks the provider for
+the retained machine, including legacy machines. If it still exists or the
+lookup fails, the move stops and the local copy stays active. If the machine
+is gone, Aura starts from the local copy and clears the offline marker only
+after saving the new placement. Children stay local until moved separately.
 
 ## Merge queues
 

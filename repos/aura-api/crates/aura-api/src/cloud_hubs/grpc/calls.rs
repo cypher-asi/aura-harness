@@ -1,22 +1,23 @@
 //! [`Boxd`] for [`GrpcBoxd`], mirroring the harness's boxd client.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
+use super::allocation::Allocation;
 use super::wire::{self, StartCall};
 use super::{proto, GrpcBoxd};
 use crate::cloud_hubs::boxd::{
-    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, ManagedPlan,
-    NewHubVm, Vm, CALL_TIMEOUT, CREATE_TIMEOUT,
+    validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, ManagedPlan, NewHubVm, Vm,
+    CALL_TIMEOUT, CREATE_TIMEOUT,
 };
 
 // Leave time for rollback if the proxy is unavailable late in bootstrap.
 const PROXY_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl GrpcBoxd {
-    async fn create_raw(
+    pub(super) async fn create_raw(
         &self,
         request: proto::CreateVmRequest,
     ) -> Result<proto::CreateVmResponse, BoxdError> {
@@ -31,7 +32,7 @@ impl GrpcBoxd {
     }
 
     // Only after a rejected CI-created scratch VM, never a user request.
-    async fn report_key_kind(&self) {
+    pub(super) async fn report_key_kind(&self) {
         let metadata = self
             .unary(
                 "ListApiKeys",
@@ -108,40 +109,6 @@ impl GrpcBoxd {
     }
 }
 
-// Some servers omit the readback in CreateVm. Only the provider ID
-// returned by that create is authoritative; never recover by name.
-fn allocation_id<'a>(
-    answer: &'a proto::CreateVmResponse,
-    name: &str,
-) -> Result<&'a str, BoxdError> {
-    let id = answer.vm_id.as_str();
-    if id.is_empty()
-        || id.trim() != id
-        || id == name
-        || (!answer.name.is_empty() && answer.name != name)
-        || answer.paused_automations != 0
-    {
-        return Err(BoxdError::Failed {
-            op: "CreateVm",
-            why: "invalid allocation identity".into(),
-        });
-    }
-    Ok(id)
-}
-
-fn build_machine_request(
-    vm: &NewHubVm,
-    org: &str,
-    snapshot: Option<&Capture>,
-) -> proto::CreateVmRequest {
-    let base = snapshot.map(|pin| proto::MachineSpecBase {
-        kind: Some(proto::machine_spec_base::Kind::Snapshot(pin.id.clone())),
-    });
-    let mut request = wire::private_machine(vm, org, base, Vec::new());
-    request.delete_after_secs = Some(super::plan::RESTORE_SECS);
-    request
-}
-
 fn snapshot_request(pin: &Capture, org: String) -> proto::GetSnapshotRequest {
     proto::GetSnapshotRequest {
         name: pin.id.clone(),
@@ -197,25 +164,9 @@ impl Boxd for GrpcBoxd {
     }
 
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError> {
-        let started = Instant::now();
-        let request = wire::create_vm_request(vm, &self.org().await?);
-        let answer = self.create_raw(request).await?;
-        if let Some(made) = answer.machine {
-            self.remember(&made.name, &made.region);
-            return Ok(wire::vm_from(made));
-        }
-        // An answer without the machine: read it back, in what is left of
-        // the create's time.
-        let left = CREATE_TIMEOUT
-            .saturating_sub(started.elapsed())
-            .max(Duration::from_secs(1));
-        self.get_raw(&vm.name, left)
-            .await?
+        self.allocate(vm, Allocation::Legacy)
+            .await
             .map(wire::vm_from)
-            .ok_or_else(|| BoxdError::Failed {
-                op: "CreateVm",
-                why: "boxd created no machine it can read back".into(),
-            })
     }
 
     async fn pin_node_port(&self, id: &str) -> Result<(), BoxdError> {
@@ -279,42 +230,8 @@ impl Boxd for GrpcBoxd {
         vm: &NewHubVm,
         snapshot: Option<&Capture>,
     ) -> Result<(Vm, String), BoxdError> {
-        let request = build_machine_request(vm, &self.org().await?, snapshot);
-        let answer = self.create_raw(request).await?;
-        let id = allocation_id(&answer, &vm.name)?;
-        if let Some(machine) = &answer.machine {
-            if machine.vm_id != id || machine.name != vm.name {
-                return Err(BoxdError::Failed {
-                    op: "CreateVm",
-                    why: "conflicting allocation identity".into(),
-                });
-            }
-            self.remember(id, &machine.region);
-        }
-        let current = self
-            .get_raw(id, CALL_TIMEOUT)
-            .await?
-            .ok_or(BoxdError::NotFound { op: "GetVm" })?;
-        let result = wire::checked_image(&answer, current, &vm.name);
-        match result {
-            Ok(made) => {
-                let instance = self.remember_runner("CreateVm", made)?;
-                if snapshot.is_some() {
-                    self.record_restore(id);
-                }
-                Ok(instance)
-            }
-            Err(error) => {
-                // Only this fresh create's ID, never a lookup by name.
-                let absent =
-                    self.destroy(id).await.is_ok() && matches!(self.get(id).await, Ok(None));
-                tracing::warn!(absent, "rejected image allocation cleanup");
-                if snapshot.is_none() {
-                    self.report_key_kind().await;
-                }
-                Err(error)
-            }
-        }
+        let made = self.allocate(vm, Allocation::Image(snapshot)).await?;
+        self.remember_instance("CreateVm", made)
     }
 
     async fn capture(&self, id: &str, name: &str) -> Result<Capture, BoxdError> {
@@ -371,11 +288,10 @@ impl Boxd for GrpcBoxd {
         secret: &str,
         snapshot: &str,
     ) -> Result<(Vm, String), BoxdError> {
-        validate_runner(vm, secret, snapshot)?;
-        let request = wire::create_runner_request(vm, &self.org().await?, secret, snapshot);
-        let answer = self.create_raw(request).await?;
-        let made = wire::created_runner(answer, &vm.name, secret)?;
-        self.remember_runner("CreateVm", made)
+        let made = self
+            .allocate(vm, Allocation::Runner { secret, snapshot })
+            .await?;
+        self.remember_instance("CreateVm", made)
     }
 
     async fn runner_instance(&self, name: &str) -> Result<(Vm, String), BoxdError> {
@@ -383,7 +299,7 @@ impl Boxd for GrpcBoxd {
             .get_raw(name, CALL_TIMEOUT)
             .await?
             .ok_or(BoxdError::NotFound { op: "GetVm" })?;
-        self.remember_runner("GetVm", machine)
+        self.remember_instance("GetVm", machine)
     }
 
     async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {

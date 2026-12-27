@@ -202,3 +202,39 @@ fn set_active_to_the_active_agent_does_not_rewrite_the_store() {
     registry.set_active(first).unwrap();
     assert_eq!(stored_active(), Some(first));
 }
+
+#[test]
+fn roster_lookups_follow_additions_reorders_and_removals_without_a_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut registry = open(dir.path(), dir.path());
+    let first = registry.agents()[0].clone();
+    let project = first.project_id.as_deref().unwrap();
+    let check = |registry: &AgentRegistry| {
+        for (position, agent) in registry.agents().iter().enumerate() {
+            assert_eq!(registry.position(agent.agent_id()), Some(position));
+            assert_eq!(registry.find(agent.agent_id()), Some(agent));
+        }
+    };
+    check(&registry);
+    let second = registry.create(None).unwrap().agent_id();
+    let draft = registry.member_draft("reviewer", first.agent_id());
+    registry.adopt(draft);
+    check(&registry);
+    registry
+        .reorder_agents(project, &[second.to_hex(), first.agent_id().to_hex()])
+        .unwrap();
+    assert_eq!(registry.position(second), Some(0));
+    check(&registry);
+    let folder = tempfile::tempdir().unwrap();
+    let (other, _) = registry.open_project(folder.path()).unwrap();
+    registry.create(None).unwrap();
+    check(&registry);
+    registry
+        .remove_project(other.project_id.as_deref().unwrap())
+        .unwrap();
+    assert!(registry.find(other.agent_id()).is_none());
+    check(&registry);
+    registry.forget(second).unwrap();
+    assert!(registry.find(second).is_none());
+    check(&registry);
+}

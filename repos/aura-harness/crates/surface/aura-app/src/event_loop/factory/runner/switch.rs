@@ -3,6 +3,7 @@
 //! their diagnosis, including when the release reply was lost.
 use super::local::FILE as LOCAL_FILE;
 use super::{cloud, lock, status, MergeQueue, PlacementMode, PollJob, RepoPaths, RunnerHook};
+use aura_engine_cloud::{BootReporter, BootStage};
 use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::{QueueError, QueueState, QUEUE_FILE};
 use std::time::Duration;
@@ -143,28 +144,12 @@ impl RunnerHook {
         }
     }
 
-    pub(super) async fn refresh_effective(&self, lease: &mut super::monitor::LeaseRead) {
-        if lock(&self.placement).is_none() {
-            return;
-        }
-        let effective = lease
-            .read(&self.lease)
-            .await
-            .map_or_else(|| "unknown".into(), |seen| self.owner_label(&seen));
-        if let Some(view) = lock(&self.placement).as_mut() {
-            if view.effective != effective {
-                view.handoff.clear();
-                view.effective = effective;
-                self.changed.notify_one();
-            }
-        }
-    }
-
     pub(in crate::event_loop::factory) async fn switch(
         &self,
         job: &PollJob,
         requested: Option<bool>,
         user_requested: bool,
+        progress: &mut super::Progress,
     ) -> Result<String, String> {
         let generation = self
             .stop_generation
@@ -183,11 +168,8 @@ impl RunnerHook {
             self.publish_placement(&view);
             let _submissions = self.submissions.write().await;
             let result = if to_cloud {
-                let result = self.to_cloud(job, slot.as_ref(), generation).await;
-                if user_requested {
-                    job.queue.drain_for(Duration::ZERO);
-                }
-                result
+                self.to_cloud(job, slot.as_ref(), generation, progress)
+                    .await
             } else {
                 let lease = self.recovery_lease(user_requested).await;
                 self.to_local(&job.queue, lease.as_ref())
@@ -196,8 +178,24 @@ impl RunnerHook {
             };
             return self.finish_switch(job, view, result).await;
         }
-        view.effective = self.effective(&self.lease.seen().await);
-        self.publish_placement(&view);
+        // Status queries never replace a verified link's live display.
+        let seen = self.lease.seen().await;
+        if let Ok(LeaseSeen::Live { owner, until }) = &seen {
+            if *until > chrono::Utc::now() && self.link.read().await.is_some() {
+                let status = lock(&self.status);
+                if status
+                    .machine()
+                    .is_some_and(|name| owner.strip_prefix("runner:") == Some(name.as_str()))
+                {
+                    return Ok(status.line());
+                }
+            }
+        }
+        let current = self.effective(&seen);
+        if view.effective != current {
+            view.handoff.clear();
+            view.effective = current;
+        }
         Ok(view.line())
     }
 
@@ -321,22 +319,24 @@ impl RunnerHook {
         job: &PollJob,
         slot: Option<&super::intent::Slot>,
         generation: u64,
+        progress: &mut super::Progress,
     ) -> Result<Option<LeaseSeen>, String> {
         if let Some(link) = self.link.read().await.as_ref() {
-            return self.verify_link(job, link, generation).await.map(Some)
-                .map_err(|why| format!("linked runner readiness unconfirmed: {why}; inspect ownership before proceeding"));
+            progress.step(BootStage::Readiness, "Verifying the connected runner");
+            return self.verify_link(job, link, generation).await.map(Some);
         }
         let cloud = cloud().ok_or("cloud hub unavailable")?;
         if cloud.managed_fleet() {
             let slot = slot.ok_or("only a desktop user can request a managed queue transfer")?;
             if self.awaiting_verification() {
+                progress.step(BootStage::Readiness, "Checking the runner after handoff");
                 return self
                     .retry_page(job, &cloud, cloud.runner_account(), Some(generation))
                     .await
                     .map(Some);
             }
             return self
-                .move_managed(&cloud, job, generation, slot, None)
+                .move_managed(&cloud, job, generation, slot, None, progress)
                 .await
                 .map(Some);
         }
@@ -356,6 +356,12 @@ impl RunnerHook {
         let _slot = self.lock_intent().await?;
         let _submissions = self.submissions.write().await;
         let seen = self.retry_page(job, cloud, account, None).await?;
+        self.connected(job, seen).await
+    }
+
+    // A successful retry, including a restart with an old Local preference,
+    // must clear any earlier error and persist the verified destination.
+    pub(super) async fn connected(&self, job: &PollJob, seen: LeaseSeen) -> Result<(), String> {
         let mut view = self.current_placement();
         view.cloud = true;
         self.finish_switch(job, view, Ok(Some(seen)))
@@ -375,7 +381,14 @@ impl RunnerHook {
         let mut view = self.current_placement();
         view.cloud = true;
         let result = self
-            .move_managed(cloud, job, generation, slot, Some(intent))
+            .move_managed(
+                cloud,
+                job,
+                generation,
+                slot,
+                Some(intent),
+                &mut super::Progress::new(&BootReporter::none()),
+            )
             .await;
         self.finish_switch(job, view, result.map(Some))
             .await

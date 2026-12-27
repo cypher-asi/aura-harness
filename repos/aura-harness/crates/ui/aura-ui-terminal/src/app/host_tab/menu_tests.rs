@@ -97,6 +97,43 @@ fn picking_where_the_agent_already_runs_moves_nothing() {
 }
 
 #[test]
+fn cloud_again_retries_only_for_a_coordinator() {
+    use crate::events::{ChannelSummary, UiCommand};
+
+    let (mut app, mut rx) = app();
+    let cloud = PlacementState {
+        placement: PlacementView::Cloud,
+        ..PlacementState::default()
+    };
+    set_placement(&mut app, cloud.clone());
+    app.handle_command("/cloud");
+    assert!(rx.try_recv().is_err(), "a cloud member has no hub to retry");
+    app.process_command(UiCommand::SetChannels(vec![ChannelSummary {
+        id: "c1".into(),
+        slug: "aura".into(),
+        coordinator_id: "aa".into(),
+        ..ChannelSummary::default()
+    }]));
+    for from_menu in [true, false] {
+        set_placement(&mut app, cloud.clone());
+        if from_menu {
+            assert!(click_switch(&mut app));
+            app.pick_menu_item(MenuItem::RunCloud);
+        } else {
+            app.handle_command("/cloud");
+        }
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(UiEvent::SetPlacement { agent_id, placement: PlacementView::Cloud }) if agent_id == "aa"
+        ));
+        assert_eq!(
+            app.placement().moving.as_deref(),
+            Some("checking cloud hub")
+        );
+    }
+}
+
+#[test]
 fn a_second_click_on_the_switch_closes_the_menu() {
     let (mut app, mut rx) = app();
     assert!(click_switch(&mut app));

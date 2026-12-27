@@ -135,3 +135,31 @@ async fn check_prepare_failure(status: u16, body: &'static str, expected: &str) 
     assert!(!format!("{error:?}").contains("PRIVATE"));
     assert!(calls.is_empty());
 }
+
+#[tokio::test]
+async fn probe_rejects_unready_or_foreign_replies_with_a_safe_specific_reason() {
+    let mut api = Stub::new();
+    let lease = lease();
+    for (path, value, why) in [
+        ("/process_id", json!("PRIVATE"), "identity"),
+        ("/identity_id", json!("PRIVATE"), "account"),
+        ("/lease", Value::Null, "no active lease"),
+        ("/lease/epoch", json!(0), "epoch"),
+        ("/result", json!("PRIVATE"), "queue page"),
+        ("/result/repository_id", json!(88), "queue page"),
+        ("/result/owner", json!("PRIVATE"), "queue page"),
+        ("/repository_id", json!("PRIVATE"), "unreadable"),
+        ("/result/drained", json!(true), "drained"),
+    ] {
+        let mut receipt = reply(Some(&lease), page());
+        receipt["result"]["drained"] = json!(false);
+        *receipt.pointer_mut(path).unwrap() = value;
+        api.replies.send(receipt).unwrap();
+        let error = api.open(Some(&lease)).await.err().unwrap().to_string();
+        let (_, request, trace) = api.calls.try_recv().unwrap();
+        assert_eq!(request["action"], "probe");
+        assert!(error.contains(why) && error.ends_with(&trace), "{error}");
+        assert!(!error.contains("PRIVATE"));
+        assert!(api.calls.is_empty());
+    }
+}

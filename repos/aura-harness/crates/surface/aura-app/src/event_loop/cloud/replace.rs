@@ -330,22 +330,18 @@ async fn swap(
     let console = BootConsoleUi::new(ui, BootKind::Replace)
         .tracking_start(Arc::clone(agents), member)
         .cause(said.by.cause());
-    console.begin().await;
-    let (boot, events) = BootReporter::channel();
-    let shown = console.pump(events);
     let why = said.why();
-    let swapping = async {
-        match destroy_reported(destroying, &why, &boot).await {
-            Ok(saved) => {
-                let (ok, placed) = place_reported(placing, request, &boot).await;
-                (ok, format!("Old machine destroyed: {saved}. {placed}"))
-            }
-            Err(why) => (false, why),
-        }
-    };
-    let (ok, note) = console.within(swapping).await;
-    drop(boot);
-    let _ = shown.await;
+    let (ok, note) = console
+        .report(
+            async |boot| match destroy_reported(destroying, &why, &boot).await {
+                Ok(saved) => {
+                    let (ok, placed) = place_reported(placing, request, &boot).await;
+                    (ok, format!("Old machine destroyed: {saved}. {placed}"))
+                }
+                Err(why) => (false, why),
+            },
+        )
+        .await;
     console.end(ok, note.clone()).await;
     (ok, note)
 }

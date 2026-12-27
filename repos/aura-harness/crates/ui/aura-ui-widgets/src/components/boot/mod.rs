@@ -121,6 +121,8 @@ pub struct BootConsole {
     pub started: Instant,
     /// Steps, in the order they began
     pub steps: Vec<BootStep>,
+    /// Whether the boot has announced any steps to come
+    has_plan: bool,
     /// Facts, in the order first heard
     pub facts: Vec<(String, String)>,
     /// The newest log lines
@@ -149,6 +151,7 @@ impl BootConsole {
             title: title.to_string(),
             started: Instant::now(),
             steps: Vec::new(),
+            has_plan: false,
             facts: Vec::new(),
             log: VecDeque::new(),
             dropped: 0,
@@ -260,8 +263,15 @@ impl BootConsole {
         )
     }
 
-    /// How far along it is, from 0 to 1: finished steps count whole, the
-    /// running ones by their progress.
+    /// Overall progress is unknown until the boot announces a plan.
+    /// Individual steps can still report their own progress before then.
+    #[must_use]
+    pub fn planned_fraction(&self) -> Option<f64> {
+        self.has_plan.then(|| self.fraction())
+    }
+
+    /// The fraction of known steps done, from 0 to 1. Finished steps count
+    /// whole, running ones by their progress.
     #[must_use]
     pub fn fraction(&self) -> f64 {
         if self.steps.is_empty() {

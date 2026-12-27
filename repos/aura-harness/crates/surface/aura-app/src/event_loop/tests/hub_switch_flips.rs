@@ -6,7 +6,7 @@
 //! a member's flip is as before, and signed out the flip is refused.
 
 use super::*;
-use crate::event_loop::cloud::hub_switch::{after_move_ended, require_zid, use_switch, HUB_SLEEPS};
+use crate::event_loop::cloud::hub_switch::{require_zid, use_switch, HUB_SLEEPS};
 use crate::hub_switch::tests::{failed, ready, running_row, view, Scripted};
 use crate::hub_switch::StepError;
 use aura_store_db::NewChannel;
@@ -105,8 +105,13 @@ async fn said(commands: &mut mpsc::Receiver<UiCommand>, agent: AgentId, needle: 
     shown(commands, agent, needle).await.1
 }
 
+async fn already_placed(state: &mut LoopState<'_>, agent: AgentId, dir: &std::path::Path) {
+    let (hub, _) = super::cancelled_starts::hub_placing(agent, dir).await;
+    state.cloud = cloud::CloudState::with_hub(hub);
+}
+
 #[tokio::test]
-async fn with_no_hub_the_coordinator_moves_and_its_chat_shows_the_hub_made() {
+async fn failed_placement_does_not_start_a_hub_or_issue_a_second_error() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
@@ -114,44 +119,38 @@ async fn with_no_hub_the_coordinator_moves_and_its_chat_shows_the_hub_made() {
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
     with_hubs(&state, &hubs);
+    flip(&mut state, coordinator, PlacementView::Cloud).await;
+    let done = said(&mut commands, coordinator, "").await;
+    assert!(done.contains("cloud agents need the main store"), "{done}");
+    assert!(!state.cloud.is_cloud(coordinator));
+    assert_eq!(*hubs.calls.lock(), (0, 0));
+    assert!(hubs.enabled.lock().is_empty());
+}
 
-    // The fixture has no boxd key, so the coordinator's own move fails;
-    // the hub is made all the same.
+#[tokio::test]
+async fn selecting_cloud_again_reuses_the_coordinator_and_only_activates_the_hub() {
+    let (fixture, mut commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let coordinator = coordinator(&fixture, dir.path()).await;
+    let hubs = making();
+    *hubs.down.lock() = true; // discovery is unnecessary even when unavailable
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
+    with_hubs(&state, &hubs);
     flip(&mut state, coordinator, PlacementView::Cloud).await;
     let (lines, done) = shown(&mut commands, coordinator, "Your cloud hub is ready").await;
-    assert_eq!(
-        done,
-        "Your cloud hub is ready on aura-hub-u1. The coordinator stays here; flip its switch to \
-         the cloud again to move it."
-    );
+    assert!(done.contains("already runs in the cloud"), "{done}");
+    assert!(state.cloud.is_cloud(coordinator));
     for line in [
-        "The coordinator didn't move to the cloud and stays here; making your cloud hub all \
-         the same.",
         "Making the hub's machine",
         "Installing the hub",
         "Your cloud hub is up",
     ] {
         assert!(lines.iter().any(|l| l == line), "{line:?} in {lines:?}");
     }
-    assert_eq!(hubs.makes(), 3);
-    assert_eq!(hubs.calls.lock().0, 1, "asked once whether a hub runs");
-}
-
-#[tokio::test]
-async fn once_the_coordinator_moved_the_console_says_it_runs_in_the_cloud() {
-    let (fixture, mut commands) = fixture();
-    let dir = TempDir::new().unwrap();
-    let coordinator = coordinator(&fixture, dir.path()).await;
-    let hubs = making();
-    let mut b = borrowed(&fixture);
-    let state = loop_state(&fixture, &mut b);
-
-    after_move_ended(&state, coordinator, hubs.switch(), true).await;
-    let done = said(&mut commands, coordinator, "Your cloud hub is ready").await;
-    assert_eq!(
-        done,
-        "Your cloud hub is ready on aura-hub-u1. The coordinator runs in the cloud."
-    );
+    assert_eq!(*hubs.calls.lock(), (0, 3));
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
 }
 
 #[tokio::test]
@@ -163,6 +162,7 @@ async fn a_running_hub_still_gets_an_activation_request() {
     *hubs.row.lock() = Some(running_row());
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
     let made = with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
@@ -173,7 +173,7 @@ async fn a_running_hub_still_gets_an_activation_request() {
         "Your cloud hub is ready on aura-hub-u1",
     )
     .await;
-    assert_eq!(*hubs.calls.lock(), (1, 1), "one make, answered ready");
+    assert_eq!(*hubs.calls.lock(), (0, 1), "one make, answered ready");
     assert_eq!(*hubs.enabled.lock(), ["h1"]);
 }
 
@@ -186,10 +186,11 @@ async fn a_missing_release_is_reported_without_retrying() {
     let hubs = Scripted::answering(vec![Err(StepError::Refused(why.into()))]);
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
+    let done = said(&mut commands, coordinator, "Cloud hub activation failed").await;
     assert!(done.contains(why), "{done}");
     assert_eq!(hubs.makes(), 1);
 }
@@ -220,13 +221,14 @@ async fn a_failed_make_is_said_in_the_chat() {
     let hubs = Scripted::answering(vec![Ok(failed("the hub's checks failed"))]);
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
+    let done = said(&mut commands, coordinator, "Cloud hub activation failed").await;
     assert!(
-        done.starts_with("Cloud activation failed. the hub's checks failed.")
-            && done.contains("aura cloud activate"),
+        done.contains("Cloud hub activation failed. the hub's checks failed.")
+            && done.contains("Select Cloud again"),
         "{done}"
     );
 }
@@ -240,30 +242,41 @@ async fn aura_apis_refusal_is_said_in_the_chat() {
     let hubs = Scripted::answering(vec![Err(StepError::Refused(why.into()))]);
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
+    let done = said(&mut commands, coordinator, "Cloud hub activation failed").await;
     assert!(done.contains("TOO_MANY_HUBS"), "{done}");
     assert_eq!(hubs.makes(), 1);
 }
 
 #[tokio::test]
-async fn aura_api_unreachable_keeps_the_coordinator_here() {
+async fn retry_after_grant_failure_keeps_the_same_coordinator() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
-    let hubs = making();
-    *hubs.down.lock() = true;
+    let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
+    *hubs.denied.lock() = Some("grant unavailable".into());
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
+    already_placed(&mut state, coordinator, dir.path()).await;
     with_hubs(&state, &hubs);
-
+    let mut ended = state.cloud.take_ended();
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let note = said(&mut commands, coordinator, "stays here").await;
-    assert!(note.contains("unreachable"), "{note}");
-    assert!(!state.cloud.is_moving(coordinator));
-    assert_eq!(hubs.makes(), 0);
+    let done = said(&mut commands, coordinator, "grant unavailable").await;
+    assert!(!done.contains("is ready"));
+    let end = tokio::time::timeout(Duration::from_secs(5), ended.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    cloud::handle_ended(&mut state, end).await;
+    assert!(state.cloud.is_cloud(coordinator));
+    *hubs.denied.lock() = None;
+    flip(&mut state, coordinator, PlacementView::Cloud).await;
+    said(&mut commands, coordinator, "Your cloud hub is ready").await;
+    assert_eq!(*hubs.calls.lock(), (0, 2));
+    assert_eq!(*hubs.enabled.lock(), ["h1", "h1"]);
 }
 
 #[tokio::test]
@@ -373,4 +386,102 @@ async fn an_account_change_during_recall_cannot_sleep_the_new_users_hub() {
     state.cloud.begin_test_move(coordinator);
     cloud::handle_ended(&mut state, cloud::Ended::Returned(coordinator, previous)).await;
     assert_eq!(made.load(Ordering::SeqCst), 0);
+}
+
+async fn next_boot(commands: &mut mpsc::Receiver<UiCommand>) -> (String, BootUpdate) {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(cmd) = commands.recv().await {
+            if let UiCommand::ForAgent { command, .. } = cmd {
+                if let UiCommand::Boot { id, update } = *command {
+                    return (id, update);
+                }
+            }
+        }
+        panic!("UI disconnected");
+    })
+    .await
+    .expect("a boot update")
+}
+
+async fn expect_reconnecting(commands: &mut mpsc::Receiver<UiCommand>) -> String {
+    let (console, begin) = next_boot(commands).await;
+    assert!(matches!(begin, BootUpdate::Begin { .. }));
+    loop {
+        let (id, update) = next_boot(commands).await;
+        assert_eq!(console, id);
+        match update {
+            BootUpdate::Waiting { what: Some(_), .. } => break,
+            BootUpdate::Stage { .. } => {}
+            other => panic!("unexpected update during reconnect: {other:?}"),
+        }
+    }
+    console
+}
+
+#[tokio::test]
+async fn clicking_during_reconnect_shows_one_console_and_continues_once() {
+    let (fixture, mut commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let agent = coordinator(&fixture, dir.path()).await;
+    let (hub, _) = super::cancelled_starts::hub_placing(agent, dir.path()).await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
+    let made = with_hubs(&state, &hubs);
+    let (release, held) = tokio::sync::oneshot::channel::<()>();
+    state.cloud.connect_for_test(
+        hub,
+        tokio::spawn(async {
+            held.await.unwrap();
+        }),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        flip(&mut state, agent, PlacementView::Cloud).await;
+        flip(&mut state, agent, PlacementView::Cloud).await;
+    })
+    .await
+    .expect("the UI must return while the connection is held");
+    let console = expect_reconnecting(&mut commands).await;
+    assert!(state.cloud.is_moving(agent));
+    assert_eq!(made.load(Ordering::SeqCst), 1);
+    assert_eq!(*hubs.calls.lock(), (0, 0));
+    release.send(()).unwrap();
+    let connected = state.cloud.connected().await;
+    cloud::finish_connection(&mut state, connected, true).await;
+    loop {
+        let (id, update) = next_boot(&mut commands).await;
+        assert_eq!(console, id);
+        assert!(!matches!(update, BootUpdate::Begin { .. }));
+        if let BootUpdate::End { ok, summary } = update {
+            assert!(
+                ok && summary.contains("already runs in the cloud"),
+                "{summary}"
+            );
+            break;
+        }
+    }
+    assert_eq!(*hubs.calls.lock(), (0, 1));
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
+}
+
+#[tokio::test]
+async fn failed_reconnection_releases_the_pending_switch_without_a_launch() {
+    let (fixture, mut commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let agent = coordinator(&fixture, dir.path()).await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let hubs = making();
+    with_hubs(&state, &hubs);
+    let task = tokio::spawn(std::future::pending::<()>());
+    task.abort();
+    state
+        .cloud
+        .connect_for_test(super::startup_cloud::cloud(&fixture, &dir), task);
+    flip(&mut state, agent, PlacementView::Cloud).await;
+    let connected = state.cloud.connected().await;
+    cloud::finish_connection(&mut state, connected, true).await;
+    said(&mut commands, agent, "reconnection failed").await;
+    assert!(!state.cloud.is_moving(agent));
+    assert_eq!(*hubs.calls.lock(), (0, 0));
 }

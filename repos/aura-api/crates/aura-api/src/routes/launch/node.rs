@@ -5,14 +5,14 @@
 
 use super::provider::fault;
 use crate::cloud_hubs::{Boxd, ExecOut};
+use crate::routes::fleet::{restored_node, NodeRole, RELEASE_MISMATCH};
 use aura_launch::provider::{Fault, NodeAnswer, NodeClaim, NodeStart, ProviderError};
+use aura_launch::vm::NODE_HEALTH;
 use aura_launch::wire::messages::{ProviderOp, ProviderStatus};
 use aura_launch::wire::MaskedTail;
 use serde_json::json;
 use std::time::Duration;
 
-/// The start script's exit code when the binary is not the release.
-const RELEASE_MISMATCH: i32 = 97;
 /// The longest claim answer read.
 const MAX_ANSWER: usize = 16 * 1024;
 
@@ -22,7 +22,6 @@ const MAX_ANSWER: usize = 16 * 1024;
 /// was, cut every machine off from its app an hour after launch.
 const CLAIM_LIFE_SECS: u64 = 24 * 60 * 60;
 
-const HEALTH: &str = "curl -q -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null";
 const CLAIM: &str = "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin";
 
 async fn exec(
@@ -38,7 +37,7 @@ async fn exec(
 }
 
 pub(super) async fn health(boxd: &dyn Boxd, instance: &str) -> Result<bool, ProviderError> {
-    Ok(exec(boxd, instance, HEALTH, None, 3).await?.success())
+    Ok(exec(boxd, instance, NODE_HEALTH, None, 3).await?.success())
 }
 
 pub(super) async fn start(
@@ -52,10 +51,7 @@ pub(super) async fn start(
             Fault::Refused(ProviderStatus::InvalidArgument),
         ));
     }
-    let script = format!(
-        "set -u\numask 077\necho '{sha256}  /usr/local/bin/aura' | sha256sum -c --status || exit {RELEASE_MISMATCH}\n( {} )",
-        crate::routes::fleet::run_node("0.0.0.0")
-    );
+    let script = restored_node(sha256, NodeRole::Agent);
     let out = exec(boxd, instance, &script, None, 20).await?;
     let mut output = String::from_utf8_lossy(&out.stdout).into_owned();
     output.push_str(&String::from_utf8_lossy(&out.stderr));

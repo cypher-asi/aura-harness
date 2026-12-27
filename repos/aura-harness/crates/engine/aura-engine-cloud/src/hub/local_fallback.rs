@@ -13,14 +13,75 @@ pub(super) struct Replicas {
 }
 
 impl CloudHub {
-    pub(super) fn check_offline(&self, request: &super::PlaceRequest) -> CloudResult<()> {
-        if let Some(placed) = self.placements.lock().offline.get(&request.agent.to_hex()) {
-            return Err(CloudError::AlreadyHasMachine {
-                agent: request.name.clone(),
-                machine: placed.machine.clone(),
+    // Only an explicit move can supersede a saved offline handback. Keep
+    // that record until the newly seeded placement commits under the same
+    // transfer lock. A missing machine never authorizes reusing its data.
+    pub(super) fn offline_handback(
+        &self,
+        request: &super::PlaceRequest,
+    ) -> CloudResult<Option<super::PlacedAgent>> {
+        let hex = request.agent.to_hex();
+        let retained = {
+            let placements = self.placements.lock();
+            if let Some(parent) = placements
+                .offline
+                .values()
+                .find(|p| p.children.contains(&hex))
+            {
+                return Err(CloudError::BadState {
+                    machine: parent.machine.clone(),
+                    state: "retained for offline recovery".into(),
+                    op: "move a child before reconciling its parent",
+                });
+            }
+            placements.offline.get(&hex).cloned()
+        };
+        let Some(placed) = retained else {
+            return Ok(None);
+        };
+        if request.clean
+            || placed.owner() != request.owner
+            || placed.project != request.project_id
+            || placed.zns != request.agent_zns
+        {
+            return Err(CloudError::BadState {
+                machine: placed.machine,
+                state: "retained for offline recovery".into(),
+                op: "move it without its original owner and project on the desktop",
             });
         }
-        Ok(())
+        Ok(Some(placed))
+    }
+
+    pub(super) async fn retained_machine(
+        &self,
+        placed: &super::PlacedAgent,
+    ) -> CloudResult<Option<String>> {
+        let provider = self.fleet.provider();
+        if let Some(region) = &placed.region {
+            provider.locate(&placed.machine, region);
+        }
+        let mut found = provider.get(&placed.machine).await?;
+        if found.is_none() && self.may_live_at_home(placed) {
+            provider.locate(&placed.machine, "");
+            found = provider.get(&placed.machine).await?;
+        }
+        Ok(found.map(|machine| machine.name))
+    }
+
+    // Only the agent actually placed gets a fresh token. A former child
+    // stays local until its own placement. Existing readers retain their
+    // cancelled tokens across the change.
+    pub(super) fn finish_handback(&self, hex: &str) {
+        if let Ok(agent) = AgentId::from_hex(hex) {
+            let mut tokens = self.replicas.fallback.lock();
+            if tokens
+                .get(&agent)
+                .is_some_and(CancellationToken::is_cancelled)
+            {
+                tokens.remove(&agent);
+            }
+        }
     }
 
     pub(super) fn write_placements(&self, placements: &PlacementFile) -> CloudResult<()> {
@@ -35,9 +96,8 @@ impl CloudHub {
 
     pub(super) fn fallback_token(&self, agent: AgentId) -> CancellationToken {
         let hex = agent.to_hex();
-        let offline = self
-            .placements
-            .lock()
+        let placements = self.placements.lock();
+        let offline = placements
             .offline
             .iter()
             .any(|(root, placed)| root == &hex || placed.children.contains(&hex));

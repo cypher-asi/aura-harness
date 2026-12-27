@@ -154,7 +154,7 @@ impl Trial {
         };
         let peer = hook.await_verification(peer, ACCOUNT.into(), &attempt);
         let failed = hook
-            .publish_candidate(&self.cloud, &self.job, peer, &attempt, Attach::Switch)
+            .publish_staged(&self.cloud, &self.job, peer, &attempt)
             .await
             .unwrap_err();
         assert!(failed.contains("403 lease"));
@@ -220,16 +220,147 @@ async fn stop_cancels_retries_without_reopening_local_admission() {
 #[tokio::test]
 async fn restart_follows_a_transferred_queue_without_staging_or_saving_it_early() {
     let trial = trial().await;
-    trial.hook.restore_owner().await;
+    trial.hook.restore_owner().await.unwrap();
     assert!(trial.hook.local_token().is_cancelled());
     trial.fail_initial_page().await;
     let (restart, repo) = local_hook(&trial.job.top);
     let before = restart.lease.peek().await.unwrap();
     assert!(restart.local_token().is_cancelled());
-    restart.restore_owner().await;
+    restart.restore_owner().await.unwrap();
     assert!(!restart.local_token().is_cancelled());
     assert!(!restart.gate.load(Ordering::SeqCst));
     assert!(restart.link.read().await.is_none());
     assert_eq!(restart.lease.peek().await.unwrap(), before);
     assert_eq!(switch::saved_cloud(&repo).await, Some(false));
+}
+
+#[tokio::test]
+async fn reconnect_uses_the_probed_page_once_and_replaces_the_failed_desktop_status() {
+    let trial = trial().await;
+    trial.fail_initial_page().await;
+    let (restart, repo) = local_hook(&trial.job.top);
+    let lease = restart.lease.peek().await.unwrap().unwrap();
+    let origin = repo_of(&trial.job).await.unwrap();
+    let target = trial.job.target.target();
+    let mut attempt = Attempt {
+        repo: &origin,
+        target: &target,
+        generation: 0,
+        epoch: lease.epoch + 1,
+    };
+    let peer = Peer {
+        name: MACHINE.into(),
+        api: trial.staged.clone(),
+    };
+    restart.follow_owner();
+    assert!(!restart.local_token().is_cancelled());
+    assert!(!restart.gate.load(Ordering::SeqCst));
+    let error = restart
+        .link_verified(&trial.cloud, &trial.job, peer.clone(), &attempt)
+        .await
+        .unwrap_err();
+    assert!(error.contains("lease changed"));
+    assert!(restart.link.read().await.is_none());
+    assert_eq!(switch::saved_cloud(&repo).await, Some(false));
+    restart.reconnect_failed(&error);
+    assert!(restart.line().contains("lease changed"));
+
+    attempt.epoch = lease.epoch;
+    let seen = restart
+        .link_verified(&trial.cloud, &trial.job, peer, &attempt)
+        .await
+        .unwrap();
+    restart.connected(&trial.job, seen).await.unwrap();
+    assert_eq!(
+        trial.staged.0.load(Ordering::SeqCst),
+        1,
+        "only the initial transfer needed page(0)"
+    );
+    assert_eq!(restart.line(), "Cloud runner connected.");
+    assert_eq!(switch::saved_cloud(&repo).await, Some(true));
+    assert_eq!(restart.lease.peek().await.unwrap(), Some(lease));
+    assert!(restart.link.read().await.is_some());
+    assert!(!restart.gate.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn desktop_runner_progress_observes_recovery_without_repeating_handoff() {
+    use crate::event_loop::factory::runner::Progress;
+    use aura_engine_cloud::{BootEvent, BootReporter, BootStage, StageState};
+
+    let trial = trial().await;
+    trial.fail_initial_page().await;
+    let before = trial.hook.lease.peek().await.unwrap();
+    let (boot, mut events) = BootReporter::channel();
+    let mut progress = Progress::new(&boot);
+    progress.step(BootStage::Readiness, "Confirming the cloud runner");
+    let waiting = trial
+        .hook
+        .wait_for_attachment(&mut progress, Ok("Waiting".into()));
+    let (observed, retry) = tokio::join!(biased; waiting, trial.retry(ACCOUNT));
+    retry.unwrap();
+    assert_eq!(
+        progress.finish(observed).unwrap(),
+        "Cloud runner connected."
+    );
+    assert_eq!(trial.staged.0.load(Ordering::SeqCst), 2);
+    assert_eq!(trial.hook.lease.peek().await.unwrap(), before);
+    let mut waited = false;
+    let mut done = false;
+    while let Ok(event) = events.try_recv() {
+        match event {
+            BootEvent::Waiting {
+                stage: BootStage::Readiness,
+                what: Some(_),
+                limit: Some(_),
+            } => waited = true,
+            BootEvent::Stage {
+                stage: BootStage::Readiness,
+                state: StageState::Done { .. },
+            } => done = waited,
+            _ => {}
+        }
+    }
+    assert!(done);
+}
+
+#[tokio::test]
+async fn desktop_runner_timeout_leaves_the_connection_pending_and_does_not_retry() {
+    use crate::event_loop::factory::runner::Progress;
+    use aura_engine_cloud::{BootEvent, BootReporter, BootStage, StageState};
+
+    let trial = trial().await;
+    trial.fail_initial_page().await;
+    let (boot, mut events) = BootReporter::channel();
+    let mut progress = Progress::new(&boot);
+    progress.step(BootStage::Readiness, "Confirming the cloud runner");
+    let message = "Cloud owns the queue. Reconnecting automatically.";
+    tokio::time::pause();
+    let waiting = trial
+        .hook
+        .wait_for_attachment(&mut progress, Ok(message.into()));
+    let result = tokio::time::timeout(std::time::Duration::from_secs(15), waiting)
+        .await
+        .expect("the console must finish even if the runner never responds");
+    assert!(progress
+        .finish(result)
+        .unwrap_err()
+        .contains("still pending"));
+    assert!(trial.hook.awaiting_verification());
+    assert_eq!(trial.staged.0.load(Ordering::SeqCst), 1);
+    let mut skipped = false;
+    while let Ok(event) = events.try_recv() {
+        if let BootEvent::Stage {
+            stage: BootStage::Readiness,
+            state,
+        } = event
+        {
+            match state {
+                StageState::Started => {}
+                StageState::Skipped(_) => skipped = true,
+                _ => panic!("the runner has not confirmed ownership yet"),
+            }
+        }
+    }
+    assert!(skipped);
 }

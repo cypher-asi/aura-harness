@@ -67,15 +67,23 @@ pub(super) fn waited_on(console: &BootConsole) -> Option<&BootStep> {
 /// `no news for 15s from Restarting node`: what the header says of a
 /// console quiet for `quiet` ms, naming the step it waits on, and that
 /// it takes longer than usual when it does.
-pub(super) fn quiet_note(console: &BootConsole, quiet: u64) -> String {
-    let quiet = duration(quiet - quiet % 1000);
+pub(super) fn quiet_note(console: &BootConsole, quiet: u64) -> Option<String> {
+    if !console.is_running() || quiet < super::QUIET_AFTER_MS {
+        return None;
+    }
+    let elapsed = duration(quiet - quiet % 1000);
     match waited_on(console) {
+        // A named wait already shows its clock. A long silence still
+        // matters, since the clock runs locally even if updates stop.
+        Some(step) if step.waiting.is_some() => {
+            (quiet >= super::QUIET_WARN_MS).then(|| format!("last update {elapsed} ago"))
+        }
         Some(step) => {
             let slow = running_ms(step).is_some_and(|ms| is_slow(step, ms));
             let slow = if slow { ", longer than usual" } else { "" };
-            format!("no news for {quiet} from {}{slow}", step.label)
+            Some(format!("no news for {elapsed} from {}{slow}", step.label))
         }
-        None => format!("no news for {quiet}"),
+        None => Some(format!("no news for {elapsed}")),
     }
 }
 
