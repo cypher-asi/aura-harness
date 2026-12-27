@@ -1,7 +1,9 @@
 //! Status metadata is advisory only. Never log guest streams or command data.
 use super::{json, process_id, validate_reply, Duration, Error, Reason, Selection, Value};
 
-const CALL: &str = "curl -q -fsS --noproxy '*' --max-time 40 --max-filesize 4194304 \
+// Check the option without reading stdin or retrying a mutating request.
+const CALL: &str = "fail=-f; if curl -q --fail-with-body --version >/dev/null 2>&1; then \
+    fail=--fail-with-body; fi; curl -q \"$fail\" -sS --noproxy '*' --max-time 40 --max-filesize 4194304 \
     --write-out '%{stderr}\\naura-http:%{http_code}\\n' \
     -H @/var/lib/aura/runner.header -H 'Content-Type: application/json' --data-binary @- \
     http://127.0.0.1:8080/v1/queue/managed";
@@ -16,6 +18,45 @@ pub(super) fn http_status(stderr: &[u8]) -> Option<u16> {
     (100..600).contains(&status).then_some(status)
 }
 
+fn operation(action: &str) -> &'static str {
+    [
+        "prepare",
+        "probe",
+        "stage",
+        "refresh",
+        "page",
+        "entries",
+        "act",
+        "log",
+        "drain",
+        "release-if-drained",
+    ]
+    .into_iter()
+    .find(|&known| known == action)
+    .unwrap_or("unknown")
+}
+
+// Existing nodes return plain text. Never normalize, log or reflect guest bytes.
+fn rejection_code(exit: i32, status: Option<u16>, body: &[u8]) -> &'static str {
+    if exit != 22 || status != Some(409) {
+        return "unknown";
+    }
+    match body {
+        b"managed runner process changed" => "process_changed",
+        b"runner already staged" => "already_staged",
+        b"no staged runner" => "not_staged",
+        b"runner does not hold the requested live lease" => "runner_lease_not_held",
+        b"runner not drained or lease release failed" => "not_drained_or_release_failed",
+        b"journal has a running entry" => "journal_running",
+        b"pending entries must be pushed to origin" => "pending_not_pushed",
+        b"runner requires a fresh clone" => "fresh_clone_required",
+        b"hub no longer holds the requested live lease" => "hub_lease_not_held",
+        b"wrong managed clone or target" => "wrong_clone_or_target",
+        b"wrong managed repository" => "wrong_repository",
+        _ => "unknown",
+    }
+}
+
 impl Selection<'_> {
     // A pinned prepare also sends action=probe, so use the actual pin, not the action.
     pub(super) async fn dispatch(
@@ -24,22 +65,22 @@ impl Selection<'_> {
         command: Value,
         pin: Option<&str>,
     ) -> Result<Value, Error> {
+        let stdin = Some(command.to_string().into_bytes());
         let out = self
             .hubs
             .boxd
-            .exec(
-                id,
-                CALL,
-                Some(command.to_string().into_bytes()),
-                Duration::from_secs(42),
-            )
+            .exec(id, CALL, stdin, Duration::from_secs(42))
             .await;
         let metadata = out.as_ref().ok();
         let refuse = |failure: &'static str, reason: Reason| {
+            let status = metadata.and_then(|o| http_status(&o.stderr));
+            let code = metadata.map_or("unknown", |o| {
+                rejection_code(o.exit_code, status, &o.stdout)
+            });
             tracing::warn!(parent: None, runner_trace = self.runner_trace,
                 phase = if pin.is_some() { "pinned" } else { "initial_probe" },
                 failure, vm_exit = metadata.map(|o| o.exit_code),
-                http_status = metadata.and_then(|o| http_status(&o.stderr)),
+                http_status = status, operation = operation(&self.request.action), rejection_code = code,
                 "managed runner dispatch failed");
             Error::Managed(reason)
         };

@@ -213,27 +213,28 @@ fn only_exact_final_http_metadata_counts() {
 
 async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
     let logs = LogBuffer::default();
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_writer({
-            let buffer = logs.clone();
-            move || buffer.clone()
-        })
-        .finish();
+    let subscriber = logs.subscriber();
     let _guard = tracing::subscriber::set_default(subscriber);
-    for (pin, exit_code, status, phase, failure) in [
-        (None, 22, 403, "initial_probe", "exit"),
-        (Some("private-pin"), 0, 200, "pinned", "json"),
+    for (status, body, code) in [
+        (403, "no staged runner", "unknown"),
+        (200, "private-body", "unknown"),
+        (409, "managed runner process changed", "process_changed"),
+        (409, "runner already staged", "already_staged"),
+        (409, "no staged runner private-data", "unknown"),
+        (409, "", "unknown"),
     ] {
-        boxd.state().guest_exec = Some(Arc::new(move |command, _, _| {
-            assert!(command.contains("%{stderr}\\naura-http:%{http_code}"));
-            crate::cloud_hubs::boxd::ExecOut {
-                exit_code,
-                stdout: b"private-body".to_vec(),
-                stderr: format!("private-error\naura-http:{status}\n").into_bytes(),
-            }
-        }));
+        let pin = (status != 403).then_some("private-pin");
+        let phase = if pin.is_some() {
+            "pinned"
+        } else {
+            "initial_probe"
+        };
+        let (exit_code, failure) = if status == 200 {
+            (0, "json")
+        } else {
+            (22, "exit")
+        };
+        guest_response(boxd, exit_code, status, body);
         let result = selection
             .dispatch(
                 "fake:2",
@@ -244,6 +245,8 @@ async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
         assert!(matches!(result, Err(Error::Managed(Reason::Dispatch))));
         let text = String::from_utf8(std::mem::take(&mut *logs.0.lock().unwrap())).unwrap();
         for field in [
+            "operation=\"prepare\"".to_owned(),
+            format!("rejection_code=\"{code}\""),
             format!("phase=\"{phase}\""),
             format!("failure=\"{failure}\""),
             format!("vm_exit={exit_code}"),
@@ -252,6 +255,7 @@ async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
         ] {
             assert!(text.contains(&field), "missing {field}");
         }
+        assert!(body.is_empty() || !text.contains(body));
         assert!(!text.contains("private-") && !text.contains("fake:2"));
     }
     boxd.state().guest_exec = None;
@@ -267,4 +271,28 @@ impl std::io::Write for LogBuffer {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+impl LogBuffer {
+    fn subscriber(&self) -> impl tracing::Subscriber + 'static {
+        tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer({
+                let buffer = self.clone();
+                move || buffer.clone()
+            })
+            .finish()
+    }
+}
+
+fn guest_response(boxd: &FakeBoxd, exit_code: i32, status: u16, body: &'static str) {
+    boxd.state().guest_exec = Some(Arc::new(move |command, _, _| {
+        assert!(command.contains("%{stderr}\\naura-http:%{http_code}"));
+        crate::cloud_hubs::boxd::ExecOut {
+            exit_code,
+            stdout: body.as_bytes().to_vec(),
+            stderr: format!("private-error\naura-http:{status}\n").into_bytes(),
+        }
+    }));
 }
