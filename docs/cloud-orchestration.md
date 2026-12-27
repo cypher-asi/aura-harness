@@ -105,6 +105,17 @@ desktop GitHub CLI or running background Git scans with desktop credentials.
   A stale page or duplicate head cannot overwrite its newer successor,
   even when both share a queue ID. A refused submission leaves independent
   branches eligible for retry. Unknown ownership keeps local landing closed.
+- **First page after transfer.** The desktop can publish a lease on Git
+  before a standby has observed its new epoch. For a pinned page with zero
+  finished entries, the API waits up to 28 seconds on the exact refusal
+  that the runner has yet to confirm its lease. The desktop retains the
+  staged client in memory and checks the same owner and epoch before
+  attaching. The queue stays closed locally until verification succeeds.
+  On restart, a fresh Git read takes priority over a stale Local choice.
+  The desktop reconnects to the running owner and saves Cloud only after
+  verification. A renewal can advance the expiration between the Git read
+  and the probe without changing the owner or epoch. An earlier expiration,
+  a different owner or epoch, or an expired record fails verification.
 
 ## Rollout and acceptance
 
@@ -159,15 +170,15 @@ disposable Git remotes. The default includes loopback tests. With
 bash scripts/check-cloud-orchestration.sh --sandbox
 ```
 
-The restricted suite passed 1,979 tests. Counts exclude repeated runs,
+The restricted suite passed 1,989 tests. Counts exclude repeated runs,
 test subprocesses and ignored cases.
 
 | Area | Passed | Coverage |
 |---|---:|---|
 | Launch service and hub client | 146 | 121 launch units, 12 wire and route tests, 13 client tests |
-| API | 226 | 216 units, nine signed hub tests and the memory store contract |
+| API | 230 | 220 units, nine signed hub tests and the memory store contract |
 | Database | 26 | Query checks, row types and store behavior |
-| App, CLI, core auth, cloud engine and Git relay | 826 | 760 app units, one headless integration, 57 engine, six relay, one CLI and one core auth test |
+| App, CLI, core auth, cloud engine and Git relay | 832 | 763 app units, one headless integration, 60 engine, six relay, one CLI and one core auth test |
 | Managed node | 10 | Published and legacy paths, repository and target checks, authenticated staging and ownership |
 | Merge queue | 745 | 529 units and 216 local Git integration tests |
 

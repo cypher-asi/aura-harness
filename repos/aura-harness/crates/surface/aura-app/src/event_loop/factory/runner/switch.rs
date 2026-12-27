@@ -69,17 +69,14 @@ impl Placement {
         // Persistence is not a second commit point. An error here must not
         // turn a verified cloud switch into a request to transfer again.
         self.handoff = if self.cloud {
-            "runner verified at switch".into()
+            "Cloud runner connected.".into()
         } else {
             String::new()
         };
         if let Err(why) = save_preference(repo, self.cloud).await {
-            if self.cloud {
-                self.handoff.push_str(&format!(
-                    "; restart preference not saved: {why}; do not repeat transfer"
-                ));
-            } else {
-                self.handoff = format!("local requested; restart preference not saved: {why}");
+            self.handoff
+                .push_str(&format!(" Could not save this choice for restart. {why}"));
+            if !self.cloud {
                 return Err(self.line());
             }
         }
@@ -87,21 +84,32 @@ impl Placement {
     }
 
     pub(super) fn line(&self) -> String {
-        let requested = if self.cloud { "cloud" } else { "local" };
-        let handoff = if self.handoff.is_empty() {
-            if self.cloud {
-                "readiness not verified"
-            } else if self.effective == requested {
-                "confirmed"
+        if self.effective == "checking" {
+            return if self.cloud {
+                "Connecting to Cloud…"
             } else {
-                "awaiting requested lease"
+                "Switching to local…"
             }
-        } else {
-            &self.handoff
-        };
+            .into();
+        }
+        if self.cloud && self.effective.starts_with("cloud") {
+            return if self.handoff.is_empty() {
+                format!("Waiting for {} to confirm the connection.", self.effective)
+            } else {
+                self.handoff.clone()
+            };
+        }
+        if self.handoff.is_empty() {
+            return match (self.cloud, self.effective.as_str()) {
+                (false, "local") => "Merges run locally.".into(),
+                (true, "local") => "Merges still run locally. Waiting for Cloud.".into(),
+                _ => format!("Current runner is {}.", self.effective),
+            };
+        }
         format!(
-            "Requested: {requested}; effective: {}; handoff: {handoff}",
-            self.effective
+            "Current runner is {}. {}",
+            self.effective,
+            self.handoff.trim()
         )
     }
 }
@@ -145,6 +153,7 @@ impl RunnerHook {
             .map_or_else(|| "unknown".into(), |seen| self.owner_label(&seen));
         if let Some(view) = lock(&self.placement).as_mut() {
             if view.effective != effective {
+                view.handoff.clear();
                 view.effective = effective;
                 self.changed.notify_one();
             }
@@ -200,36 +209,39 @@ impl RunnerHook {
         mut view: Placement,
         result: Result<Option<LeaseSeen>, String>,
     ) -> Result<String, String> {
-        let result = self.verify_placement(&mut view, result).await;
-        let result = view.finish(job.queue.repo(), result).await;
-        self.publish_placement(&view);
-        self.wake.notify_one();
-        result
-    }
-
-    async fn verify_placement(
-        &self,
-        view: &mut Placement,
-        result: Result<Option<LeaseSeen>, String>,
-    ) -> Result<(), String> {
-        // Managed verification already read Git after the fenced page. A second
-        // status query cannot improve that proof or undo a completed switch.
-        match result {
+        // A confirmed successor is already the sole writer. A delayed
+        // status page is progress, not another transfer or a failed switch.
+        if view.cloud && result.is_err() && self.awaiting_verification() {
+            if let Ok(Some(record)) = self.lease.peek().await {
+                if self.connecting_to(&record) {
+                    view.effective = format!("cloud ({})", record.owner);
+                    view.handoff = "Cloud owns the queue. Reconnecting automatically.".into();
+                    self.publish_placement(&view);
+                    return Ok(view.line());
+                }
+            }
+        }
+        // A verified cloud link already includes a fresh Git read.
+        let result = match result {
             Ok(Some(seen)) => {
                 view.effective = self.owner_label(&seen);
                 Ok(())
             }
             other => {
-                let observed = self.lease.seen().await;
-                view.effective = self.effective(&observed);
+                view.effective = self.effective(&self.lease.seen().await);
                 other.and_then(|_| {
-                        if view.cloud && !self.linked_owner(&observed) {
-                            return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
-                        }
+                    if view.cloud {
+                        Err("Waiting for the cloud runner to confirm the connection.".into())
+                    } else {
                         Ok(())
-                    })
+                    }
+                })
             }
-        }
+        };
+        let result = view.finish(job.queue.repo(), result).await;
+        self.publish_placement(&view);
+        self.wake.notify_one();
+        result
     }
 
     fn current_placement(&self) -> Placement {
@@ -252,11 +264,6 @@ impl RunnerHook {
         } else {
             None
         }
-    }
-
-    fn linked_owner(&self, observed: &Result<LeaseSeen, QueueError>) -> bool {
-        matches!(observed, Ok(LeaseSeen::Live {owner, until}) if *until > chrono::Utc::now()
-            && lock(&self.status).machine().is_some_and(|name| *owner == format!("runner:{name}")))
     }
 
     fn publish_placement(&self, view: &Placement) {
@@ -322,12 +329,38 @@ impl RunnerHook {
         let cloud = cloud().ok_or("cloud hub unavailable")?;
         if cloud.managed_fleet() {
             let slot = slot.ok_or("only a desktop user can request a managed queue transfer")?;
+            if self.awaiting_verification() {
+                return self
+                    .retry_page(job, &cloud, cloud.runner_account(), Some(generation))
+                    .await
+                    .map(Some);
+            }
             return self
                 .move_managed(&cloud, job, generation, slot, None)
                 .await
                 .map(Some);
         }
         Err("Cloud handoff requires the managed fleet. Local ownership is unchanged.".into())
+    }
+
+    pub(super) async fn reconcile_page(
+        &self,
+        job: &PollJob,
+        cloud: &super::CloudHub,
+        account: Option<String>,
+    ) -> Result<(), String> {
+        let _operation = self.operation.lock().await;
+        if !self.awaiting_verification() {
+            return Ok(());
+        }
+        let _slot = self.lock_intent().await?;
+        let _submissions = self.submissions.write().await;
+        let seen = self.retry_page(job, cloud, account, None).await?;
+        let mut view = self.current_placement();
+        view.cloud = true;
+        self.finish_switch(job, view, Ok(Some(seen)))
+            .await
+            .map(|_| ())
     }
 
     pub(super) async fn retry_managed(

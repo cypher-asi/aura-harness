@@ -97,8 +97,8 @@ pub(super) struct RunnerHook {
     stop_generation: std::sync::atomic::AtomicU64,
     submissions: RwLock<()>,
     placement: std::sync::Mutex<Option<switch::Placement>>,
-    /// Local epoch at risk until a transfer is resolved or the peer is verified.
-    transferring: std::sync::Mutex<Option<u64>>,
+    /// A single handoff, either awaiting Git or connecting to the new owner.
+    transferring: std::sync::Mutex<Option<managed::Transfer>>,
     /// Cancelled while the user chose local; replaced by an explicit
     /// request for cloud, which `resume` then wakes the poll for.
     local: std::sync::Mutex<CancellationToken>,

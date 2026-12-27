@@ -260,15 +260,22 @@ impl ManagedCandidate {
             },
             trace,
         ) = provider.queue_call(caller, &request).await?;
-        if !pins.valid_for(repository, repository_id, target) || observed.as_ref() != lease {
+        if !pins.valid_for(repository, repository_id, target) {
             return Err(request.action.invalid_reply(trace));
         }
-        match lease {
-            Some(record) if pins.live(record, record.epoch) => {
+        // A renewal can land between the desktop's Git read and the
+        // runner's probe. The owner and epoch identify the lease. Its
+        // expiration may advance, but a stale or expired reply cannot.
+        match (lease, observed) {
+            (Some(before), Some(now))
+                if pins.live(before, before.epoch)
+                    && pins.live(&now, before.epoch)
+                    && now.expires_at >= before.expires_at =>
+            {
                 pins.page(result)
                     .map_err(|_| request.action.invalid_reply(trace))?;
             }
-            None if result.is_null() => {}
+            (None, None) if result.is_null() => {}
             _ => return Err(request.action.invalid_reply(trace)),
         }
         Ok(Self {

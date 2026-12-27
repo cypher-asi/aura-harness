@@ -62,6 +62,7 @@ fi
         hub_serve::zid_door:: hub::tests::queue_runner:: \
         hub::tests::ship_home::an_agent_that_is_not_placed \
         managed::launch:: managed::candidate:: managed::provision_tests::launch:: \
+        managed::provision_tests::model:: \
         github::broker::tests:: repos::read_tests:: git_tool::tests::relay:: \
         only_an_explicit_orchestration_opt_in a_subject_must_name_an_account "${app[@]}"
     cargo test --locked -p aura-node --lib -- queue_managed::

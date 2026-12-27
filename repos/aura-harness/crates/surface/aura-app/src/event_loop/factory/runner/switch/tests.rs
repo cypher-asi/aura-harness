@@ -17,10 +17,7 @@ async fn forbidden_stage_leaves_cloud_requested_but_local_effective_on_restart()
     assert!(line.contains("stage HTTP 403"));
     view.cloud = saved_cloud(&repo).await.unwrap();
     view.handoff.clear();
-    assert_eq!(
-        view.line(),
-        "Requested: cloud; effective: local; handoff: readiness not verified"
-    );
+    assert_eq!(view.line(), "Merges still run locally. Waiting for Cloud.");
 }
 
 #[tokio::test]
@@ -37,9 +34,9 @@ async fn git_alone_never_confirms_or_persists_a_switch() {
         effective: hook.effective(&seen),
         handoff: String::new(),
     };
-    assert!(!hook.linked_owner(&seen));
+    assert!(hook.link.read().await.is_none());
     assert!(view.line().contains(owner));
-    assert!(view.line().contains("readiness not verified"));
+    assert!(view.line().contains("Waiting for"));
     save_preference(&repo, false).await.unwrap();
     let line = view
         .finish(
@@ -69,13 +66,13 @@ async fn failed_restart_preference_does_not_reclassify_a_verified_transfer() {
         .with_extension("placement.tmp");
     tokio::fs::create_dir(&blocked).await.unwrap();
     let warning = view.finish(&repo, Ok(())).await.unwrap();
-    assert!(warning.contains("runner verified at switch"));
-    assert!(warning.contains("restart preference not saved"));
-    assert!(warning.contains("do not repeat transfer"));
+    assert!(warning.contains("Cloud runner connected."));
+    assert!(warning.contains("Could not save this choice for restart"));
+    assert!(!warning.contains("transfer"));
     assert_eq!(view.line(), warning);
     assert_eq!(saved_cloud(&repo).await, Some(false));
     tokio::fs::remove_dir(blocked).await.unwrap();
     let success = view.finish(&repo, Ok(())).await.unwrap();
-    assert!(success.ends_with("runner verified at switch"));
+    assert_eq!(success, "Cloud runner connected.");
     assert_eq!(saved_cloud(&repo).await, Some(true));
 }

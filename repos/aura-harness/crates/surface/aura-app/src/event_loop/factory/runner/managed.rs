@@ -11,6 +11,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
+mod recovery;
+use recovery::Peer;
+pub(super) use recovery::Transfer;
+
 pub(super) fn candidate_owner(owner: &str) -> bool {
     owner
         .strip_prefix("runner:aura-queue-")
@@ -178,13 +182,10 @@ impl RunnerHook {
             return Err("managed account changed during staging; lease not transferred".into());
         }
         attempt.epoch = self.transfer(local, &peer.name).await?;
+        let peer = self.await_verification(peer.into(), account, &attempt);
         self.publish_candidate(cloud, job, peer, &attempt, Attach::Switch)
             .await
-            .map_err(|why| {
-                format!(
-                    "Git lease transferred; readiness unconfirmed: {why}; do not repeat transfer"
-                )
-            })
+            .inspect_err(|why| tracing::warn!(%why, "Waiting for the cloud runner after transfer"))
     }
 
     async fn stage_candidate(
@@ -257,15 +258,18 @@ impl RunnerHook {
     }
 
     fn close_for_transfer(&self, epoch: u64) {
-        *lock(&self.transferring) = Some(epoch);
+        *lock(&self.transferring) = Some(Transfer::Sending(epoch));
         self.gate.store(false, Ordering::SeqCst);
     }
 
     // Stop and local placement must not bypass an unresolved CAS. A later
     // readback can still prove that the original desktop lease survived.
     pub(super) async fn unresolved_transfer(&self) -> bool {
-        let pending = *lock(&self.transferring);
-        let Some(epoch) = pending else { return false };
+        let epoch = match &*lock(&self.transferring) {
+            None => return false,
+            Some(Transfer::Connecting(_)) => return true,
+            Some(Transfer::Sending(epoch)) => *epoch,
+        };
         match self.lease.peek().await {
             Ok(Some(record))
                 if record.owner == self.lease.owner()
@@ -311,7 +315,7 @@ impl RunnerHook {
         &self,
         cloud: &CloudHub,
         job: &PollJob,
-        peer: ManagedCandidate,
+        peer: Peer,
         attempt: &Attempt<'_>,
         mode: Attach,
     ) -> Result<LeaseSeen, String> {
@@ -324,7 +328,7 @@ impl RunnerHook {
                 job,
                 attempt,
                 &format!("runner:{}", peer.name),
-                peer.page(0).await,
+                peer.api.page(0).await,
             )
             .await?;
         match mode {
@@ -340,9 +344,9 @@ impl RunnerHook {
         }
         self.install_link(
             cloud,
-            peer.name.clone(),
+            peer.name,
             MachineSize::S2x8,
-            Arc::new(peer),
+            peer.api,
             job,
             &mut slot,
         );
@@ -415,8 +419,15 @@ impl RunnerHook {
             epoch: lease.epoch,
         };
         self.resume_peer(cloud, job, &attempt, lease, Attach::Reconnect)
-            .await
-            .map(|_| ())
+            .await?;
+        // A restart can find the remote owner ahead of a stale local
+        // preference. Persist only after verifying its page and Git again.
+        if !self.follower && super::switch::saved_cloud(job.queue.repo()).await == Some(false) {
+            if let Err(error) = super::switch::save_preference(job.queue.repo(), true).await {
+                tracing::warn!(%error, "Connected to Cloud but could not save the choice");
+            }
+        }
+        Ok(())
     }
 
     async fn resume_peer(
@@ -432,7 +443,7 @@ impl RunnerHook {
             .resume_candidate(attempt.repo, attempt.target, lease)
             .await
             .map_err(|e| e.to_string())?;
-        self.publish_candidate(cloud, job, peer, attempt, mode)
+        self.publish_candidate(cloud, job, peer.into(), attempt, mode)
             .await
     }
 }

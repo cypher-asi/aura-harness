@@ -28,6 +28,15 @@ impl Retry {
 
 impl RunnerHook {
     pub(in crate::event_loop::factory) async fn run(self: Arc<Self>, job: PollJob) {
+        // A desktop can exit after the Git write but before saving Cloud.
+        // A preference cannot override a live owner. Use the ordinary,
+        // authenticated reconnect path and never stage on startup.
+        if self.local_token().is_cancelled() {
+            tokio::select! {
+                () = job.quit.cancelled() => return,
+                () = self.restore_owner() => {}
+            }
+        }
         loop {
             let local = self.local_token();
             if !local.is_cancelled() {
@@ -50,6 +59,31 @@ impl RunnerHook {
                 }
             }
         }
+    }
+
+    pub(super) async fn restore_owner(&self) {
+        let Ok(Some(record)) = self.lease.peek().await else {
+            return;
+        };
+        let _operation = self.operation.lock().await;
+        if self.follower
+            || !self.local_token().is_cancelled()
+            || self
+                .stop_generation
+                .load(std::sync::atomic::Ordering::SeqCst)
+                != 0
+            || lock(&self.placement).is_some()
+            || lock(&self.transferring).is_some()
+            || !managed::candidate_owner(&record.owner)
+            || record.epoch == 0
+            || record.expires_at <= chrono::Utc::now()
+            || self.lease.holds().await
+        {
+            return;
+        }
+        self.gate.store(false, std::sync::atomic::Ordering::SeqCst);
+        *lock(&self.local) = CancellationToken::new();
+        self.show(status::Shown::resumed);
     }
 
     async fn run_cloud(&self, job: &PollJob) {

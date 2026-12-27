@@ -242,13 +242,13 @@ async fn only_a_verified_stage_enables_the_successor_epoch() {
 }
 
 #[tokio::test]
-async fn probe_is_read_only_and_requires_the_exact_live_record() {
+async fn probe_accepts_a_concurrent_renewal_without_changing_the_owner_or_epoch() {
     let mut api = Stub::new();
     let record = lease();
     let mut changed = record.clone();
-    changed.expires_at += chrono::Duration::seconds(5);
+    changed.expires_at += chrono::Duration::seconds(18);
     api.replies.send(reply(Some(&changed), page())).unwrap();
-    assert!(api.open(Some(&record)).await.is_err());
+    api.open(Some(&record)).await.unwrap();
     api.next("probe", None, None);
     api.replies.send(reply(Some(&record), page())).unwrap();
     let mut candidate = api.open(Some(&record)).await.unwrap();
@@ -455,4 +455,37 @@ async fn hub_without_desktop_follows_the_pinned_process_but_cannot_administer_it
     assert!(peer.release_if_drained().await.is_err());
     assert!(peer.drain(Duration::from_secs(30)).await.is_err());
     assert!(api.calls.is_empty());
+}
+
+#[tokio::test]
+async fn a_renewal_cannot_change_the_owner_epoch_or_move_expiry_back() {
+    let mut api = Stub::new();
+    let before = lease();
+    let mut renewed = before.clone();
+    renewed.expires_at += chrono::Duration::seconds(18);
+    for denied in [
+        LeaseRecord {
+            owner: "runner:other".into(),
+            ..renewed.clone()
+        },
+        LeaseRecord {
+            epoch: before.epoch + 1,
+            ..renewed.clone()
+        },
+        LeaseRecord {
+            expires_at: before.expires_at - chrono::Duration::seconds(1),
+            ..renewed.clone()
+        },
+    ] {
+        api.replies.send(reply(Some(&denied), page())).unwrap();
+        assert!(api.open(Some(&before)).await.is_err());
+        api.next("probe", None, None);
+    }
+    let expired = LeaseRecord {
+        expires_at: Utc::now(),
+        ..before
+    };
+    api.replies.send(reply(Some(&renewed), page())).unwrap();
+    assert!(api.open(Some(&expired)).await.is_err());
+    api.next("probe", None, None);
 }

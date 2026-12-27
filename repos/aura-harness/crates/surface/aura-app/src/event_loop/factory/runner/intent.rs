@@ -113,8 +113,12 @@ impl RunnerHook {
         Ok(path(&root, &self.key))
     }
 
+    pub(super) async fn lock_intent(&self) -> Result<Slot, String> {
+        Slot::acquire(self.intent_path()?).await
+    }
+
     pub(super) async fn replace_intent(&self) -> Result<Slot, String> {
-        let slot = Slot::acquire(self.intent_path()?).await?;
+        let slot = self.lock_intent().await?;
         slot.clear().await?;
         Ok(slot)
     }
@@ -141,6 +145,15 @@ impl RunnerHook {
     }
 
     pub(super) async fn reconcile(&self, job: &PollJob) -> Result<(), String> {
+        // After Git transferred the lease the local gate is closed and the
+        // intent is gone. Only the original peer can finish that switch.
+        if self.awaiting_verification() {
+            if let Some(cloud) = cloud() {
+                self.reconcile_page(job, &cloud, cloud.runner_account())
+                    .await?;
+            }
+            return Ok(());
+        }
         self.reconcile_with(
             &job.queue,
             &job.quit,
