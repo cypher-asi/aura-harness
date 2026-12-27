@@ -622,7 +622,18 @@ command exit code, not an HTTP status. Curl writes the loopback `http_status`
 separately to stderr so the response body and failure semantics stay intact.
 Only a final numeric marker (100–599) is recorded. Missing fields mean unknown;
 these guest diagnostics never authorize a request. Neither stream is logged.
-Older refusal warnings alone cannot identify which check failed.
+`operation` names the requested API action, so `prepare` and `refresh` remain
+distinct even when both send a probe. For curl exit 22 and HTTP 409 only,
+`rejection_code` maps exact node replies to `process_changed`, `already_staged`,
+`not_staged`, `runner_lease_not_held`, `not_drained_or_release_failed`,
+`journal_running`, `pending_not_pushed`, `fresh_clone_required`,
+`hub_lease_not_held`, `wrong_clone_or_target` or `wrong_repository`.
+All other replies, including missing or changed text, yield `unknown`.
+
+Roll out the API alone. Existing nodes need no restart: curl supporting
+`--fail-with-body` preserves the failure body for matching; older curl keeps
+`-f` and reports `unknown`. The capability check sends no request. Neither
+path retries the operation. Older warnings cannot establish the cause.
 
 `stage` requires a fresh sign-in and copies the drained journal under the
 desktop's live lease. The desktop changes owner and epoch in one Git CAS.
