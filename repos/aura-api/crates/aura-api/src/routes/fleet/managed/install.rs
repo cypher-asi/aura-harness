@@ -244,16 +244,7 @@ impl Selection<'_> {
             4,
         )
         .await?;
-        let answer = self
-            .dispatch(id, json!({"action":"probe"}))
-            .await
-            .map_err(|e| Reason::Dispatch.classify(e))?;
-        if !answer["lease"].is_null() {
-            return Err(Error::Managed(Reason::Lease));
-        }
-        if !answer["result"].is_null() {
-            return Err(Error::Managed(Reason::Dispatch));
-        }
+        let answer = self.dispatch(id, json!({"action":"probe"}), None).await?;
         let process = answer["process_id"]
             .as_str()
             .ok_or(Error::Managed(Reason::Dispatch))?;
