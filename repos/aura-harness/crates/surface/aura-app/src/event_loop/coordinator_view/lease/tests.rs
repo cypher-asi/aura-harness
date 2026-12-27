@@ -19,9 +19,13 @@ fn at(minute: i64) -> DateTime<Utc> {
 
 /// The lease of `holder` renewed at minute `renewed`, read at `now`.
 fn read(holder: &str, renewed: i64, now: i64) -> ChannelLease {
-    let times = LeaseTimes::default();
+    let times = LeaseTimes {
+        ttl: Duration::minutes(10),
+        ..LeaseTimes::default()
+    };
     ChannelLease {
         own_owner: OWN.to_string(),
+        revision: Some("reviewed".into()),
         found: Ok(Some(LeaseRecord {
             owner: holder.to_string(),
             epoch: 7,

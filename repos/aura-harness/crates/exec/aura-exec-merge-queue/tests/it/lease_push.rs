@@ -207,3 +207,43 @@ async fn a_landing_the_remote_refused_without_a_reason_lands_on_the_retry() {
     );
     assert_eq!(lease_on_origin(&world).owner, "runner:r1");
 }
+
+#[tokio::test]
+async fn explicit_takeover_fences_even_a_frozen_clock_landing_in_receive_pack() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let instant = chrono::Utc::now();
+    let old = Arc::new(
+        RemoteLease::new(
+            world.hub.clone(),
+            "origin",
+            "hub:old",
+            aura_exec_merge_queue::lease::LeaseTimes::default(),
+        )
+        .with_clock(Arc::new(move || instant)),
+    );
+    assert_eq!(old.claim().await, Ownership::Owned);
+    let new = RemoteLease::new(
+        second_clone(&world, "successor"),
+        "origin",
+        "hub:new",
+        aura_exec_merge_queue::lease::LeaseTimes::default(),
+    );
+    let (reviewed, _) = new.snapshot().await.unwrap().unwrap();
+    let (queue, _, _) =
+        leased_queue(&world, &world.hub, "hub:new", &Arc::new(AtomicI64::new(0))).await;
+    let before = origin_main(&world);
+    let commit = landing(&world, &world.hub, "aura/a", "a.txt");
+    let held = HeldPushes::install(&world);
+    let pushing = push_in_background(&old, &commit);
+    held.started().await;
+    let taken = queue
+        .force_desktop_takeover(&new, &reviewed, "ops", "restart")
+        .await;
+    held.release();
+    taken.unwrap();
+    assert_eq!(pushing.await.unwrap().unwrap(), Fenced::NotOwner);
+    assert_eq!(origin_main(&world), before);
+}

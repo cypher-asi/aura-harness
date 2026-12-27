@@ -101,6 +101,7 @@ impl RunnerLink {
         let final_page = self.api.release_if_drained().await.map_err(remote_error)?;
         self.reconcile_switch_page(final_page).await?;
         self.take_local();
+        self.local.wake_lease_waiter();
         Ok(())
     }
 

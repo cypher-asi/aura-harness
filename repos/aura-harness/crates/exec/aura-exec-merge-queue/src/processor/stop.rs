@@ -87,7 +87,7 @@ impl MergeQueue {
 
     /// Whether the step under way should go on after a planned stop:
     /// its run is being recorded, or is in git or GitHub work.
-    fn goes_on_after_stop(&self) -> bool {
+    pub(super) fn goes_on_after_stop(&self) -> bool {
         self.inner.recording.load(Ordering::SeqCst) || in_git_work(self.inner.feed.phase())
     }
 
@@ -131,7 +131,7 @@ impl Processor {
     /// ([`MergeQueue::charge_next_stop`]). A save that fails leaves them
     /// running, and the next processor charges them as after a crash
     /// (logged).
-    pub(super) async fn put_back_stopped(&self) {
+    pub(super) async fn put_back_stopped(&self) -> bool {
         let queue = &self.queue;
         let charge = lock(&queue.inner.charge).take();
         let max = queue.inner.limits.max_attempts;
@@ -149,6 +149,7 @@ impl Processor {
                 (cut, failed, charge)
             })
             .await;
+        let clean = matches!(&put_back, Ok((_, _, None)));
         match put_back {
             Ok((cut, _, _)) if cut.is_empty() => {}
             Ok((cut, failed, charge)) => {
@@ -175,6 +176,7 @@ impl Processor {
                 tracing::warn!(%error, "Could not put the stopped run back; the next start charges it");
             }
         }
+        clean
     }
 }
 

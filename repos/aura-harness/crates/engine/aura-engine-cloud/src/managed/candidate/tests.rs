@@ -56,7 +56,12 @@ impl Stub {
                     ))
                     .unwrap();
                     let result = answers.lock().await.try_recv().unwrap();
-                    Json(result)
+                    let status = if result == json!(403) {
+                        axum::http::StatusCode::FORBIDDEN
+                    } else {
+                        axum::http::StatusCode::OK
+                    };
+                    (status, Json(result))
                 },
             ),
         );
@@ -364,3 +369,23 @@ async fn changed_pins_or_lease_are_refused() {
 }
 
 mod diagnostics;
+
+#[tokio::test]
+async fn forbidden_stage_at_desktop_epoch_77_does_not_enable_cloud() {
+    let mut api = Stub::new().await;
+    api.replies.send(reply(None, Value::Null)).unwrap();
+    let mut candidate = api.open(None).await.unwrap();
+    api.next("prepare", None, None);
+    let local = LeaseRecord {
+        owner: "hub:session-a:same-checkout".into(),
+        epoch: 77,
+        ..lease()
+    };
+    api.replies.send(json!(403)).unwrap();
+    assert!(candidate.stage(&local, &journal()).await.is_err());
+    let (_, request, _) = api.calls.try_recv().unwrap();
+    assert_eq!(request["action"], "stage");
+    assert_eq!(request["epoch"], 77);
+    assert!(candidate.page(0).await.is_err());
+    assert!(api.calls.is_empty());
+}

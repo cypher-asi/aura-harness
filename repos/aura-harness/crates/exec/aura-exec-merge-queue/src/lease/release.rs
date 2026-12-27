@@ -68,3 +68,69 @@ impl RemoteLease {
         Ok(Released::Released)
     }
 }
+
+impl RemoteLease {
+    /// Inspect the exact remote revision for a coordinator takeover.
+    ///
+    /// # Errors
+    /// The remote couldn't be read.
+    pub async fn snapshot(&self) -> Result<Option<(String, LeaseRecord)>, QueueError> {
+        Ok(self.read().await?.map(|held| (held.sha, held.record)))
+    }
+
+    /// A coordinator may displace another desktop, never a managed
+    /// runner. No empty-lease interval: the new owner and epoch replace
+    /// precisely the reviewed ref. A competing renewal or atomic landing
+    /// invalidates the request; never retry against the new revision.
+    pub(crate) async fn take_from_desktop(
+        &self,
+        expected: &str,
+    ) -> Result<LeaseRecord, QueueError> {
+        let _push = self.pushing.lock().await;
+        let mut held = self.held.lock().await;
+        let current = self
+            .read()
+            .await?
+            .filter(|h| h.sha == expected)
+            .ok_or_else(|| QueueError::Lease("lease changed; read queue_lease again".into()))?;
+        if !current.unique_writes {
+            return Err(QueueError::Lease(
+                "legacy desktop must release or expire".into(),
+            ));
+        }
+        let prior = current.record;
+        if self.transfer_epoch.is_some()
+            || !self.owner.starts_with("hub:")
+            || !self.may_take()
+            || !prior.owner.starts_with("hub:")
+            || prior.owner == self.owner
+            || prior.epoch == 0
+            || prior.expires_at + self.times.skew <= self.now()
+        {
+            return Err(QueueError::Lease(
+                "force requires an eligible local desktop and another desktop's unexpired lease"
+                    .into(),
+            ));
+        }
+        let record = LeaseRecord {
+            owner: self.owner.clone(),
+            epoch: prior
+                .epoch
+                .checked_add(1)
+                .ok_or_else(|| QueueError::Lease("epoch overflow".into()))?,
+            expires_at: self.now() + self.times.ttl,
+        };
+        let sha = self.commit(&record).await?;
+        if !self.may_take() || !self.swap(expected, &sha).await? {
+            return Err(QueueError::Lease(
+                "takeover refused; read queue_lease again".into(),
+            ));
+        }
+        *held = Some(super::Held {
+            sha,
+            record,
+            unique_writes: true,
+        });
+        Ok(prior)
+    }
+}

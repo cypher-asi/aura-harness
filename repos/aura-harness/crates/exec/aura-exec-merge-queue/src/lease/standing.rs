@@ -5,10 +5,11 @@
 //! ## Invariants
 //!
 //! - A holder renews its lease every [`crate::processor`] poll while it
-//!   waits (15 s) and every minute during a run, each renewal dated
-//!   [`LeaseTimes::ttl`] ahead. So the lease says when it was last
-//!   renewed (`expires_at - ttl`), and a holder that hasn't renewed for
-//!   [`STALE_AFTER`] has stopped: a few renewals missed, plus the skew
+//!   waits (15 s) and every 30 s during a run, each renewal dated
+//!   [`LeaseTimes::ttl`] ahead. With matching versions it was last
+//!   renewed at `expires_at - ttl`. Older long grants look fresher.
+//!   With defaults, automatic expiry wins at
+//!   [`STALE_AFTER`]: a few renewals missed, plus the skew
 //!   margin for clocks that disagree.
 //! - Only a stale lease is released by hand. A live one, idle or testing,
 //!   is never: it lands or lets go on its own, and a live holder would
@@ -166,7 +167,11 @@ mod tests {
 
     /// A lease renewed at minute `renewed`, read at minute `now`.
     fn read(renewed: i64, now: i64) -> LeaseState {
-        let times = LeaseTimes::default();
+        // Long grants still have a manual release window.
+        let times = LeaseTimes {
+            ttl: Duration::minutes(10),
+            ..LeaseTimes::default()
+        };
         let record = LeaseRecord {
             owner: "hub:a:b".to_string(),
             epoch: 4,

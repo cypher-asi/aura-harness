@@ -100,7 +100,14 @@ impl RemoteLease {
             *held = None;
             return Ok(None);
         }
-        Ok(Some((current.sha, Held { sha, record })))
+        Ok(Some((
+            current.sha,
+            Held {
+                sha,
+                record,
+                unique_writes: true,
+            },
+        )))
     }
 
     /// Record how the push from lease `from` went: the renewal it pushed

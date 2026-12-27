@@ -1085,10 +1085,23 @@ that could leak from a public repo.
   2-minute margin for clock skew), push a new lease commit with
   `--force-with-lease=refs/aura-queue/lease:<sha read>`: a compare and
   swap on GitHub. Taking a lease from another owner increments `epoch`.
-- **Renew.** The holder pushes the same compare-and-swap every minute; a
-  lease lasts 10 minutes. A renewal that fails because the ref moved means
-  the lease is lost: the holder stops at once and abandons its running
-  entry without landing it.
+- **Renew.** Active steps renew every 30 s. Idle and drained processors
+  normally check every 15 s. The grant lasts 2 minutes, then the same
+  2 minutes of skew apply. After a crash an eligible, healthy standby
+  can take over 4 minutes from the last renewal, plus up to one 15 s
+  polling interval and Git latency. This is not a deadline: outages,
+  clock differences, a closed takeover gate or slow Git can delay it.
+- **Rollout.** The example above is the legacy format. New commits add a
+  random `nonce` on every write (Git skips the lease check on identical
+  objects) and `grant_until` for the new grant. New readers use that
+  earlier expiry. The wire `expires_at` still says 10 minutes so older
+  coordinators subtracting 10 minutes don't classify a live lease as stale.
+  Old readers ignore the additions. Legacy grants without `grant_until`
+  keep their absolute expiry; allow 12 minutes including skew if either
+  side is old. Renewal age inferred by a new reader for an old grant may
+  look up to 8 minutes too recent. Upgrade both desktops and runners to
+  get the faster crash path. Rollback needs no ref edits; explicit release
+  dates the lease expired for both versions.
 - **Land, fenced.** Every push that moves the target is one atomic push
   that also renews the lease:
 
@@ -1110,9 +1123,9 @@ that could leak from a public repo.
   `queue_lease` reads it `stale`): the same compare and swap to the same
   owner and epoch dated expired, on the sha read, made only while the
   lease still says what was judged. A holder is `live` while it renewed
-  within 4 minutes (it renews every 15 s while waiting and every minute
-  in a run), `stale` after that, and `expired` once past `expires_at`
-  plus the skew. A live holder is always refused, testing or not, and an
+  within 4 minutes, `stale` after that only on longer configurations,
+  and `expired` at the effective expiry plus skew. New default grants
+  go straight from live to expired. Ordinary release refuses live leases; an
   expired lease needs no release. The queue waiting on the lease claims
   it at once, not a poll later. Each release is kept in the queue file
   (the newest 20) with who, why, whose lease and when it was last
@@ -1132,20 +1145,26 @@ that could leak from a public repo.
   (`tests/it/lease.rs`). The one way it could be held for good was a
   lease commit whose message isn't a lease record (written by hand, or
   by another version): every claim failed to read it. Such a lease is now
-  held by `unreadable` until 10 minutes (the ttl) after its commit's
-  committer time, then taken like any expired lease
-  (`lease::UNREADABLE_OWNER`). A hub restarted while it landed (its
-  runner stopped) comes back with its runner on and its gate shut; the
-  lease its earlier run left still names it, so the runner waited the
-  full 12 minutes for it (2026-12-03: q819 landed by the hub at 20:55:30,
-  the app restarted, and the runner started q827 only at 21:10:44). Now
-  the restarted hub's first claim lets go of that lease, and the runner
-  lands within a poll (§12). Since hub owners carry a session id
-  (`hub:<session>:<checkout tag>`, from the fenced handoff), a restarted
-  hub is a new owner and this hand-back no longer fires: the restarted
-  hub waits the ttl plus the skew for its earlier run's lease, unless a
-  coordinator releases it by hand (2026-12-20, run r125). Keeping the
-  session id in the queue dir, so a restart reuses it, is the follow-up.
+  held by `unreadable` for the configured TTL from commit time plus skew.
+- **Desktop restart.** Sessions remain distinct even in the same checkout.
+  On app shutdown the processor settles Git work (up to 20 s), saves any
+  interrupted run and checks durable idle state under the processor lock.
+  It releases its own revision under the push lock within the shutdown
+  budget. The next session can claim immediately and transfer directly
+  to a verified cloud successor. A processor-only restart keeps ownership.
+  Verified local handback wakes the lease waiter after reconciliation.
+  Abort, uncertain cleanup or a lost CAS never proves release: read the
+  remote again and respect any outstanding grant.
+- **Operator takeover.** Only on explicit operator instruction, a channel
+  coordinator can read `queue_lease` and pass its top-level `revision` as
+  `queue_release_lease {reason, force_revision}`. This replaces another
+  upgraded desktop's exact lease with this eligible local desktop at the
+  next epoch, not an unlocked interval. A paused writer's atomic push
+  fails; if its landing or renewal wins first, the reviewed revision is
+  invalid. Reinspect rather than retrying blindly. No force for a closed
+  gate, legacy writer, managed runner, unreadable lease or this session.
+  Use verified handback or wait for normal expiry instead. This operation
+  does not move the target or switch the runner.
 - **One hub queue per repo.** A hub opens one queue, and so one
   `RunnerHook` and one lease owner, per repo: separate clones of the repo
   share it ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue),
@@ -1187,7 +1206,7 @@ switch-over, the new owner starts from the union of both (§6).
 |---|---|
 | Runner turned on | The hub finishes its running entry, releases the lease and calls `handoff` with its queue. The runner imports the entries it lacks, takes the lease and starts. |
 | Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
-| Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. Its supervisor recycles the runner twice, then replaces its machine (§4 item 5). Nothing lands here unless the user chooses it (P8). |
+| Runner unreachable, lease expired (4 min upgraded, 12 min legacy) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. Its supervisor recycles the runner twice, then replaces its machine (§4 item 5). Nothing lands here unless the user chooses it (P8). |
 | Runner back while the hub holds the lease (the user asked for the cloud again after landing here) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on (`LinkState::HandingBack` meanwhile). Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
 | Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. A user stop persists across app restart. Local eligibility opens before remote cleanup; a live remote lease still fences landing. See [cloud outages](cloud-outages.md). |
 | Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
@@ -1745,7 +1764,7 @@ and costs to `~/.aura/queue-bench.md`, with the smallest size within 10%
 of the fastest warm run as its pick. A size boxd refuses or shrinks shows
 as such.
 
-The lease lasts 10 minutes and is renewed every minute
+The default grant lasts 2 minutes and renews every 30 s during a run
 (`LeaseTimes::default`).
 
 The branch the runner lands on is the project's target branch, which
@@ -1776,7 +1795,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | A build or test fails on the runner (a linker error, a full disk) | The run's record keeps the end of the failed step's output in `output`: its last 30 lines, at most 4,000 characters, as the check's failure quotes them (`checks::tail`). A held run keeps what held the queue the same way. The record rides on the runner's page to the hub's copy of `merge-runs.jsonl`, and `queue_status` lists the last 1,500 characters of it under `recent_runs`. The agent whose entry failed gets the reason's first line, then the output once, fenced: the failure's excerpt, or the rest of its reason when it has none. Before, the record kept only the reason's first line (`build ... ended with exit 1:`), so the error itself stayed on the runner (q1456 on 2026-12-08, a linker failure while the runner's disk was full). |
 | A check run by an app the desktop supervisor started (the queue's checks and the pre-ship check on the hub, an agent's `cargo test`) | The check never sees the supervisor's variables (`AURA_SUPERVISED` and every `AURA_SUPERVISOR_*`; `aura_exec_traits::supervisor_env`): the check's `sh -c` (`checks/mod.rs`) and every command an agent runs, over pipes or in a terminal, start with them removed. Before, a test that reads them (aura-app's channel summaries) saw a supervisor no test set up, so it passed in CI and failed in the queue. |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
-| A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
+| A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (independent of the grant; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
 | A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |
 | Runner answers but its processor is stuck | Its polls show work that never moves, and it stops renewing its lease. The app's supervisor sees the lease run out on GitHub (or entries wait 5 minutes with nothing running) and recycles the machine (§4 item 5); two recycles that land nothing hand the queue back to the hub. Nothing in this depends on the stuck node answering. |
 | Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once no run is under way there (once per hub build, again every 6 hours when it didn't take): an idle one at once, a busy one once drained (`POST /v1/queue/drain`, §3), so it doesn't wait for a break that may not come; right away when it is in trouble. A node from before the drain call keeps its build until it is idle. |
@@ -1869,8 +1888,8 @@ Each step is its own PR through the queue:
 
 ## 12. Decisions
 
-- **A restarted hub lets go of its earlier run's lease at once**, rather
-  than leaving it to expire (ttl plus skew, 12 minutes of nothing
+- **Historical same-owner handback (session IDs supersede this; see §5)**, rather
+  than leaving it to expire (legacy ttl plus skew, 12 minutes of nothing
   landing). A gated claim that finds a live lease under its own owner
   that it doesn't hold in this process releases it with the usual
   compare-and-swap, dated expired. It is safe because owners are one per
