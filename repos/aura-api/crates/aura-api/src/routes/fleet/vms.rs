@@ -203,9 +203,8 @@ pub(in crate::routes) async fn account_request(
     let log = diagnostics::RequestLog::start(&request);
     let mut diagnostic = Diagnostic::default();
     let result = dispatch(&state, caller, request, &mut diagnostic).await;
-    let request_id = log.id().map(str::to_owned);
     log.finish(&diagnostic, result.is_err());
-    result.or_else(|err| diagnostic.refusal(err, request_id.as_deref()))
+    Ok(result.unwrap_or_else(|err| diagnostic.refusal(err, log.id())))
 }
 
 async fn dispatch(

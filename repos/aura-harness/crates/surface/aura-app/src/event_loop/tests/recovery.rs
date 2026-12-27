@@ -356,7 +356,7 @@ fn access_refusals() -> [CloudError; 4] {
         CloudError::UnconfirmedBootstrap("timed out".into()),
         CloudError::FleetDenied("select"),
         CloudError::FleetDenied("bootstrap"),
-        CloudError::FreshSignInRequired("bootstrap"),
+        CloudError::FreshSignInRequired("bootstrap".into()),
     ]
 }
 

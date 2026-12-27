@@ -260,7 +260,7 @@ fn selection_error(err: CloudError) -> CloudError {
     let reason = match err {
         CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
         CloudError::Transport { .. } => "service unreachable".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "HTTP 503".into(),
+        CloudError::Rpc { code, message, .. } if code == "Unavailable" => message,
         other => return other,
     };
     CloudError::SelectionUnavailable(reason)
@@ -275,8 +275,7 @@ fn bootstrap_error(err: CloudError) -> CloudError {
     let reason = match err {
         CloudError::Timeout { after, .. } => format!("timed out after {after:?}"),
         CloudError::Transport { .. } => "lost contact with the service".into(),
-        CloudError::Rpc { code, .. } if code == "Unavailable" => "returned HTTP 503".into(),
-        CloudError::Rpc { code, .. } => format!("returned HTTP {code}"),
+        CloudError::Rpc { message, .. } => format!("returned {message}"),
         CloudError::InvalidResponse { .. } => return unverified_receipt(),
         other => return other,
     };
@@ -300,21 +299,22 @@ enum Comparison {
 impl ManagedProvider {
     async fn request_slot(&self, body: &serde_json::Value) -> CloudResult<Receipt> {
         match self.request("bootstrap", body).await {
-            Err(CloudError::SlotOccupied(_)) => Err(self.occupied().await),
+            Err(CloudError::SlotOccupied(origin)) => Err(self.occupied(&origin).await),
             result => result.map_err(bootstrap_error),
         }
     }
 
     // Always return an error, even when the original assignment is intact.
-    pub(crate) async fn occupied(&self) -> CloudError {
+    pub(crate) async fn occupied(&self, origin: &str) -> CloudError {
         let result: CloudResult<Diagnosis> = self
             .request("diagnose", &serde_json::json!({"action":"diagnose"}))
             .await;
-        CloudError::SlotOccupied(std::borrow::Cow::Borrowed(match result.map(|d| d.comparison) {
+        let advice = match result.map(|d| d.comparison) {
             Ok(Comparison::Match) => "The account VM matches its original assignment. Check that assignment in the original hub.",
             Ok(Comparison::Mismatch) => "VM identity or assignment conflicts with the reservation. Contact support for reconciliation.",
             _ => "The original assignment could not be verified. Contact support for reconciliation.",
-        }))
+        };
+        CloudError::SlotOccupied(format!("{origin} {advice}").trim().to_owned().into())
     }
 }
 

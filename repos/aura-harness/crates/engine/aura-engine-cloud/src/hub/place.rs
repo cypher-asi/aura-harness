@@ -25,10 +25,14 @@ impl CloudHub {
     async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
         self.check_offline(request)?;
         let listed = self.fleet.machine_listed_for(hex).await;
-        if let (Some(provider), Ok(Some(_)) | Err(CloudError::SlotOccupied(_))) =
-            (&self.managed, &listed)
-        {
-            return Err(provider.occupied().await);
+        if let Some(provider) = &self.managed {
+            match &listed {
+                Ok(Some(_)) => return Err(provider.occupied("").await),
+                Err(CloudError::SlotOccupied(origin)) => {
+                    return Err(provider.occupied(origin).await)
+                }
+                _ => {}
+            }
         }
         if let Some(machine) = listed? {
             tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");

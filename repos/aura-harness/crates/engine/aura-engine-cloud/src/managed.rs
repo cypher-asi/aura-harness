@@ -191,62 +191,59 @@ impl ManagedProvider {
         response: reqwest::Response,
         max_bytes: usize,
     ) -> CloudResult<T> {
-        let status = response.status();
-        if !status.is_success() {
-            return Err(self
-                .refusal(
-                    action,
-                    response,
-                    CloudError::Rpc {
-                        op: action,
-                        code: if status == StatusCode::SERVICE_UNAVAILABLE {
-                            "Unavailable".into()
-                        } else {
-                            status.as_u16().to_string()
-                        },
-                        message: format!("managed fleet request failed: HTTP {status}"),
-                    },
-                )
-                .await);
+        if response.status().is_success() {
+            return self.read_json(action, response, max_bytes).await;
         }
-        self.read_json(action, response, max_bytes).await
+        Err(self.refusal(action, response, None).await)
     }
 
-    // Only trust known status/code pairs. Response text is shown only as
-    // the message of a launch failure (`model::explanation`).
+    // Only local text, recognized status/code pairs and server-shaped IDs
+    // reach callers. Never forward a proxy body, even with launch fields.
     async fn refusal(
         &self,
         action: &'static str,
         response: reqwest::Response,
-        other: CloudError,
+        other: Option<CloudError>,
     ) -> CloudError {
-        match response.status() {
-            StatusCode::FORBIDDEN
-                if matches!(action, "select" | "bootstrap" | "model" | "wake" | "list") =>
-            {
-                let body = self
-                    .read_json::<serde_json::Value>("refusal", response, MAX_REFUSAL_BYTES)
-                    .await
-                    .ok();
-                let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
-                let explained = body.as_ref().and_then(model::explanation);
-                model::refusal(action, code, explained)
+        let status = response.status();
+        let body = self
+            .read_json::<serde_json::Value>("refusal", response, MAX_REFUSAL_BYTES)
+            .await
+            .unwrap_or_default();
+        let error = &body["error"];
+        let code = error["code"].as_str().unwrap_or_default();
+        match status {
+            StatusCode::UNAUTHORIZED if code == "FRESH_SIGN_IN_REQUIRED" => {
+                CloudError::FreshSignInRequired(format!(
+                    "{action} ({code}{})",
+                    model::reference(error)
+                ))
             }
-            StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
-            StatusCode::UNAUTHORIZED => {
-                let body = self
-                    .read_json::<serde_json::Value>("refusal", response, MAX_REFUSAL_BYTES)
-                    .await
-                    .ok();
-                let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
-                match code {
-                    Some("FRESH_SIGN_IN_REQUIRED") => CloudError::FreshSignInRequired(action),
-                    _ => CloudError::Auth(format!(
-                        "managed fleet {action} rejected the session; sign in to ZID again"
-                    )),
+            StatusCode::UNAUTHORIZED => CloudError::Auth(format!(
+                "managed fleet {action} rejected the session; sign in to ZID again"
+            )),
+            StatusCode::FORBIDDEN => model::refusal(action, code, error),
+            _ => other.unwrap_or_else(|| {
+                let unavailable = status == StatusCode::SERVICE_UNAVAILABLE;
+                let message = if unavailable
+                    && matches!(
+                        code,
+                        "HUB_RELEASE_UNAVAILABLE" | "CLOUD_HUBS_UNAVAILABLE" | "CLOUD_HUB_BOXD"
+                    ) {
+                    format!("HTTP 503 {code}{}", model::reference(error))
+                } else {
+                    format!("HTTP {status}")
+                };
+                CloudError::Rpc {
+                    op: action,
+                    code: if unavailable {
+                        "Unavailable".into()
+                    } else {
+                        status.as_u16().to_string()
+                    },
+                    message,
                 }
-            }
-            _ => other,
+            }),
         }
     }
 

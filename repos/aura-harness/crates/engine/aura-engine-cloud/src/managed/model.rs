@@ -8,67 +8,50 @@ use aura_config::BoxdToken;
 use aura_core_auth::{Owner, ProviderKind};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::borrow::Cow;
 use std::sync::Arc;
 
-/// The error for a 403 with `code`. `explained` is the API's own message
-/// ([`explanation`]); it replaces the fixed text, and makes a code this
-/// build does not know show its cause instead of a generic denial.
-pub(super) fn refusal(
-    action: &'static str,
-    code: Option<&str>,
-    explained: Option<String>,
-) -> CloudError {
-    let reason = match (action, code) {
-        ("bootstrap" | "wake" | "model", Some("VM_ACCESS_DENIED")) => "This account is not authorized for cloud VMs.",
-        ("bootstrap" | "wake" | "model", Some("VM_ACCESS_UNAVAILABLE")) => "The service could not verify account authorization.",
-        ("bootstrap", Some("VM_REQUEST_INVALID")) => "The launch details do not match this account or are invalid.",
-        ("bootstrap", Some("VM_RELEASE_CHANGED")) => "The selected VM release changed before launch.",
-        ("select" | "bootstrap",Some("VM_CAPACITY_EXHAUSTED"))=>"No authorized cloud VM slot is available. Existing assignments are unchanged. Ask an administrator for capacity.",
-        ("select" | "bootstrap" | "list", Some("VM_SLOT_OCCUPIED")) => {
-            return CloudError::SlotOccupied(explained.map_or(Cow::Borrowed("Contact support."), Cow::Owned));
+pub(super) fn reference(error: &Value) -> String {
+    match error["request_id"].as_str() {
+        Some(id)
+            if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            format!(", request {id}")
         }
-        ("bootstrap", Some("VM_STATUS_UNAVAILABLE")) => "The service could not check for an existing VM.",
-        ("bootstrap", Some("VM_CLAIM_FAILED")) => "Node claim failed. VM removed.",
-        ("bootstrap", Some("VM_START_FAILED")) => "The VM failed to start and was removed.",
-        ("bootstrap", Some("VM_START_UNCONFIRMED")) => return CloudError::UnconfirmedBootstrap(explained.unwrap_or_else(|| "could not confirm VM creation or cleanup".into())),
-        ("bootstrap", Some("VM_PLAN_INVALID")) => "Invalid plan access. Reconnect the selected plan.",
-        ("bootstrap", Some("VM_PLAN_SETUP")) => "Could not register plan access with Boxd. VM removed.",
-        ("bootstrap", Some("VM_PLAN_ATTACHMENT")) => "Boxd did not confirm the VM's plan attachment. VM removed.",
-        ("bootstrap", Some("VM_PLAN_CLAIM")) => "Node claim failed with the selected plan. Check the node build and plan placeholder. VM removed.",
-        ("bootstrap", Some("VM_PLAN_UNCONFIRMED")) => {
-            return CloudError::UnconfirmedBootstrap(explained.unwrap_or_else(|| "could not confirm cleanup after plan setup failed".into()));
-        }
-        ("model", Some("VM_MODEL_DENIED")) => "Model access denied. Check the VM is running and the selected plan or Gateway is available.",
-        _ => match explained {
-            Some(reason) => return CloudError::VmRefused { action, reason: Cow::Owned(reason) },
-            None => return CloudError::FleetDenied(action),
-        },
-    };
-    let reason = explained.map_or(Cow::Borrowed(reason), Cow::Owned);
-    CloudError::VmRefused { action, reason }
+        _ => String::new(),
+    }
 }
 
-/// The longest API message shown, in characters.
-const MAX_EXPLANATION: usize = 600;
-
-/// The API's message from a refusal body that carries a launch failure
-/// (`error.phase`, `error.next` and `error.message`, from aura-api's B2 on).
-/// Other bodies' text is never shown. Control characters other than line
-/// breaks are dropped and the text is cut to [`MAX_EXPLANATION`].
-pub(super) fn explanation(body: &Value) -> Option<String> {
-    let error = body.get("error")?;
-    error.get("phase")?.as_str()?;
-    error.get("next")?.as_str()?;
-    let message: String = error
-        .get("message")?
-        .as_str()?
-        .chars()
-        .filter(|c| *c == '\n' || !c.is_control())
-        .take(MAX_EXPLANATION)
-        .collect();
-    let message = message.trim();
-    (!message.is_empty()).then(|| message.to_owned())
+// The legacy code controls cleanup and retry. A known launch code adds
+// detail but cannot change that decision or authorize displaying free text.
+pub(super) fn refusal(action: &'static str, code: &str, error: &Value) -> CloudError {
+    use aura_launch::wire::Code;
+    let launch = error["launch_code"]
+        .as_str()
+        .map(Code::parse)
+        .filter(Code::is_known);
+    let origin = |code: &str| {
+        let detail = launch
+            .as_ref()
+            .map_or_else(String::new, |cause| format!(" / {cause}"));
+        format!("{code}{detail}{}", reference(error))
+    };
+    let advice = match (action, code) {
+        ("select" | "bootstrap" | "list", "VM_SLOT_OCCUPIED") => return CloudError::SlotOccupied(origin(code).into()),
+        ("bootstrap", "VM_START_UNCONFIRMED" | "VM_PLAN_UNCONFIRMED") => return CloudError::UnconfirmedBootstrap(format!("cleanup could not be confirmed ({})", origin(code))),
+        ("select" | "bootstrap", "VM_CAPACITY_EXHAUSTED") => "No authorized cloud VM slot is available. Existing assignments are unchanged. Ask an administrator for capacity.",
+        ("bootstrap", "VM_CLAIM_FAILED") => "Node claim failed. VM removed.",
+        ("bootstrap", "VM_START_FAILED" | "VM_PLAN_SETUP" | "VM_PLAN_ATTACHMENT" | "VM_PLAN_CLAIM") => "VM removed.",
+        ("bootstrap", "VM_PLAN_INVALID") => "Reconnect the selected plan.",
+        ("bootstrap", "VM_REQUEST_INVALID" | "VM_STATUS_UNAVAILABLE" | "VM_RELEASE_CHANGED") => "Check the selected VM release and status.",
+        ("model", "VM_MODEL_DENIED") => "Check the VM is running and the selected plan or Gateway is available.",
+        (_, "VM_ACCESS_DENIED" | "VM_ACCESS_UNAVAILABLE") => "Check account authorization for cloud VMs.",
+        (_, "FLEET_REFUSED") if launch.is_some() || !reference(error).is_empty() => "Check VM status before another launch.",
+        _ => return CloudError::FleetDenied(action),
+    };
+    CloudError::VmRefused {
+        action,
+        reason: format!("{}. {advice}", origin(code)).into(),
+    }
 }
 
 pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
