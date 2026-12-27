@@ -69,6 +69,12 @@ The desktop uses one console per request. `BootConsoleUi::report` opens the cons
 - Node updates before a turn: `check_version`, `upload_build`, `check_build`, `install_build`, `restart_node`, `reclaim`.
 - Recalls: `seal`, `copy_record`, `pull_changes`, `destroy`.
 
+## Service output on a fresh VM
+
+The node and hub use the system journal. Systemd opens standard output before creating `LogsDirectory`. When the parent of a file target is missing, the service can fail with `209/STDOUT` before Aura starts. In that case the missing claim socket is a consequence of the startup failure.
+
+On the VM, use `sudo journalctl -b -u aura-node.service` or `sudo journalctl -b -u aura-hub.service` for the current boot. Managed launch errors only include selected service status fields. Keep raw journal entries private.
+
 ## The app's log
 
 A boot the app runs logs inside its console's span, in front of every line:

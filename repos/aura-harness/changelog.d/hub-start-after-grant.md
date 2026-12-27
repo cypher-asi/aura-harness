@@ -9,3 +9,4 @@
 - Selecting Cloud immediately acknowledges the click, including during startup. The move waits for reconnection in the same console. The desktop indexes agent lookups and leaves archived worktree cleanup to the background service.
 - Managed moves check the primary VM directly. The launch API checks the remaining reservations during allocation. A retained machine still requires full inventory verification. Temporary conflicts retry the same reservation without repeating Git preparation.
 - A pending merge runner connection keeps checking in the background without repeating the Git transfer.
+- Cloud services can start on a fresh VM without a log directory. The desktop reads the journal for new nodes and keeps file logs available for older ones.

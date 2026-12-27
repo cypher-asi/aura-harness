@@ -10,7 +10,8 @@ fn the_unit_restarts_a_failed_node_and_starts_at_boot() {
         "TimeoutStopSec=30",
         "NotifyAccess=main",
         "WantedBy=multi-user.target",
-        "StandardOutput=append:/var/log/aura/node.log",
+        "StandardOutput=journal",
+        "StandardError=inherit",
         "User=$user",
     ] {
         assert!(NODE_UNIT.lines().any(|l| l == line), "missing {line}");
@@ -84,7 +85,7 @@ fn startup_retries_status_three_and_requires_all_readiness_checks() {
             case "$1" in
                 start) touch started;;
                 is-active) test -f started && test -f polled && test -f active || return 3;;
-                show) echo 'ExecMainStatus=1';;
+                show) echo 'ExecMainStatus=209';;
             esac
             return 0
         }
@@ -111,7 +112,9 @@ fn startup_retries_status_three_and_requires_all_readiness_checks() {
             "{missing}: {result:?}"
         );
         if !missing.is_empty() {
-            assert!(String::from_utf8_lossy(&result.stderr).contains("ExecMainStatus=1"));
+            let failure = String::from_utf8_lossy(&result.stderr);
+            assert!(failure.contains("ExecMainStatus=209"));
+            assert!(failure.contains("could not open standard output"));
         }
     }
 }

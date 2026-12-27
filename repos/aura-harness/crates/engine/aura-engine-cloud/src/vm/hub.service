@@ -19,7 +19,6 @@ Environment=SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 Environment=AURA_STATE_KEY_FILE=/var/lib/aura-hub/store.key
 StateDirectory=aura-hub
 StateDirectoryMode=0700
-LogsDirectory=aura
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -28,10 +27,10 @@ ProtectHome=yes
 PrivateTmp=yes
 RestrictSUIDSGID=yes
 UMask=0077
-ReadWritePaths=/var/lib/aura-hub /var/log/aura
+ReadWritePaths=/var/lib/aura-hub
 ExecStart=/usr/local/bin/aura hub serve --cloud --dir /var/lib/aura-hub
 StandardInput=null
-StandardOutput=append:/var/log/aura/hub.log
+StandardOutput=journal
 StandardError=inherit
 Restart=on-failure
 RestartSec=5

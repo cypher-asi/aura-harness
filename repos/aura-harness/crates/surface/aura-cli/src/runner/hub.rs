@@ -109,7 +109,7 @@ async fn serve(
 
 /// A cloud hub's check that its own boxd key can't reach its own machine
 /// (`docs/aura-in-the-cloud.md` P6a): refused, with the reason in
-/// `hub.log`, when it can or when boxd can't say.
+/// the hub journal, when it can or when boxd can't say.
 async fn own_fence() -> anyhow::Result<()> {
     match aura_app::hub_fence::check_installed().await {
         Ok(OwnFence::Fenced { machine }) => {

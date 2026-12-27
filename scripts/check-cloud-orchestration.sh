@@ -66,6 +66,7 @@ fi
         hub_serve::zid_door:: hub::tests::queue_runner:: hub::place::offline_tests:: \
         hub::tests::local_fallback:: hub_host:: \
         hub::tests::ship_home::an_agent_that_is_not_placed \
+        queue_runner::boot:: hub::tests::node_log:: \
         boot::tests:: managed::launch:: managed::candidate:: managed::provision_tests::launch:: \
         managed::provision_tests::model:: \
         github::broker::tests:: repos::read_tests:: git_tool::tests::relay:: \

@@ -203,6 +203,8 @@ mod tests {
         assert!(checksum < install);
         assert!(job.contains("ExecStart=/usr/local/bin/aura hub serve --cloud"));
         assert!(job.contains("systemctl daemon-reload"));
+        assert!(job.contains("StandardOutput=journal\nStandardError=inherit"));
+        assert!(!job.contains("/var/log/"));
         assert!(job.contains("exit 3"));
         assert!(job.contains("systemd-run"));
         for absent in [

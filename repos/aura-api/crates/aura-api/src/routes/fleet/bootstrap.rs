@@ -137,6 +137,10 @@ mod tests {
         assert!(!agent.contains("runner.env"));
         assert!(!agent.contains("machine.env"));
         assert!(agent.contains(aura_launch::vm::NODE_HEALTH));
+        // A restored release has no pre-provisioned log directory. Opening
+        // a path for stdout can fail with 209 before ExecStart even runs.
+        assert!(agent.contains("StandardOutput=journal\nStandardError=inherit"));
+        assert!(!agent.contains("/var/log/"));
         assert!(agent.contains("AURA_NODE_REQUIRE_AUTH=1"));
         assert_eq!(
             runner

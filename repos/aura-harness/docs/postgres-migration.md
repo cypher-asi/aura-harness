@@ -97,7 +97,7 @@ under H. Only `aura-node` writes those families.
 
 The terminal app installs no `tracing` subscriber, so its log lines go
 nowhere today (a log file for it is RUS198's, separately). `aura -p` and
-the desktop app log to stderr; a cloud node to `/var/log/aura/node.log`.
+the desktop app log to stderr. Cloud nodes log to the system journal under `aura-node.service`.
 `tracing` logs stay out of Postgres. The run log `log.json` is rebuilt
 from the trace tables when asked for, not stored.
 

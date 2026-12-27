@@ -16,7 +16,7 @@
 //!   [`HUB_USER`], which has no login shell, is in no group with sudo
 //!   rights and has no sudoers entry. systemd's sandboxing holds it in:
 //!   no new privileges, no capabilities, a read-only system, no `/home`,
-//!   a private `/tmp`, and writes only to its data and log folders.
+//!   a private `/tmp`, and writes only to its data folder. Output goes to the journal.
 //! - The machine's login user keeps its sudo for the desktop's boxd
 //!   `Exec` only (installing the unit, activation checks, repair and
 //!   updates); the hub's process can't use it or read that user's home.
@@ -46,8 +46,6 @@ pub const HUB_UNIT_PATH: &str = "/etc/systemd/system/aura-hub.service";
 pub const HUB_USER: &str = "aura-hub";
 /// The hub's data folder on its machine, also its user's home.
 pub const HUB_DATA_DIR: &str = "/var/lib/aura-hub";
-/// The hub's log folder on its machine.
-pub const HUB_LOG_DIR: &str = "/var/log/aura";
 /// How long the hub may go without a watchdog ping, in seconds: twice
 /// the freeze watchdog's stall limit, so a stall it reports is seen first.
 pub const WATCHDOG_SECS: u32 = 120;

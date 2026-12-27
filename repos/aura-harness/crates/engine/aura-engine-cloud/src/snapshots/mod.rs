@@ -91,7 +91,7 @@ use crate::names;
 use crate::provider::VmProvider;
 
 /// Bump when [`base_packages`] or the node start changes.
-pub const BOOTSTRAP_VERSION: &str = "5";
+pub const BOOTSTRAP_VERSION: &str = "6";
 /// Where a machine finds out which snapshot it came from.
 pub const SNAPSHOT_MANIFEST: &str = "/etc/aura/snapshot.json";
 /// Builders delete themselves after this long, seconds.

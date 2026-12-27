@@ -10,11 +10,20 @@ use aura_core_types::AgentId;
 use super::unsaved::unreadable;
 use super::CloudHub;
 
-/// Where a machine's node writes its log
-/// ([`crate::snapshots::START_NODE`]).
-const NODE_LOG: &str = "/var/log/aura/node.log";
 /// Most lines read of it.
 pub const MAX_NODE_LOG_LINES: usize = 200;
+
+// Only the node's stdout and inherited stderr for this boot. Older guests
+// keep their file until their installed service has switched to the journal.
+fn read_log(lines: usize) -> String {
+    let lines = lines.clamp(1, MAX_NODE_LOG_LINES);
+    format!(
+        r#"case "$(systemctl show --value -p StandardOutput aura-node.service 2>/dev/null)" in
+    journal*) sudo -n journalctl --quiet --no-pager --boot -o cat -n {lines} _SYSTEMD_UNIT=aura-node.service _TRANSPORT=stdout ;;
+    *) tail -n {lines} /var/log/aura/node.log ;;
+esac"#
+    )
+}
 
 impl CloudHub {
     /// The last `lines` lines of placed `agent`'s node log (at most
@@ -36,8 +45,7 @@ impl CloudHub {
         if let Some(why) = state.as_ref().and_then(unreadable) {
             return Err(why);
         }
-        let lines = lines.clamp(1, MAX_NODE_LOG_LINES);
-        let command = format!("tail -n {lines} {NODE_LOG}");
+        let command = read_log(lines);
         let provider = self.fleet.provider();
         let ran = provider.exec(&machine, &command, None, timeout);
         match tokio::time::timeout(timeout, ran).await {

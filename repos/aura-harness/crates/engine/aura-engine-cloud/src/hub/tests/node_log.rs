@@ -6,7 +6,7 @@ use std::time::Duration;
 
 const READ: Duration = Duration::from_secs(5);
 
-/// A placed agent whose machine's shell answers a `tail` with `out`, and
+/// A placed agent whose machine's shell answers a log request with `out`, and
 /// the commands it was asked to run.
 async fn placed_answering(
     out: crate::ExecOutput,
@@ -20,7 +20,7 @@ async fn placed_answering(
     let asked = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&asked);
     fake.on_exec(Arc::new(move |_, command, _| {
-        if command.starts_with("tail ") {
+        if command.contains("journalctl ") {
             seen.lock().push(command.to_string());
             out.clone()
         } else {
@@ -46,13 +46,11 @@ async fn the_last_lines_of_the_node_log_are_read_and_capped() {
     assert_eq!(log, "INFO node up\nWARN plan limit reached\n");
     hub.node_log(agent, 10_000, READ).await.expect("read");
     let asked = asked.lock().clone();
-    assert_eq!(
-        asked,
-        [
-            "tail -n 40 /var/log/aura/node.log".to_string(),
-            format!("tail -n {MAX_NODE_LOG_LINES} /var/log/aura/node.log"),
-        ]
-    );
+    assert_eq!(asked.len(), 2);
+    for (command, count) in asked.iter().zip([40, MAX_NODE_LOG_LINES]) {
+        assert!(command.contains(&format!(" -n {count} _SYSTEMD_UNIT=aura-node.service")));
+        assert!(command.contains(&format!("tail -n {count} /var/log/aura/node.log")));
+    }
 }
 
 #[tokio::test]
@@ -70,4 +68,33 @@ async fn a_failed_read_or_an_agent_not_placed_says_why() {
         .await
         .unwrap_err();
     assert!(why.contains("doesn't run on a cloud machine"), "{why}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn log_reader_follows_the_installed_unit_and_skips_stale_files() {
+    let (hub, _dir, agent, asked) = placed_answering(crate::ExecOutput::default()).await;
+    hub.node_log(agent, 0, READ).await.expect("read");
+    let script = format!(
+        r#"
+systemctl() {{ echo "$OUTPUT"; }}
+sudo() {{ printf '%s\n' "$*"; }}
+tail() {{ printf '%s\n' "$*"; }}
+{}"#,
+        asked.lock()[0]
+    );
+    let journal = "-n journalctl --quiet --no-pager --boot -o cat -n 1 \
+                   _SYSTEMD_UNIT=aura-node.service _TRANSPORT=stdout";
+    for (output, expected) in [
+        ("journal", journal),
+        ("append", "-n 1 /var/log/aura/node.log"),
+    ] {
+        let result = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .env("OUTPUT", output)
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), expected);
+    }
 }

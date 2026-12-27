@@ -69,7 +69,7 @@ pub enum OwnFence {
 ///
 /// # Errors
 ///
-/// Why the hub won't run, as a sentence for `hub.log`.
+/// Why the hub won't run, as a sentence for the hub journal.
 pub async fn check_installed() -> Result<OwnFence, String> {
     let config = tokio::task::spawn_blocking(CloudConfig::reload)
         .await
@@ -83,7 +83,7 @@ pub async fn check_installed() -> Result<OwnFence, String> {
 ///
 /// # Errors
 ///
-/// Why the hub won't run, as a sentence for `hub.log`.
+/// Why the hub won't run, as a sentence for the hub journal.
 pub async fn check(files: HubFiles<'_>, reach: &dyn KeyReach) -> Result<OwnFence, String> {
     let Some(key) = read_hub_key(files.key).await? else {
         return Ok(OwnFence::NoKey);

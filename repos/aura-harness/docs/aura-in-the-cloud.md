@@ -1124,7 +1124,7 @@ hub is made:
   `CapabilityBoundingSet=` and `AmbientCapabilities=`,
   `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
   `RestrictSUIDSGID=yes`, `UMask=0077`, and `ReadWritePaths=` limited to
-  its data and log folders.
+  its data folder. The system journal receives stdout and stderr.
 - The data folder is `0700`, and its key files `0600`, all owned by
   `aura-hub`.
 - The machine's login user keeps its sudo for boxd `Exec` (activation,

@@ -8,7 +8,8 @@ fn the_hub_unit_notifies_has_a_watchdog_and_restarts_only_on_failure() {
         &format!("WatchdogSec={WATCHDOG_SECS}"),
         "Restart=on-failure",
         "StateDirectory=aura-hub",
-        "LogsDirectory=aura",
+        "StandardOutput=journal",
+        "StandardError=inherit",
         "Environment=AURA_STATE_KEY_FILE=/var/lib/aura-hub/store.key",
     ] {
         assert!(HUB_UNIT.lines().any(|l| l == line), "{line}");
@@ -34,7 +35,7 @@ fn the_hub_unit_runs_in_cloud_mode_as_its_own_sandboxed_user() {
         "RestrictSUIDSGID=yes",
         "UMask=0077",
         "StateDirectoryMode=0700",
-        &format!("ReadWritePaths={HUB_DATA_DIR} {HUB_LOG_DIR}"),
+        &format!("ReadWritePaths={HUB_DATA_DIR}"),
     ] {
         assert!(HUB_UNIT.lines().any(|l| l == line), "{line}");
     }
