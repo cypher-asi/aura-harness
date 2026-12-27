@@ -31,7 +31,7 @@ pub(crate) fn lease_definition() -> ToolDefinition {
         QUEUE_LEASE_TOOL_NAME,
         "Read the landing lease of your channel's merge queue: the one queue (this hub, an \
          earlier session of it, or the cloud runner) that may land. Gives its holder and who \
-         that is (holder_is), epoch, renewed_at and minutes_since_renewal, expires_at, \
+         that is (holder_is), epoch, renewed_at and minutes_since_renewal (reader TTL estimates, null when unknown), expires_at, \
          free_from (when another queue may take it unless renewed), standing (live: renewed \
          within 4 minutes; stale: its holder stopped; expired: free to take), releasable and \
          why_not, the entries under test, since when the queue has waited on that holder, \

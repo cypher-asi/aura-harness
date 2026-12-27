@@ -54,7 +54,7 @@ impl Standing {
 pub struct LeaseState {
     /// The record on the remote
     pub record: LeaseRecord,
-    /// When its holder last renewed it
+    /// Policy estimate using the reader TTL; not an observed timestamp.
     pub renewed_at: DateTime<Utc>,
     /// From when another queue may take it, unless renewed
     pub free_from: DateTime<Utc>,
@@ -81,6 +81,14 @@ impl LeaseState {
             free_from,
             standing,
         }
+    }
+
+    /// A displayable estimate. A legacy grant or clock skew can put the
+    /// policy estimate in the future. Never present that as a heartbeat.
+    #[must_use]
+    pub fn estimated_renewal(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        (self.renewed_at <= now && self.record.expires_at != DateTime::<Utc>::UNIX_EPOCH)
+            .then_some(self.renewed_at)
     }
 
     /// How long ago, at `now`, it was renewed; never negative.
@@ -123,6 +131,11 @@ pub fn release_verdict<'a>(
                 let ids: Vec<&str> = testing.iter().map(EntryId::as_str).collect();
                 format!(" and {} is under test", ids.join(", "))
             };
+            if state.estimated_renewal(now).is_none() {
+                return Err(Refused(format!(
+                    "{holder} has a live lease{under_test}; renewal time unknown (different grant length or clock skew). A live lease cannot be released"
+                )));
+            }
             Err(Refused(format!(
                 "{holder} is alive: it renewed the lease {}s ago{under_test}. A live holder is \
                  never released; it lands or lets go on its own. It counts as stale once it \

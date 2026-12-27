@@ -44,7 +44,7 @@ pub(crate) fn release_json(release: &LeaseRelease) -> Value {
         "at": release.at.to_rfc3339(),
         "holder": release.holder,
         "epoch": release.epoch,
-        "renewed_at": release.renewed_at.to_rfc3339(),
+        "renewed_at": (release.renewed_at <= release.at).then(|| release.renewed_at.to_rfc3339()),
         "expires_at": release.expires_at.to_rfc3339(),
     })
 }
@@ -87,12 +87,14 @@ pub(crate) fn lease_json(read: &ChannelLease) -> Value {
 /// The lease `state` itself at `now`, from this hub, holding it as `own`.
 fn state_json(state: &LeaseState, own: &str, now: chrono::DateTime<chrono::Utc>) -> Value {
     let holder = &state.record.owner;
+    let estimate = state.estimated_renewal(now);
     json!({
         "holder": holder,
         "holder_is": holder_is(holder, own),
         "epoch": state.record.epoch,
-        "renewed_at": state.renewed_at.to_rfc3339(),
-        "minutes_since_renewal": state.since_renewal(now).num_minutes(),
+        "renewed_at": estimate.map(|at| at.to_rfc3339()),
+        "renewal_basis": if estimate.is_some() { "reader_ttl_estimate" } else { "unknown" },
+        "minutes_since_renewal": estimate.map(|at| (now - at).num_minutes()),
         "expires_at": state.record.expires_at.to_rfc3339(),
         "free_from": state.free_from.to_rfc3339(),
         "standing": state.standing.label(),

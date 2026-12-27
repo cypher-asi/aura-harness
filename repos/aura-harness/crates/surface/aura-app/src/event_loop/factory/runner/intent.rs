@@ -2,7 +2,7 @@
 //! outside the checkout, scoped to one OS user, queue, account and destination.
 //! A nonblocking file lock serializes desktop sessions, including cancellation.
 //! Consume before provisioning: an ambiguous stage must never be replayed.
-use super::{cloud, start::repo_of, CloudHub, PollJob, RunnerHook};
+use super::{cloud, start::repo_of, MergeQueue, PollJob, RunnerHook};
 use aura_engine_cloud::github::RepoRef;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -112,16 +112,14 @@ impl RunnerHook {
     pub(super) async fn defer(
         &self,
         slot: &Slot,
-        cloud: &CloudHub,
+        account: Option<String>,
         repo: RepoRef,
         target: String,
     ) -> Result<aura_exec_merge_queue::lease::LeaseSeen, String> {
         if !self.gate.load(Ordering::SeqCst) {
             return Err("local admission closed; inspect ownership".into());
         }
-        let account = cloud
-            .runner_account()
-            .ok_or("no signed-in managed account")?;
+        let account = account.ok_or("no signed-in managed account")?;
         slot.save(&Intent {
             account,
             repo,
@@ -133,8 +131,30 @@ impl RunnerHook {
     }
 
     pub(super) async fn reconcile(&self, job: &PollJob) -> Result<(), String> {
-        if !self.gate.load(Ordering::SeqCst) || !self.lease.holds().await || job.quit.is_cancelled()
-        {
+        self.reconcile_with(
+            &job.queue,
+            &job.quit,
+            async || {
+                let cloud = cloud()?;
+                let account = cloud.runner_account()?;
+                Some((cloud, account, repo_of(job).await?, job.target.target()))
+            },
+            async |cloud, generation, slot, intent| {
+                self.retry_managed(job, &cloud, generation, slot, intent)
+                    .await
+            },
+        )
+        .await
+    }
+
+    async fn reconcile_with<C>(
+        &self,
+        queue: &MergeQueue,
+        quit: &tokio_util::sync::CancellationToken,
+        destination: impl AsyncFnOnce() -> Option<(C, String, RepoRef, String)>,
+        retry: impl AsyncFnOnce(C, u64, &Slot, &Intent) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.gate.load(Ordering::SeqCst) || !self.lease.holds().await || quit.is_cancelled() {
             return Ok(());
         }
         let path = self.intent_path()?;
@@ -147,33 +167,25 @@ impl RunnerHook {
         let Some(intent) = slot.read().await? else {
             return Ok(());
         };
-        let Some(cloud) = cloud() else {
+        let Some((cloud, account, repo, target)) = destination().await else {
             return Ok(());
         };
-        let Some(account) = cloud.runner_account() else {
-            return Ok(());
-        };
-        let Some(repo) = repo_of(job).await else {
-            return Ok(());
-        };
-        if !intent.matches(&account, &repo, &job.target.target(), Utc::now()) {
+        if !intent.matches(&account, &repo, &target, Utc::now()) {
             if intent.expires <= Utc::now() {
                 slot.clear().await?;
             }
             return Ok(());
         }
         if self.unresolved_transfer().await
-            || job.quit.is_cancelled()
+            || quit.is_cancelled()
             || !self.gate.load(Ordering::SeqCst)
             || !self.lease.holds().await
-            || !job.queue.drain_for(std::time::Duration::from_secs(10))
+            || !queue.drain_for(std::time::Duration::from_secs(10))
         {
             return Ok(());
         }
-        let result = self
-            .retry_managed(job, &cloud, generation, &slot, &intent)
-            .await;
-        job.queue.drain_for(std::time::Duration::ZERO);
+        let result = retry(cloud, generation, &slot, &intent).await;
+        queue.drain_for(std::time::Duration::ZERO);
         result
     }
 }
@@ -248,3 +260,6 @@ mod tests {
         assert!(!req.matches("account", &other, "main", now));
     }
 }
+
+#[cfg(test)]
+mod restart_tests;

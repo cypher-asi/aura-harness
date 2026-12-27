@@ -283,7 +283,7 @@ async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
 }
 
 /// Never asked to land anything.
-struct Unused;
+pub(super) struct Unused;
 
 #[async_trait::async_trait]
 impl aura_exec_merge_queue::Integrator for Unused {

@@ -2006,3 +2006,36 @@ matching event. A trace identifies a request, never authorizes recovery.
   the local journal with the remote queue before proceeding.
 - **Unknown or interrupted operation:** Do not infer success or failure from HTTP
   alone. Ask support to check the trace and current Git lease before proceeding.
+
+### Disposable restart and landing regression
+
+From `repos/aura-harness`, with no competing local queue build, run:
+
+```sh
+cargo test -p aura-app --lib restart_through_fenced_landing -- --nocapture
+```
+
+The fixture creates a bare origin and three clones. A desktop child sees a
+live competing lease and saves one pending cloud request. After it exits,
+the previous owner releases. A fresh desktop child takes epoch 2 and runs
+one reconciliation tick without another request. A matching intent and
+idle queue allow transfer to `runner:fixture` at epoch 3. The test waits
+for `QueueRunner::standby` to confirm its own renewal **before** submission:
+the lease SHA changes and expiry advances while `main` stays put. The
+runner merges one queued head in one attempt. A fast-forward from a stale
+holder must return `NotOwner` and move neither ref.
+
+This exercises local Git, persistence, drain, transfer and runner processing.
+The fixture supplies managed identity and destination, substitutes a local
+transfer callback for provisioning and HTTP readiness, and drives the tick
+directly. It does not verify desktop scheduling, cloud dispatch or deployment.
+An older running desktop can still show the last switch failure after it
+acquires the lease. Updating the checkout does not replace that process,
+and a request never persisted by an older build cannot replay on upgrade.
+
+`queue_lease` reports `renewal_basis: reader_ttl_estimate` for renewal
+estimates derived from expiry. A ten-minute legacy grant read with a
+two-minute TTL can imply a future renewal. In that case, or for a release
+sentinel, the basis is `unknown` and both `renewed_at` and
+`minutes_since_renewal` are null. Neither reporting nor clock skew grants
+earlier takeover: the original expiry, skew and release rules still apply.
