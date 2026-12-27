@@ -110,6 +110,17 @@ impl QueueRunner {
         self.lease.confirmed().await
     }
 
+    /// The first pinned page after transfer can beat the standby processor's
+    /// next poll. Wake that processor for one normal claim, never claim from
+    /// the request or treat the notification as proof of ownership.
+    pub async fn wake_for_transfer(&self, epoch: u64) {
+        if let Some(claimed) = self.lease.pending_transfer(epoch).await {
+            self.queue.wake_lease_waiter();
+            // A stopped processor must not hold the node's queue slot forever.
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(10), claimed).await;
+        }
+    }
+
     /// Where it lands through PRs, when it does.
     #[must_use]
     pub fn forge(&self) -> Option<Arc<dyn Forge>> {

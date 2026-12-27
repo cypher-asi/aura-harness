@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 /// The lease's ref on the remote.
 pub const LEASE_REF: &str = "refs/aura-queue/lease";
@@ -129,6 +129,7 @@ pub struct RemoteLease {
     /// cache reads and writes and the claim's own swaps, never across a
     /// landing push ([`Self::push_fenced`])
     held: Mutex<Option<Held>>,
+    claimed: Notify,
     /// Held while a landing push is under way. Awaited before `held`,
     /// never after it; a claim only tries it, so it never waits for a push
     pushing: Mutex<()>,
@@ -165,6 +166,7 @@ impl RemoteLease {
             git_timeout: crate::config::GIT_TIMEOUT,
             clock: Arc::new(Utc::now),
             held: Mutex::new(None),
+            claimed: Notify::new(),
             pushing: Mutex::new(()),
             takeover: None,
             transfer_epoch: None,
@@ -270,7 +272,9 @@ impl RemoteLease {
         let Ok(_no_push) = self.pushing.try_lock() else {
             return self.while_pushing(held.as_ref());
         };
-        match self.try_claim(&mut held).await {
+        let result = self.try_claim(&mut held).await;
+        self.claimed.notify_waiters();
+        match result {
             Ok(ownership) => ownership,
             Err(error) => Ownership::Unknown(error.to_string()),
         }

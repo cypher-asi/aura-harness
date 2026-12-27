@@ -98,6 +98,11 @@ async fn standby_only_lands_once_after_direct_transfer() {
         old.push_fenced(&head, "refs/heads/main").await.unwrap(),
         Fenced::NotOwner
     );
+    runner.wake_for_transfer(sent.epoch).await;
+    assert_eq!(
+        runner.confirmed_lease().await.unwrap().unwrap().epoch,
+        sent.epoch
+    );
     assert_eq!(wait_for(&runner, "aura/a", MergeStatus::Merged).await, 1);
     runner.stop().await;
     let confirmed = runner.confirmed_lease().await.unwrap().unwrap();
