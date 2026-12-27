@@ -73,6 +73,7 @@ fn chat_request(workspace: String) -> RuntimeRequest {
             project_path: None,
             git_repo_url: None,
             git_branch: None,
+            commit_credit: None,
         },
         project: None,
         agent_permissions: AgentPermissionsWire::default(),
