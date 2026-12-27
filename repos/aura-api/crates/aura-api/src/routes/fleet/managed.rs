@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+mod dispatch;
 mod install;
 pub(super) mod pool;
 mod roster;
@@ -105,6 +106,7 @@ fn process_id(id: &str) -> bool {
 }
 
 struct Selection<'a> {
+    runner_trace: Option<&'a str>,
     hubs: &'a CloudHubs,
     github: &'a GithubService,
     link: GithubLink,
@@ -191,7 +193,8 @@ async fn execute(
     {
         return Err(Error::NotFresh);
     }
-    let selection = select(state, &caller.user, request).await?;
+    let mut selection = select(state, &caller.user, request).await?;
+    selection.runner_trace = trace(headers);
     let answer = selection.run().await?;
     Ok(private(&answer))
 }
@@ -283,6 +286,7 @@ async fn select<'a>(
             .map_err(|e| Reason::Binding.classify(e))?
     };
     Ok(Selection {
+        runner_trace: None,
         hubs,
         github,
         link,
@@ -400,14 +404,8 @@ impl Selection<'_> {
         let command = json!({"action":action, "process_id":receipt.process_id,
             "epoch":req.epoch, "body":req.body});
         let mut reply = self
-            .dispatch(id, command)
-            .await
-            .map_err(|e| Reason::Dispatch.classify(e))?;
-        if reply["process_id"] != receipt.process_id {
-            return Err(Error::Managed(Reason::Dispatch));
-        }
-        validate_reply(req, &self.slot.name, &reply, (self.hubs.clock)())
-            .map_err(|e| Reason::Lease.classify(e))?;
+            .dispatch(id, command, Some(&receipt.process_id))
+            .await?;
         if req.action == "refresh" {
             self.rotate().await?;
         }
@@ -433,34 +431,6 @@ impl Selection<'_> {
             return Err(Error::Fleet);
         }
         Ok(out.stdout)
-    }
-
-    async fn dispatch(&self, id: &str, command: Value) -> Result<Value, Error> {
-        const CALL: &str = "curl -q -fsS --noproxy '*' --max-time 40 --max-filesize 4194304 \
-            -H @/var/lib/aura/runner.header -H 'Content-Type: application/json' --data-binary @- \
-            http://127.0.0.1:8080/v1/queue/managed";
-        let raw = self
-            .exec(id, CALL, Some(command.to_string().into_bytes()), 42)
-            .await?;
-        let answer: Value = serde_json::from_slice(&raw).map_err(|_| Error::Fleet)?;
-        if answer["name"] != self.slot.name
-            || answer["instance_id"] != id
-            || answer["repository"] != self.request.repository
-            || answer["repository_id"] != self.request.repository_id
-            || answer["target"] != self.request.target
-            || answer["build"] != self.release.build
-            || !answer["process_id"].as_str().is_some_and(process_id)
-            || answer.get("lease").is_none()
-            || answer.get("result").is_none()
-        {
-            return Err(Error::Fleet);
-        }
-        // Do not reflect unknown node fields to a device.
-        Ok(
-            json!({"name":answer["name"],"instance_id":id,"repository":answer["repository"],
-            "repository_id":answer["repository_id"],"target":answer["target"],"build":answer["build"],
-            "process_id":answer["process_id"],"lease":answer["lease"],"result":answer["result"]}),
-        )
     }
 }
 

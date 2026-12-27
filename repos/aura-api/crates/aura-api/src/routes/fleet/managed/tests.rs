@@ -96,6 +96,7 @@ fn github_service() -> GithubService {
 
 fn selection<'a>(hubs: &'a CloudHubs, github: &'a GithubService) -> Selection<'a> {
     Selection {
+        runner_trace: Some("0123456789abcdef0123456789abcdef"),
         hubs,
         github,
         identity: "user",
@@ -159,6 +160,7 @@ async fn allocation_is_one_shot_and_dispatch_requires_the_installed_process_and_
         1
     );
     assert!(!boxd.calls().join("").contains(&"d".repeat(64)));
+    check_diagnostics(&boxd, &selection).await;
     check_dispatch(&boxd, &mut selection, answer).await;
 }
 
@@ -191,4 +193,78 @@ async fn check_dispatch(boxd: &FakeBoxd, selection: &mut Selection<'_>, mut answ
         .calls()
         .iter()
         .any(|c| c.starts_with("DestroyVm") || c.starts_with("HibernateVm")));
+}
+
+#[test]
+fn only_exact_final_http_metadata_counts() {
+    assert_eq!(dispatch::http_status(b"\xff\naura-http:403\n"), Some(403));
+    for bad in [
+        "",
+        "aura-http:000\n",
+        "aura-http:600\n",
+        "aura-http:20x\n",
+        "aura-http:2000\n",
+        "aura-http:200\nextra\n",
+        "aura-http:200",
+    ] {
+        assert_eq!(dispatch::http_status(bad.as_bytes()), None);
+    }
+}
+
+async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
+    let logs = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer({
+            let buffer = logs.clone();
+            move || buffer.clone()
+        })
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    for (pin, exit_code, status, phase, failure) in [
+        (None, 22, 403, "initial_probe", "exit"),
+        (Some("private-pin"), 0, 200, "pinned", "json"),
+    ] {
+        boxd.state().guest_exec = Some(Arc::new(move |command, _, _| {
+            assert!(command.contains("%{stderr}\\naura-http:%{http_code}"));
+            crate::cloud_hubs::boxd::ExecOut {
+                exit_code,
+                stdout: b"private-body".to_vec(),
+                stderr: format!("private-error\naura-http:{status}\n").into_bytes(),
+            }
+        }));
+        let result = selection
+            .dispatch(
+                "fake:2",
+                json!({"action":"probe","body":"private-input"}),
+                pin,
+            )
+            .await;
+        assert!(matches!(result, Err(Error::Managed(Reason::Dispatch))));
+        let text = String::from_utf8(std::mem::take(&mut *logs.0.lock().unwrap())).unwrap();
+        for field in [
+            format!("phase=\"{phase}\""),
+            format!("failure=\"{failure}\""),
+            format!("vm_exit={exit_code}"),
+            format!("http_status={status}"),
+            format!("runner_trace=\"{}\"", selection.runner_trace.unwrap()),
+        ] {
+            assert!(text.contains(&field), "missing {field}");
+        }
+        assert!(!text.contains("private-") && !text.contains("fake:2"));
+    }
+    boxd.state().guest_exec = None;
+}
+
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }

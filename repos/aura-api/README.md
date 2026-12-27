@@ -613,6 +613,17 @@ binds the account, link, release, VM ID and process. A clone completes in a
 transient unit. If it is still running, retry the explicit switch; never
 reclaim a machine after an ambiguous installation or stage.
 
+For a dispatch refusal, correlate `managed runner dispatch failed` with the
+existing refusal warning by validated `runner_trace` when supplied. `phase`
+is `initial_probe` before installation of the receipt and `pinned` thereafter,
+even for probes. `failure` separates Boxd transport, command exit, size and
+JSON errors from binding, process, lease and result checks. `vm_exit` is the
+command exit code, not an HTTP status. Curl writes the loopback `http_status`
+separately to stderr so the response body and failure semantics stay intact.
+Only a final numeric marker (100–599) is recorded. Missing fields mean unknown;
+these guest diagnostics never authorize a request. Neither stream is logged.
+Older refusal warnings alone cannot identify which check failed.
+
 `stage` requires a fresh sign-in and copies the drained journal under the
 desktop's live lease. The desktop changes owner and epoch in one Git CAS.
 Normal calls use device authentication, enrollment and the pinned process;
