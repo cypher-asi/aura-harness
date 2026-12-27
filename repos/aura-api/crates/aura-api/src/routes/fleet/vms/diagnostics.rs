@@ -37,13 +37,9 @@ pub(super) fn invalid_request() -> Response {
 impl Diagnostic {
     // Expose neither raw Boxd replies nor allocation details. Never imply
     // that it is safe to retry unless rollback was confirmed.
-    pub(super) fn refusal(
-        &self,
-        error: Error,
-        request_id: Option<&str>,
-    ) -> Result<Response, Error> {
+    pub(super) fn refusal(&self, error: Error, request_id: Option<&str>) -> Response {
         if !matches!(error, Error::Fleet) {
-            return Err(error);
+            return error.response(request_id);
         }
         let code = match (self.stage, self.cleanup) {
             ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
@@ -69,11 +65,11 @@ impl Diagnostic {
         };
         let explained = explain(self.stage, self.cleanup, self.vm.as_deref());
         if code == "FLEET_REFUSED" && explained.is_none() {
-            return Err(error);
+            return error.response(request_id);
         }
         let mut response = private(&refusal_body(code, explained, request_id));
         *response.status_mut() = StatusCode::FORBIDDEN;
-        Ok(response)
+        response
     }
 }
 
@@ -86,7 +82,7 @@ fn refusal_body(
     request_id: Option<&str>,
 ) -> serde_json::Value {
     let Some(mut failure) = explained else {
-        return json!({"error":{"code":code}});
+        return json!({"error":{"code":code,"request_id":request_id}});
     };
     failure.request_id = request_id.map(Into::into);
     let launch_code = failure.code.to_string();
@@ -136,7 +132,7 @@ impl RequestLog {
         self.id.as_deref()
     }
 
-    pub(super) fn finish(self, diagnostic: &Diagnostic, refused: bool) {
+    pub(super) fn finish(&self, diagnostic: &Diagnostic, refused: bool) {
         let action = self.action;
         let request_id = self.id.as_deref();
         let duration_ms = self.started.elapsed().as_millis();

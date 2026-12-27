@@ -34,8 +34,7 @@ pub enum CloudError {
         "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."
     )]
     FleetDenied(&'static str),
-    /// Why a managed VM request was refused: the API's own message when it
-    /// sent one (`docs/cloud-boot/errors.md`), else a fixed one per code.
+    /// Why a managed VM request was refused: local guidance and safe API references.
     #[error("Cloud VM {action} refused (403). {reason}")]
     VmRefused {
         action: &'static str,
@@ -43,7 +42,7 @@ pub enum CloudError {
     },
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
-    FreshSignInRequired(&'static str),
+    FreshSignInRequired(String),
     /// Occupancy is terminal. A diagnostic is not a placement receipt.
     #[error("Managed VM slot occupied. {0} Do not retry placement.")]
     SlotOccupied(Cow<'static, str>),

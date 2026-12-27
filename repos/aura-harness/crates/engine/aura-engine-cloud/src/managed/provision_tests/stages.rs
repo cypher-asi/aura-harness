@@ -338,3 +338,51 @@ fn check_refusal(err: &CloudError, denied: &str, code: &str) {
         _ => assert!(matches!(err, CloudError::FleetDenied(action) if *action == denied)),
     }
 }
+
+#[tokio::test]
+async fn select_distinguishes_login_from_release_readiness() {
+    const ID: &str = "0123456789abcdef0123456789abcdef";
+    for (status, code) in [
+        (StatusCode::UNAUTHORIZED, "FRESH_SIGN_IN_REQUIRED"),
+        (StatusCode::SERVICE_UNAVAILABLE, "HUB_RELEASE_UNAVAILABLE"),
+    ] {
+        let (tx, calls) = mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/v1/cloud/vms",
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], "Bearer fleet-token");
+                    tx.send(body["action"].clone()).unwrap();
+                    (
+                        status,
+                        Json(json!({"error":{"code":code,"request_id":ID,
+                    "message":"PRIVATE Bearer fleet-token"}})),
+                    )
+                },
+            ),
+        );
+        let mut f = serve(app, calls).await;
+        let (boot, mut events) = BootReporter::channel();
+        let err = f
+            .fleet
+            .provision_reported(request(), &boot)
+            .await
+            .unwrap_err();
+        safe(&format!("{err:?} {err}"));
+        if status == StatusCode::UNAUTHORIZED {
+            assert!(matches!(err, CloudError::FreshSignInRequired(_)));
+        } else {
+            assert!(matches!(err, CloudError::SelectionUnavailable(_)));
+        }
+        assert!(
+            err.to_string().contains(code) && err.to_string().contains(ID),
+            "{err}"
+        );
+        assert!(
+            matches!(stages(&mut events).last(), Some((BootStage::Create, StageState::Failed(note))) if note == &err.to_string())
+        );
+        assert_eq!(f.calls.try_recv().unwrap(), "select");
+        assert!(f.calls.try_recv().is_err());
+        assert!(f.ledger.rows().is_empty());
+    }
+}

@@ -185,7 +185,9 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
             403 => assert!(matches!(error, CloudError::FleetDenied("list"))),
             503 => assert!(crate::exec_errors::is_transient(&error)),
             _ if code == "FRESH_SIGN_IN_REQUIRED" && message.len() < 4096 => {
-                assert!(matches!(error, CloudError::FreshSignInRequired("list")));
+                assert!(
+                    matches!(error, CloudError::FreshSignInRequired(ref note) if note.starts_with("list (FRESH_SIGN_IN_REQUIRED"))
+                );
             }
             _ => assert!(matches!(error, CloudError::Auth(_))),
         }

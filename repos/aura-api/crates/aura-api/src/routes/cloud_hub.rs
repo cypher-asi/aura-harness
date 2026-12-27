@@ -173,6 +173,12 @@ impl From<MakeError> for CloudHubError {
 
 impl IntoResponse for CloudHubError {
     fn into_response(self) -> Response {
+        self.response(None)
+    }
+}
+
+impl CloudHubError {
+    pub(super) fn response(self, request_id: Option<&str>) -> Response {
         let message = self.to_string();
         let (status, code) = match self {
             Self::Managed(reason) => {
@@ -195,7 +201,10 @@ impl IntoResponse for CloudHubError {
             Self::Boxd(_, true) => (StatusCode::SERVICE_UNAVAILABLE, "CLOUD_HUB_BOXD"),
             Self::Boxd(_, false) => (StatusCode::BAD_GATEWAY, "CLOUD_HUB_BOXD"),
         };
-        let body = json!({ "error": { "code": code, "message": message } });
+        let mut body = json!({ "error": { "code": code, "message": message } });
+        if let Some(id) = request_id {
+            body["error"]["request_id"] = json!(id);
+        }
         (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
     }
 }

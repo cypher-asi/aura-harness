@@ -202,21 +202,50 @@ fn rollback_outcomes_become_cleanup_states() {
     }
 }
 
-#[test]
-fn refusal_keeps_the_old_code_and_adds_the_failure() {
-    let diagnostic = Diagnostic {
-        stage: "capacity",
-        cleanup: "none",
-        ..Diagnostic::default()
-    };
-    let response = diagnostic.refusal(Error::Fleet, Some("r1")).unwrap();
-    assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
-    let unexplained = Diagnostic {
-        stage: "account_lookup",
-        ..diagnostic
-    };
-    assert!(matches!(
-        unexplained.refusal(Error::Fleet, None),
-        Err(Error::Fleet)
-    ));
+#[tokio::test]
+async fn refusal_keeps_the_originating_code_and_log_id() {
+    use axum::http::StatusCode;
+    for (stage, error, status, code) in [
+        (
+            "capacity",
+            Error::Fleet,
+            StatusCode::FORBIDDEN,
+            "VM_CAPACITY_EXHAUSTED",
+        ),
+        (
+            "account_lookup",
+            Error::Fleet,
+            StatusCode::FORBIDDEN,
+            "FLEET_REFUSED",
+        ),
+        (
+            "freshness",
+            Error::NotFresh,
+            StatusCode::UNAUTHORIZED,
+            "FRESH_SIGN_IN_REQUIRED",
+        ),
+        (
+            "image_selection",
+            Error::NoRelease,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "HUB_RELEASE_UNAVAILABLE",
+        ),
+    ] {
+        let diagnostic = Diagnostic {
+            stage,
+            ..Diagnostic::default()
+        };
+        let log = diagnostics::RequestLog::start(&Request::Select { agent: None });
+        let response = diagnostic.refusal(error, log.id());
+        assert_eq!(response.status(), status);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error"]["code"], code);
+        assert_eq!(body["error"]["request_id"], log.id().unwrap());
+        if stage == "capacity" {
+            assert_eq!(body["error"]["launch_code"], "CAPACITY_EXHAUSTED");
+        }
+    }
 }
