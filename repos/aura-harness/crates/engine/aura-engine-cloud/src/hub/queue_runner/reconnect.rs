@@ -14,6 +14,12 @@ impl CloudHub {
         self.managed.is_some()
     }
 
+    /// Non-secret account scope for a deferred desktop transfer. Never a grant.
+    #[must_use]
+    pub fn runner_account(&self) -> Option<String> {
+        self.managed.as_ref()?.account_base()
+    }
+
     pub(super) async fn attach_runner(
         &self,
         provider: &ManagedProvider,

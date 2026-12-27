@@ -102,30 +102,55 @@ impl RunnerHook {
         cloud: &CloudHub,
         job: &PollJob,
         generation: u64,
+        slot: &super::intent::Slot,
+        pending: Option<&super::intent::Intent>,
     ) -> Result<LeaseSeen, String> {
         let target = job.target.target();
         let repo = repo_of(job)
             .await
             .ok_or("managed runner needs a GitHub origin")?;
-        let local = self
-            .lease
-            .peek()
-            .await
-            .map_err(|e| e.to_string())?
-            .filter(|r| r.epoch > 0 && r.expires_at > chrono::Utc::now())
+        let record = self.lease.peek().await.map_err(|e| e.to_string())?;
+        let now = chrono::Utc::now();
+        if pending.is_none()
+            && record.as_ref().is_none_or(|r| {
+                r.owner.starts_with("hub:")
+                    && (r.owner != self.lease.owner() || r.expires_at <= now || r.epoch == 0)
+            })
+        {
+            if job.quit.is_cancelled() || generation != self.stop_generation.load(Ordering::SeqCst)
+            {
+                return Err("cloud switch cancelled".into());
+            }
+            return self.defer(slot, cloud, repo, target).await;
+        }
+        let local = record
+            .filter(|r| r.epoch > 0 && r.expires_at > now)
             .ok_or("waiting for a live landing lease")?;
-        let mut attempt = Attempt {
+        let attempt = Attempt {
             target: &target,
             repo: &repo,
             generation,
             epoch: local.epoch,
         };
-        if candidate_owner(&local.owner) {
+        if pending.is_none() && candidate_owner(&local.owner) {
             return self
                 .resume_peer(cloud, job, &attempt, &local, Attach::Switch)
                 .await
                 .map_err(|why| format!("existing managed owner; readiness unconfirmed: {why}"));
         }
+        self.transfer_drained(cloud, job, attempt, &local, slot, pending)
+            .await
+    }
+
+    async fn transfer_drained(
+        &self,
+        cloud: &CloudHub,
+        job: &PollJob,
+        mut attempt: Attempt<'_>,
+        local: &LeaseRecord,
+        slot: &super::intent::Slot,
+        pending: Option<&super::intent::Intent>,
+    ) -> Result<LeaseSeen, String> {
         if local.owner != self.lease.owner()
             || !self.lease.holds().await
             || !self.gate.load(Ordering::SeqCst)
@@ -138,8 +163,18 @@ impl RunnerHook {
             .queue
             .reserve_drained()
             .ok_or("local queue is not drained")?;
-        let peer = self.stage_candidate(cloud, job, &attempt, &local).await?;
-        attempt.epoch = self.transfer(&local, &peer).await?;
+        if let Some(intent) = pending {
+            self.check_switch(job, &attempt)?;
+            let account = cloud
+                .runner_account()
+                .ok_or("no signed-in managed account")?;
+            if !intent.matches(&account, attempt.repo, attempt.target, chrono::Utc::now()) {
+                return Err("desktop handoff expired or destination changed".into());
+            }
+            slot.clear().await?;
+        }
+        let peer = self.stage_candidate(cloud, job, &attempt, local).await?;
+        attempt.epoch = self.transfer(local, &peer).await?;
         self.publish_candidate(cloud, job, peer, &attempt, Attach::Switch)
             .await
             .map_err(|why| {

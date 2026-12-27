@@ -1938,6 +1938,28 @@ transfer check `/runner status` and Git ownership first. Reconnecting to a
 live managed owner verifies its epoch and queue page without restaging.
 Never force a second transfer or delete the journal to clear a hold.
 
+A **pending** managed handoff means the desktop lacks a live local grant,
+not that the API refused dispatch. A restarted desktop has a new owner ID.
+A future lease expiry alone does not imply that the old session is running:
+compare Git revisions and renewal times. Let the processor acquire normally,
+including the skew margin. Do not override a live holder.
+
+An explicit desktop request can wait up to 30 minutes in the OS user's
+local data directory (`aura/queue-handoffs`, keyed by Git common directory).
+This is deliberately separate from the successful restart preference and
+from repository-controlled files. It carries no credentials. Sessions sharing
+that directory and queue serialize changes with a file lock. Only a local
+holder on the same managed account, origin and target can act. A local
+choice cancels the request; if another switch holds the lock, retry after
+it finishes. Separate machines or clones do not exchange requests.
+
+The holder waits out any running entry and consumes the request once,
+before preparation, under the submission lock and drain reservation. This
+trades automatic retry after a crash during provisioning for never replaying
+an ambiguous transfer. Stage, Git compare-and-swap, readback and verified
+runner page remain mandatory. After expiry or a failed attempt, check Git
+and request again only if transfer did not happen.
+
 In the channel, use `/runner status`, `/runner local`, or `/runner cloud`.
 The channel coordinator can query `queue_runner` with `{}` or request a change
 with `{"cloud": false}` or `{"cloud": true}`. Channels sharing a repository
