@@ -29,6 +29,8 @@ use tracing::warn;
 pub(crate) struct ChannelLease {
     /// Who this hub holds the lease as
     pub own_owner: String,
+    /// SHA of the same snapshot as `found`.
+    pub revision: Option<String>,
     /// The lease on the remote (`None`: none was ever written), or why
     /// it couldn't be read
     pub found: Result<Option<LeaseRecord>, String>,
@@ -72,9 +74,21 @@ pub(crate) async fn channel_lease(channel_id: &str) -> LeaseRead {
         .filter(|entry| entry.status == MergeStatus::Running)
         .map(|entry| entry.id.clone())
         .collect();
+    let mut revision = None;
+    let found = lease
+        .snapshot()
+        .await
+        .map(|snapshot| {
+            snapshot.map(|(sha, record)| {
+                revision = Some(sha);
+                record
+            })
+        })
+        .map_err(|error| error.to_string());
     LeaseRead::Read(Box::new(ChannelLease {
         own_owner: lease.owner().to_string(),
-        found: lease.peek().await.map_err(|error| error.to_string()),
+        found,
+        revision,
         times: lease.times(),
         now: lease.now(),
         testing,
@@ -92,6 +106,7 @@ pub(crate) async fn channel_release_lease(
     by: &str,
     by_agent: Option<AgentId>,
     reason: &str,
+    force_revision: Option<&str>,
 ) -> Result<Result<LeaseRelease, Refused>, String> {
     let Some((service, repo_queue)) = repo_queue_of(channel_id).await else {
         return Err("this channel's project has no merge queue".to_string());
@@ -100,11 +115,15 @@ pub(crate) async fn channel_release_lease(
         return Err("this channel's queue lands without a landing lease".to_string());
     };
     let lease = runner.lease();
-    let done = repo_queue
-        .queue
-        .release_lease(&lease, by, reason)
-        .await
-        .map_err(|error| format!("the lease couldn't be read or released: {error}"))?;
+    let done = match force_revision {
+        Some(revision) => repo_queue
+            .queue
+            .force_desktop_takeover(&lease, revision, by, reason)
+            .await
+            .map(Ok),
+        None => repo_queue.queue.release_lease(&lease, by, reason).await,
+    }
+    .map_err(|error| format!("the lease couldn't be read or released: {error}"))?;
     journal::lease_released(&repo_queue, by, reason, &done);
     if let Ok(release) = &done {
         service.publish(&repo_queue).await;

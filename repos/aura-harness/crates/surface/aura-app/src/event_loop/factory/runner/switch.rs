@@ -386,6 +386,29 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn forbidden_stage_leaves_cloud_requested_but_local_effective_on_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, repo) = super::super::tests::hook_in(dir.path());
+        save_preference(&repo, true).await.unwrap();
+        let mut view = Placement {
+            cloud: true,
+            effective: "local".into(),
+            handoff: String::new(),
+        };
+        let line = view
+            .finish(&repo, Err("stage HTTP 403".into()))
+            .await
+            .unwrap_err();
+        assert!(line.contains("stage HTTP 403"));
+        view.cloud = saved_cloud(&repo).await.unwrap();
+        view.handoff.clear();
+        assert_eq!(
+            view.line(),
+            "Requested: cloud; effective: local; handoff: readiness not verified"
+        );
+    }
+
+    #[tokio::test]
     async fn git_alone_never_confirms_or_persists_a_switch() {
         let dir = tempfile::tempdir().unwrap();
         let (hook, repo) = super::super::tests::hook_in(dir.path());

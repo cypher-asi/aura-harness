@@ -4,7 +4,7 @@
 //!
 //! The lease is a ref on the repo's remote, [`LEASE_REF`], pointing at a
 //! commit with an empty tree whose message is a [`LeaseRecord`]: owner,
-//! epoch and expiry, nothing else.
+//! epoch and expiry, plus a unique write token ignored by old readers.
 //!
 //! ## Invariants
 //!
@@ -71,7 +71,7 @@ pub struct LeaseTimes {
 impl Default for LeaseTimes {
     fn default() -> Self {
         Self {
-            ttl: Duration::minutes(10),
+            ttl: Duration::minutes(2),
             skew: Duration::minutes(2),
         }
     }
@@ -111,6 +111,7 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 #[derive(Debug, Clone)]
 struct Held {
+    unique_writes: bool,
     sha: String,
     record: LeaseRecord,
 }
@@ -343,11 +344,19 @@ impl RemoteLease {
             if current.is_some_and(|found| found.record.owner != self.owner) {
                 tracing::info!(owner = %self.owner, epoch, "Took the merge queue's landing lease");
             }
-            *held = Some(Held { sha, record });
+            *held = Some(Held {
+                sha,
+                record,
+                unique_writes: true,
+            });
             return Ok(Ownership::Owned);
         }
         // Someone changed it between the read and the swap.
         *held = None;
+        self.after_lost_claim().await
+    }
+
+    async fn after_lost_claim(&self) -> Result<Ownership, QueueError> {
         Ok(match self.read().await? {
             Some(found) => Ownership::HeldBy {
                 owner: found.record.owner,
@@ -383,17 +392,17 @@ impl RemoteLease {
         let (sha, contents) = said.split_once('\n').ok_or_else(|| {
             QueueError::Corrupt(format!("missing commit data for fetched lease {SEEN}"))
         })?;
-        let record = record_of(contents, sha, self.times.ttl);
+        let (record, unique_writes) = record_of(contents, sha, self.times.ttl);
         Ok(Some(Held {
             sha: sha.to_owned(),
+            unique_writes,
             record,
         }))
     }
 
     /// A lease commit saying `record`.
     async fn commit(&self, record: &LeaseRecord) -> Result<String, QueueError> {
-        let message = serde_json::to_string(record)
-            .map_err(|e| QueueError::Corrupt(format!("encoding the lease: {e}")))?;
+        let message = wire::encode(record, self.times)?;
         let empty = git::ok(&self.top, &["mktree"], self.git_timeout).await?;
         git::ok(
             &self.top,
@@ -441,9 +450,9 @@ pub const UNREADABLE_OWNER: &str = "unreadable";
 /// [`UNREADABLE_OWNER`] at epoch 0 until `ttl` after its commit, so any
 /// queue may take it over once that passed, plus the skew, as an expired
 /// lease of anyone: an unreadable lease never holds the landing for good.
-fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
+fn record_of(said: &str, sha: &str, ttl: Duration) -> (LeaseRecord, bool) {
     let (time, message) = said.split_once('\n').unwrap_or((said, ""));
-    match serde_json::from_str(message.trim()) {
+    match wire::decode(message.trim()) {
         Ok(record) => record,
         Err(error) => {
             let committed = time
@@ -453,11 +462,14 @@ fn record_of(said: &str, sha: &str, ttl: Duration) -> LeaseRecord {
                 .and_then(|secs| DateTime::from_timestamp(secs, 0))
                 .unwrap_or(DateTime::<Utc>::UNIX_EPOCH);
             tracing::warn!(%sha, %error, "The landing lease is not a lease record; it expires as one written when its commit was");
-            LeaseRecord {
-                owner: UNREADABLE_OWNER.to_string(),
-                epoch: 0,
-                expires_at: committed + ttl,
-            }
+            (
+                LeaseRecord {
+                    owner: UNREADABLE_OWNER.to_string(),
+                    epoch: 0,
+                    expires_at: committed + ttl,
+                },
+                false,
+            )
         }
     }
 }
@@ -470,6 +482,7 @@ mod standing;
 #[cfg(test)]
 mod tests;
 mod transfer;
+mod wire;
 
 pub use peek::LeaseSeen;
 pub use release::Released;

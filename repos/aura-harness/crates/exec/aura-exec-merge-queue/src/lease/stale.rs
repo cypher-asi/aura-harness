@@ -3,7 +3,7 @@
 //! its takeover gate shut. It may not renew the lease its earlier run
 //! still holds on the remote, and its runner may not take a live lease of
 //! another owner, so without a hand-back nobody lands until that lease
-//! expires, plus the skew: twelve minutes.
+//! expires, plus the skew.
 //!
 //! ## Invariants
 //!

@@ -1,7 +1,7 @@
 //! Reading the lease without taking it: how a hub tells a runner that
 //! lands from one that stopped (`docs/merge-queue-runner.md` §6). The
 //! lease is the one fact about the runner that doesn't depend on the
-//! runner answering: its owner renews it every minute while its
+//! runner answering: its owner renews it every 30 seconds while its
 //! processor runs, and it runs out when that stops.
 
 use super::{LeaseRecord, LeaseTimes, RemoteLease};

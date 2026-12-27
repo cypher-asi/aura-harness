@@ -28,6 +28,8 @@
 
 use super::{ClaimState, MergeEntry, MergeQueue, Processor, POLL, SAVE_RETRY};
 use crate::error::QueueError;
+use crate::lease::RemoteLease;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
@@ -44,7 +46,7 @@ enum Next {
     /// Wait this long, whatever comes
     Sleep(Duration),
     /// It was cancelled
-    Cancelled,
+    Cancelled(bool),
 }
 
 /// Aborts a task when dropped.
@@ -63,10 +65,30 @@ impl MergeQueue {
     /// running when cancelled goes back in its place uncharged
     /// ([`super::stop`]).
     pub async fn run(&self, cancel: CancellationToken) {
+        self.supervise(cancel, None).await;
+    }
+
+    /// Run a desktop processor. Only app shutdown, not a processor
+    /// restart for cloud handoff, relinquishes its local lease.
+    pub async fn run_desktop(
+        &self,
+        cancel: CancellationToken,
+        shutdown: CancellationToken,
+        lease: Arc<RemoteLease>,
+    ) {
+        self.supervise(cancel, Some((shutdown, lease))).await;
+    }
+
+    async fn supervise(
+        &self,
+        cancel: CancellationToken,
+        desktop: Option<(CancellationToken, Arc<RemoteLease>)>,
+    ) {
         loop {
             let queue = self.clone();
             let token = cancel.clone();
-            let task = tokio::spawn(async move { queue.run_loop(&token).await });
+            let desktop = desktop.clone();
+            let task = tokio::spawn(async move { queue.run_loop(&token, desktop).await });
             let _abort = AbortOnDrop(task.abort_handle());
             match task.await {
                 Ok(()) => return,
@@ -89,7 +111,11 @@ impl MergeQueue {
     }
 
     /// One processor's life: until `cancel` fires, or it panics.
-    async fn run_loop(&self, cancel: &CancellationToken) {
+    async fn run_loop(
+        &self,
+        cancel: &CancellationToken,
+        desktop: Option<(CancellationToken, Arc<RemoteLease>)>,
+    ) {
         let Some(processor) = self.wait_for_processor(cancel).await else {
             return;
         };
@@ -98,24 +124,44 @@ impl MergeQueue {
         }
         // At start, so an expired GitHub login shows before any push.
         processor.check_access().await;
+        if !self.drive(&processor, cancel).await {
+            return;
+        }
+        let Some((_, lease)) = desktop.filter(|(shutdown, _)| shutdown.is_cancelled()) else {
+            return;
+        };
+        // Still under the processor lock. Never trust the cached page on
+        // read failure or release while a save retry is outstanding.
+        let store = self.inner.store.clone();
+        let saved = super::blocking(move || store.load()).await;
+        if !matches!(saved, Ok((state, _)) if super::runs::cut_off(&state).is_empty()) {
+            tracing::warn!("Desktop queue not durably idle; waiting for lease expiry");
+            return;
+        }
+        if let Err(error) = lease.release().await {
+            tracing::warn!(%error, "Desktop lease release failed; waiting for expiry");
+        }
+    }
+
+    async fn drive(&self, processor: &Processor, cancel: &CancellationToken) -> bool {
         loop {
             if !processor.wait_for_landing(cancel).await {
-                return;
+                return true;
             }
-            let pause = match self.next_step(&processor, cancel).await {
+            let pause = match self.next_step(processor, cancel).await {
                 Next::Now => continue,
                 Next::After(pause) => pause,
                 Next::Sleep(pause) => {
                     tokio::select! {
-                        () = cancel.cancelled() => return,
+                        () = cancel.cancelled() => return true,
                         () = tokio::time::sleep(pause) => {}
                     }
                     continue;
                 }
-                Next::Cancelled => return,
+                Next::Cancelled(clean) => return clean,
             };
             tokio::select! {
-                () = cancel.cancelled() => return,
+                () = cancel.cancelled() => return true,
                 () = self.inner.wake.notified() => {}
                 () = tokio::time::sleep(pause) => {}
             }
@@ -150,12 +196,17 @@ impl MergeQueue {
         }
         // A planned stop: git work under way finishes, checks are
         // dropped, and the run goes back uncharged (`stop.rs`).
-        if let Some(ended) = self.settle_for_stop(step.as_mut()).await {
-            self.after_step(processor, ended).await;
-        }
+        let settled = match self.settle_for_stop(step.as_mut()).await {
+            Some(ended) => {
+                let clean = ended.is_ok();
+                self.after_step(processor, ended).await;
+                clean
+            }
+            None => !self.goes_on_after_stop(),
+        };
         drop(step);
-        processor.put_back_stopped().await;
-        Next::Cancelled
+        let saved = processor.put_back_stopped().await;
+        Next::Cancelled(settled && saved)
     }
 
     /// What the loop does after a step `ended`.

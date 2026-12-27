@@ -17,7 +17,7 @@
 
 use super::{QueueService, RepoQueue, SERVICE};
 use crate::event_loop::subagents::lock;
-use aura_exec_merge_queue::MergeQueue;
+use aura_exec_merge_queue::{lease::RemoteLease, MergeQueue};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -36,6 +36,7 @@ struct Running {
     /// A child of [`Processors::stopping`], stopping this one alone
     cancel: CancellationToken,
     task: JoinHandle<()>,
+    lease: Option<Arc<RemoteLease>>,
 }
 
 /// The processors of the app's queues, and the token that stops them.
@@ -54,16 +55,24 @@ impl Processors {
     }
 
     /// Run `queue`'s processor until the processors stop.
-    pub(super) fn spawn(&self, queue: MergeQueue) {
+    pub(super) fn spawn(&self, queue: MergeQueue, lease: Option<Arc<RemoteLease>>) {
         let cancel = self.stopping.child_token();
         let task = tokio::spawn({
             let (queue, cancel) = (queue.clone(), cancel.clone());
-            async move { queue.run(cancel).await }
+            let shutdown = self.stopping.clone();
+            let lease = lease.clone();
+            async move {
+                match lease {
+                    Some(lease) => queue.run_desktop(cancel, shutdown, lease).await,
+                    None => queue.run(cancel).await,
+                }
+            }
         });
         lock(&self.running).push(Running {
             queue,
             cancel,
             task,
+            lease,
         });
     }
 
@@ -82,6 +91,7 @@ impl Processors {
             queue,
             cancel,
             task,
+            lease,
         }) = found
         else {
             return false;
@@ -92,7 +102,7 @@ impl Processors {
             return false;
         }
         if !self.stopping.is_cancelled() {
-            self.spawn(queue);
+            self.spawn(queue, lease);
         }
         true
     }
@@ -103,8 +113,9 @@ impl Processors {
         self.stopping.cancel();
         let tasks = std::mem::take(&mut *lock(&self.running));
         let mut left = 0;
-        for Running { task, .. } in tasks {
-            if tokio::time::timeout_at(deadline, task).await.is_err() {
+        for Running { mut task, .. } in tasks {
+            if tokio::time::timeout_at(deadline, &mut task).await.is_err() {
+                task.abort();
                 left += 1;
             }
         }
@@ -128,11 +139,12 @@ impl QueueService {
                 let repo = repo_queue.queue.repo().common.display().to_string();
                 info!(%repo, "A cloud hub starts no merge queue processor");
             }
-            (Processor::Here, None) => self.processors.spawn(queue),
+            (Processor::Here, None) => self.processors.spawn(queue, None),
             (Processor::Here, Some(runner)) => {
                 let service = Arc::clone(self);
+                let lease = runner.lease();
                 runner.start_processor_when_local(Box::new(move || {
-                    service.processors.spawn(queue);
+                    service.processors.spawn(queue, Some(lease));
                 }));
             }
         }
@@ -229,7 +241,7 @@ mod tests {
         };
         queue.enqueue(request).await.unwrap();
         let processors = Processors::new(&CancellationToken::new());
-        processors.spawn(queue.clone());
+        processors.spawn(queue.clone(), None);
         let deadline = Instant::now() + Duration::from_secs(10);
         while queue.entries().await[0].status != MergeStatus::Running {
             assert!(Instant::now() < deadline, "the run never started");
@@ -263,7 +275,7 @@ mod tests {
         };
         queue.enqueue(request).await.unwrap();
         let processors = Processors::new(&CancellationToken::new());
-        processors.spawn(queue.clone());
+        processors.spawn(queue.clone(), None);
         let deadline = Instant::now() + Duration::from_secs(10);
         while queue.entries().await[0].status != MergeStatus::Running {
             assert!(Instant::now() < deadline, "the run never started");

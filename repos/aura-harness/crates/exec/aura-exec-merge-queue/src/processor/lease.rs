@@ -58,7 +58,7 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 /// How often a processor renews its lease while a run goes on.
-const RENEW: Duration = Duration::from_secs(60);
+const RENEW: Duration = Duration::from_secs(30);
 /// How often the processor looks at whether its run still moves.
 const WATCH: Duration = Duration::from_secs(15);
 

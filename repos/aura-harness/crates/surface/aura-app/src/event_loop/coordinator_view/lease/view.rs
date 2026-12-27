@@ -73,6 +73,7 @@ pub(crate) fn lease_json(read: &ChannelLease) -> Value {
         "lease": state.as_ref().map(|state| state_json(state, &read.own_owner, now)),
         "error": read.found.as_ref().err(),
         "this_hub": read.own_owner,
+        "revision": read.revision,
         "releasable": verdict.is_ok(),
         "why_not": verdict.err().map(|refused| refused.0),
         "testing": read.testing.iter().map(ToString::to_string).collect::<Vec<_>>(),

@@ -76,7 +76,7 @@ fn a_lease_record_round_trips_through_its_commit_message() {
 #[test]
 fn an_unreadable_lease_expires_a_ttl_after_its_commit() {
     let ttl = Duration::minutes(10);
-    let record = record_of("1764400000\nnot a lease\n", "abc", ttl);
+    let (record, _) = record_of("1764400000\nnot a lease\n", "abc", ttl);
     assert_eq!(record.owner, UNREADABLE_OWNER);
     assert_eq!(record.epoch, 0);
     assert_eq!(
@@ -89,5 +89,5 @@ fn an_unreadable_lease_expires_a_ttl_after_its_commit() {
         expires_at: DateTime::from_timestamp(1_764_400_600, 0).unwrap(),
     };
     let said = format!("1764400000\n{}\n", serde_json::to_string(&fine).unwrap());
-    assert_eq!(record_of(&said, "def", ttl), fine);
+    assert_eq!(record_of(&said, "def", ttl), (fine, false));
 }

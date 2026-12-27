@@ -22,6 +22,10 @@ use crate::lease::{release_verdict, LeaseState, Released, RemoteLease};
 use crate::state::{LeaseRelease, Refused};
 
 impl MergeQueue {
+    pub(crate) fn wake_lease_waiter(&self) {
+        self.inner.lease_freed.notify_one();
+    }
+
     /// Release `lease`'s landing lease when its holder stopped renewing
     /// it, asked by `by` for `reason`: the release made, or why not. The
     /// processor waiting for the lease claims it at once.
@@ -51,6 +55,38 @@ impl MergeQueue {
         if let Released::Changed(now_found) = lease.release_stale(&state.record).await? {
             return Ok(Err(changed(now_found.as_ref())));
         }
+        Ok(Ok(self.record_release(state, by, reason, now).await))
+    }
+
+    /// Explicit coordinator takeover from the exact desktop revision
+    /// inspected by the operator. Ordinary release stays stale-only.
+    ///
+    /// # Errors
+    /// The revision changed, takeover is forbidden, or Git failed.
+    pub async fn force_desktop_takeover(
+        &self,
+        lease: &RemoteLease,
+        expected: &str,
+        by: &str,
+        reason: &str,
+    ) -> Result<LeaseRelease, QueueError> {
+        if reason.trim().is_empty() {
+            return Err(QueueError::Lease("a takeover requires a reason".into()));
+        }
+        let record = lease.take_from_desktop(expected).await?;
+        let now = lease.now();
+        let state = LeaseState::of(&record, lease.times(), now);
+        let reason = format!("forced desktop takeover: {}", reason.trim());
+        Ok(self.record_release(&state, by, &reason, now).await)
+    }
+
+    async fn record_release(
+        &self,
+        state: &LeaseState,
+        by: &str,
+        reason: &str,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> LeaseRelease {
         let release = LeaseRelease {
             by: by.to_string(),
             reason: reason.to_string(),
@@ -66,7 +102,7 @@ impl MergeQueue {
         }
         self.announce(QueueEvent::Changed);
         self.inner.lease_freed.notify_one();
-        Ok(Ok(release))
+        release
     }
 
     /// The entries under test, as the queue file has them now.

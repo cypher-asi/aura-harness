@@ -28,7 +28,9 @@ impl RunnerLink {
         };
         self.gate.store(true, Ordering::SeqCst);
         released.map_err(StopError::Runner)?;
-        imported.map_err(StopError::Queue)
+        imported.map_err(StopError::Queue)?;
+        self.local.wake_lease_waiter();
+        Ok(())
     }
 
     /// Allow local landing immediately, without contacting the runner.

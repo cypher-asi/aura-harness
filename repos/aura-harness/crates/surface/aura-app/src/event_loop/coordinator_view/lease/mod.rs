@@ -47,14 +47,15 @@ pub(crate) fn release_definition() -> ToolDefinition {
         QUEUE_RELEASE_LEASE_TOOL_NAME,
         "Release the landing lease of your channel's merge queue when its holder stopped \
          renewing it (queue_lease says stale), so the next run starts at once instead of \
-         waiting for it to run out. Refused while the holder is alive, testing or not, and \
+         waiting for it to run out. Normally refused while the holder is alive, testing or not, and \
          when the lease is already free; it says why. The release is recorded with you and \
          your reason, shown on the QUEUE tab, and told to the owners of the waiting entries. \
-         Never lets two runs land: a holder still alive somehow can't land after it.",
+         Only on explicit operator request, pass force_revision from queue_lease to take over \
+         another desktop's live lease locally. A changed revision or cloud holder is refused.",
         json!({
             "type": "object",
             "required": ["reason"],
-            "properties": {"reason": {"type": "string", "description": "Why, as the QUEUE tab and the entries' owners see it."}},
+            "properties": {"force_revision": {"type":"string", "description":"Exact queue_lease revision for operator-requested immediate desktop takeover only."}, "reason": {"type": "string", "description": "Why, as the QUEUE tab and the entries' owners see it."}},
             "additionalProperties": false
         }),
     )
@@ -145,6 +146,14 @@ impl Tool for QueueReleaseLeaseTool {
         let name = QUEUE_RELEASE_LEASE_TOOL_NAME;
         let reason = reason_of(&args)
             .ok_or_else(|| ToolError::InvalidArguments(format!("{name}: say why in `reason`")))?;
+        let force = args
+            .get("force_revision")
+            .map(|value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| ToolError::InvalidArguments("expected a lease revision".into()))
+            })
+            .transpose()?;
         let refused = || {
             ToolResult::failure(
                 name,
@@ -161,7 +170,7 @@ impl Tool for QueueReleaseLeaseTool {
             .find(caller)
             .map_or_else(|| "the coordinator".to_string(), |agent| agent.name.clone());
         Ok(
-            match channel_release_lease(&channel, &by, Some(caller), &reason).await {
+            match channel_release_lease(&channel, &by, Some(caller), &reason, force).await {
                 Err(why) => ToolResult::failure(name, why),
                 Ok(Err(refused)) => ToolResult::failure(name, format!("not released: {refused}")),
                 Ok(Ok(release)) => ToolResult::success(
