@@ -116,6 +116,19 @@ impl RemoteLease {
         Ok(record)
     }
 
+    // Register under the same lock as claim completion. A previous claim
+    // (typically seeing the hub) must not satisfy the first page request.
+    pub(crate) async fn pending_transfer(
+        &self,
+        epoch: u64,
+    ) -> Option<impl std::future::Future<Output = ()> + '_> {
+        if self.transfer_epoch != Some(epoch) {
+            return None;
+        }
+        let held = self.held.lock().await;
+        held.is_none().then(|| self.claimed.notified())
+    }
+
     /// Compare the exact held commit, including its renewal, against the
     /// remote without claiming, renewing, or racing our own push.
     pub(crate) async fn confirmed(&self) -> Result<Option<LeaseRecord>, QueueError> {
