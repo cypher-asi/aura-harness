@@ -89,6 +89,22 @@ impl Api {
             .await;
         (status, body)
     }
+
+    async fn launched(&self) -> LaunchView {
+        let started = self.start().await;
+        for _ in 0..20 {
+            let (status, body) = self.advance(&started).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let view: LaunchView = serde_json::from_value(body).unwrap();
+            if view.state == LaunchState::ReadyServer {
+                return view;
+            }
+            self.backend
+                .clock
+                .advance_secs(view.retry_after.unwrap_or(1));
+        }
+        panic!("launch {} did not finish", started.id);
+    }
 }
 
 /// The failure in a body: its fields, with a request id.
@@ -133,20 +149,7 @@ async fn an_unsigned_request_is_asked_to_sign_in() {
 #[tokio::test]
 async fn a_launch_runs_from_start_to_ready_then_cancels() {
     let api = Api::new();
-    let started = api.start().await;
-    let mut view = started.clone();
-    for _ in 0..20 {
-        let (status, body) = api.advance(&started).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        view = serde_json::from_value(body).unwrap();
-        if view.state == LaunchState::ReadyServer {
-            break;
-        }
-        api.backend
-            .clock
-            .advance_secs(view.retry_after.unwrap_or(1));
-    }
-    assert_eq!(view.state, LaunchState::ReadyServer);
+    let started = api.launched().await;
     let path = format!("/v1/cloud/launches/{}", started.id);
     let ready = json!({"protocol": 1, "commit": "e".repeat(40)});
     let (status, _, body) = api
@@ -262,18 +265,7 @@ async fn a_wrong_token_an_unknown_launch_and_a_store_failure_are_told_apart() {
 #[tokio::test]
 async fn a_ready_machines_node_is_claimed_again_by_its_member() {
     let api = Api::new();
-    let started = api.start().await;
-    for _ in 0..20 {
-        let (status, body) = api.advance(&started).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let view: LaunchView = serde_json::from_value(body).unwrap();
-        if view.state == LaunchState::ReadyServer {
-            break;
-        }
-        api.backend
-            .clock
-            .advance_secs(view.retry_after.unwrap_or(1));
-    }
+    let started = api.launched().await;
     let fresh = NodeToken::from_bytes([8; 32]);
     let claim =
         |agent: String| json!({"protocol": 1, "agent": agent, "node_token": fresh.reveal()});
@@ -309,4 +301,58 @@ async fn a_ready_machines_node_is_claimed_again_by_its_member() {
     let claims = api.backend.node.script().claims.clone();
     assert_eq!(claims.len(), 2);
     assert_eq!(claims[1], (machine.name, fresh.hash().to_hex()));
+}
+
+#[tokio::test]
+async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_generation() {
+    let api = Api::new();
+    let placed = api.launched().await;
+    let generation = &placed.machine.as_ref().unwrap().labels["aura.generation"];
+    let path = format!("/v1/cloud/launches/{}", placed.id);
+    for (step, state) in [
+        ("ready", "ready"),
+        ("sleep", "sleeping"),
+        ("wake", "pending"),
+    ] {
+        let request = json!({"protocol": 1, "commit": "e".repeat(40)});
+        let (status, _, body) = api
+            .call(Method::POST, &format!("{path}/{step}"), Some(request), true)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], state);
+    }
+    // The client has lost the token needed for advance. It still knows the VM.
+    let fresh = NodeToken::from_bytes([8; 32]);
+    let mut claim = json!({"protocol": 1, "agent": "a".repeat(64), "node_token": fresh.reveal()});
+    let renew = |body| api.call(Method::POST, "/v1/cloud/launches/claim", Some(body), true);
+    let (status, _, _) = renew(claim.clone()).await;
+    assert_ne!(status, StatusCode::OK);
+    claim["expected_generation"] = json!("0".repeat(64));
+    let (_, _, body) = renew(claim.clone()).await;
+    assert_eq!(failure(body).code.as_str(), "SLOT_CONFLICT");
+    claim["expected_generation"] = json!(generation);
+    api.backend
+        .provider
+        .fail(Call::Health, aura_launch::fake::FakeFault::Timeout, 1);
+    let (_, _, body) = renew(claim.clone()).await;
+    assert_eq!(failure(body).code.as_str(), "NODE_UNREACHABLE");
+    assert_eq!(api.backend.node.script().claims.len(), 1);
+    assert_eq!(
+        api.backend.store.contents().launches[&placed.id].state,
+        LaunchState::Pending
+    );
+
+    let (status, _, body) = renew(claim).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let recovered: LaunchView = serde_json::from_value(body).unwrap();
+    assert_eq!(recovered.id, placed.id);
+    assert_eq!(recovered.state, LaunchState::Ready);
+    assert_eq!(
+        api.backend.store.contents().launches[&placed.id].state,
+        LaunchState::Ready
+    );
+    assert_eq!(api.backend.node.script().claims.len(), 2);
+    assert_eq!(api.backend.provider.calls_of(Call::Create).len(), 1);
+    assert_eq!(api.backend.provider.calls_of(Call::Start).len(), 1);
+    assert!(api.backend.provider.calls_of(Call::Destroy).is_empty());
 }

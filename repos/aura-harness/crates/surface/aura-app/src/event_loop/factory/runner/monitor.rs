@@ -1,23 +1,46 @@
-//! Serialize supervisor steps and explicit switches, never the idle wait.
+//! Poll the current owner or look for a verified incumbent. Never recycle,
+//! drain, upgrade, replace or hand over from a monitor tick.
 use super::*;
+use aura_exec_merge_queue::lease::LeaseSeen;
+use tokio::time::Instant;
+
+#[derive(Default)]
+struct Retry {
+    next: Option<Instant>,
+}
+
+impl Retry {
+    fn due(&self) -> bool {
+        self.next.is_none_or(|at| Instant::now() >= at)
+    }
+
+    fn attempted(&mut self) {
+        self.next = Some(Instant::now() + RETRY_AFTER);
+    }
+
+    fn pause(&self, normal: Duration) -> Duration {
+        let remaining = self.next.map_or(RETRY_AFTER, |at| {
+            at.saturating_duration_since(Instant::now())
+        });
+        normal.min(remaining)
+    }
+}
 
 impl RunnerHook {
-    /// Start the runner and poll it until `job.quit`, or until the user
-    /// stops it, its [`supervisor`] taking each poll's step. The app never
-    /// stops it on its own: merges wait for it, whatever its trouble.
     pub(in crate::event_loop::factory) async fn run(self: Arc<Self>, job: PollJob) {
         loop {
             let local = self.local_token();
             if !local.is_cancelled() {
                 tokio::select! {
                     biased;
-                    () = local.cancelled() => {}
-                    () = self.run_cloud(&job) => {}
+                    () = job.quit.cancelled() => return,
+                    () = local.cancelled() => continue,
+                    () = self.run_cloud(&job) => return,
                 }
             }
-            // Local until an explicit switch here or a pending desktop
-            // request from another session completes the fenced transfer.
+            // Never cancel a desktop lease transfer midway through its CAS.
             tokio::select! {
+                biased;
                 () = job.quit.cancelled() => return,
                 () = self.resume.notified() => {}
                 () = tokio::time::sleep(Duration::from_secs(5)) => {
@@ -30,79 +53,126 @@ impl RunnerHook {
     }
 
     async fn run_cloud(&self, job: &PollJob) {
-        let mut tried: Option<Instant> = None;
-        let opened = Instant::now();
-        let mut ladder = ladder::load(&self.ladder_path);
-        rollback::remember_rejected(&ladder);
-        let mut lease = facts::LeaseRead::default();
+        let mut retry = Retry::default();
+        let mut lease = LeaseRead::default();
         loop {
-            let operation = self.operation.lock().await;
-            self.refresh_effective(&mut lease).await;
-            if lock(&self.status).is_stopped() {
-                // Stopped by the user: only their request for the cloud
-                // starts it again ([`Self::switch`]).
-                drop(operation);
-                tokio::select! {
-                    () = job.quit.cancelled() => return,
-                    () = self.wake.notified() => continue,
-                    () = tokio::time::sleep(BUSY_POLL * 4) => continue,
-                }
-            }
-            let link = self.link.read().await.clone();
-            let state = self.poll_and_note(link.as_deref(), job).await;
-            let on_probation = ladder.probation.is_some();
-            let facts = self
-                .facts(state, &job.queue, &mut lease, on_probation)
-                .await;
-            // Wait can also cause a reconnect. Never run start/resize on an
-            // incumbent simply because one status poll failed.
-            if state != Some(LinkState::Runner)
-                && (link.is_some() || lock(&self.status).machine().is_some())
-            {
-                self.handoff_held();
-            } else if !self.turnover_held(&facts, &ladder) {
-                let (action, added) = self
-                    .climb_mirrored(&facts, &mut ladder, link.as_deref())
-                    .await;
-                scan_added(&added, job).await;
-                let healthy = state == Some(LinkState::Runner);
-                self.take(action, healthy, job, (&mut tried, opened)).await;
-            }
-            let pause = self.pause(&job.queue).await;
-            drop(operation);
+            let pause = {
+                let _operation = self.operation.lock().await;
+                self.refresh_effective(&mut lease).await;
+                let link = self.link.read().await.clone();
+                self.observe_cloud(job, link.as_deref(), &mut retry).await
+            };
             tokio::select! {
-                () = job.quit.cancelled() => return,
                 () = self.wake.notified() => {}
                 () = tokio::time::sleep(pause) => {}
             }
         }
     }
 
-    pub(super) fn handoff_held(&self) {
-        self.show(|shown| shown.troubled(Some("Runner turnover held: retain the current runner until a successor is ready and its lease handoff is verified.".into())));
-    }
-
-    /// Preview on a copy: a deferred action must not consume a retry, persist
-    /// an upgrade or drop the link. Ordinary healthy polling still proceeds.
-    pub(super) fn turnover_held(&self, facts: &supervisor::Facts, ladder: &Ladder) -> bool {
-        if supervisor::decide(facts, &mut ladder.clone()) == Action::Wait {
-            return false;
+    async fn observe_cloud(
+        &self,
+        job: &PollJob,
+        link: Option<&RunnerLink>,
+        retry: &mut Retry,
+    ) -> Duration {
+        if lock(&self.status).is_stopped() {
+            return RETRY_AFTER;
         }
-        self.handoff_held();
-        true
+        if let Some(link) = link {
+            let state = self.poll(link, job).await;
+            let busy = queue_busy(&job.queue).await;
+            self.note(Some(state), busy).await;
+            if state != LinkState::Runner {
+                self.handoff_held();
+                return idle_pause(busy, &self.config).min(RETRY_AFTER);
+            }
+            self.show(|shown| shown.troubled(None));
+            let pause = idle_pause(busy, &self.config);
+            // Followers do not have a live feed. Discover work queued
+            // elsewhere even if our journal was empty on the last poll.
+            return if self.follower {
+                pause.min(RETRY_AFTER)
+            } else {
+                pause
+            };
+        }
+
+        if !self.follower {
+            if let Err(error) = job.queue.settle_landed_runs().await {
+                warn!(%error, "Could not settle the runner's landed runs; tried again next poll");
+            }
+        }
+        let busy = queue_busy(&job.queue).await;
+        self.note(None, busy).await;
+        if lock(&self.status).machine().is_some() {
+            self.handoff_held();
+            return idle_pause(busy, &self.config).min(RETRY_AFTER);
+        } else if retry.due() {
+            if let Some(cloud) = cloud() {
+                self.connect(&cloud, job).await;
+                retry.attempted();
+            } else {
+                // Attaching the hub wakes us immediately. Do not spend a retry.
+                retry.next = None;
+                self.reconnect_failed("Waiting for the cloud connection.");
+            }
+        }
+        retry.pause(idle_pause(busy, &self.config))
     }
 
-    /// Poll the runner on `link`, or settle the mirrored queue without
-    /// one, and note what was found; the link's state, `None` without one.
-    async fn poll_and_note(&self, link: Option<&RunnerLink>, job: &PollJob) -> Option<LinkState> {
-        let state = match link {
-            Some(link) => Some(self.poll(link, job).await),
-            None => {
-                facts::settle_mirrored(&job.queue).await;
+    pub(super) fn handoff_held(&self) {
+        self.show(|shown| {
+            shown.troubled(Some(
+                "Runner turnover held. Waiting for the verified owner to answer.".into(),
+            ));
+        });
+    }
+}
+
+/// How often the lease is read from GitHub while work waits.
+const LEASE_EVERY: Duration = Duration::from_secs(60);
+
+/// The lease as last read, at most every [`LEASE_EVERY`].
+#[derive(Default)]
+pub(super) struct LeaseRead {
+    at: Option<Instant>,
+    seen: Option<LeaseSeen>,
+}
+
+impl LeaseRead {
+    /// The lease, read again when the last read is older than
+    /// [`LEASE_EVERY`]; `None` when it couldn't be read (logged).
+    pub(super) async fn read(&mut self, lease: &RemoteLease) -> Option<LeaseSeen> {
+        if self.at.is_some_and(|at| at.elapsed() < LEASE_EVERY) {
+            return self.seen.clone();
+        }
+        self.at = Some(Instant::now());
+        self.seen = match lease.seen().await {
+            Ok(seen) => Some(seen),
+            Err(error) => {
+                tracing::debug!(%error, "Could not read the merge queue's landing lease");
                 None
             }
         };
-        self.note(state, &job.queue).await;
-        state
+        self.seen.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn stale_or_idle_queues_retry_without_waiting_for_work_or_spinning() {
+        let mut retry = Retry::default();
+        assert!(retry.due());
+        retry.attempted();
+        assert_eq!(retry.pause(Duration::from_secs(3600)), RETRY_AFTER);
+        assert_eq!(retry.pause(BUSY_POLL), BUSY_POLL);
+        tokio::time::advance(RETRY_AFTER - Duration::from_secs(1)).await;
+        assert!(!retry.due());
+        assert_eq!(retry.pause(BUSY_POLL), Duration::from_secs(1));
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(retry.due());
     }
 }

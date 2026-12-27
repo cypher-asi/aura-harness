@@ -32,7 +32,17 @@ impl Intent {
 
 pub(super) struct Slot {
     path: PathBuf,
-    _lock: std::fs::File,
+    lock: std::fs::File,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        // Git children may briefly inherit the descriptor across fork.
+        // Unlock now so a competing session can acquire it immediately.
+        if let Err(error) = self.lock.unlock() {
+            tracing::warn!(%error, "Could not unlock the desktop handoff");
+        }
+    }
 }
 
 impl Slot {
@@ -51,7 +61,7 @@ impl Slot {
             .await;
         file.try_lock()
             .map_err(|e| format!("cannot lock desktop handoff; retry: {e}"))?;
-        Ok(Self { path, _lock: file })
+        Ok(Self { path, lock: file })
     }
 
     async fn save(&self, intent: &Intent) -> Result<(), String> {

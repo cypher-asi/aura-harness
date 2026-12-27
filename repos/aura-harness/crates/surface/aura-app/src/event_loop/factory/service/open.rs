@@ -11,24 +11,43 @@ use aura_exec_merge_queue::{
 use std::sync::Arc;
 use tracing::info;
 
+/// A desktop opens only existing journals. Cloud hubs must also discover
+/// incumbents in freshly materialized GitHub checkouts.
+pub(super) async fn should_open(repo: &RepoPaths, cloud_hub: bool) -> bool {
+    super::has_queue_file(repo).await
+        || (cloud_hub
+            && aura_exec_merge_queue::forge::origin_slug(&repo.top)
+                .await
+                .is_some())
+}
+
 /// Open the queue of `repo`, whose `origin` has the key `origin`, with its
 /// integrator: through its PRs and its cloud runner when it is on
 /// GitHub. Also the forge, for its scan.
 pub(super) async fn open_queue(
     repo: RepoPaths,
     origin: Option<String>,
+    cloud_hub: bool,
 ) -> Result<(Arc<RepoQueue>, Option<Arc<GhForge>>), String> {
     // A repo whose `origin/HEAD` is missing learns its default branch,
     // so a `master` repo merges into `master` with nothing set.
-    aura_exec_merge_queue::learn_remote_default(&repo.top).await;
+    if !cloud_hub {
+        aura_exec_merge_queue::learn_remote_default(&repo.top).await;
+    }
     let forge = forge_of(&repo.top).await;
     // A cloud runner lands a repo on GitHub; any other lands here.
     let runner = match &forge {
-        Some(forge) => {
-            super::super::runner::RunnerHook::from_env(&repo, Arc::clone(forge) as _).await
+        Some(forge) => Some(
+            super::super::runner::RunnerHook::from_env(&repo, Arc::clone(forge), cloud_hub).await,
+        ),
+        None if cloud_hub => {
+            return Err("A cloud queue needs a GitHub origin and a managed runner.".into());
         }
         None => None,
     };
+    // The hook uses the repository slug and signed grant. A cloud
+    // follower must not install a desktop forge on its integrator.
+    let forge = forge.filter(|_| !cloud_hub);
     let build = {
         let (repo, forge) = (repo.clone(), forge.clone());
         let lease = runner.as_ref().map(|runner| runner.lease());
@@ -52,10 +71,13 @@ pub(super) async fn open_queue(
     };
     let follower = Arc::new(TargetFollower::new(repo.top.clone(), build).await);
     let integrator: Arc<dyn aura_exec_merge_queue::Integrator> = follower.clone();
-    let queue = MergeQueue::open(repo.clone(), integrator, Limits::default())
-        .await
-        .map_err(|e| e.to_string())?;
-    info!(repo = %repo.top.display(), target = %follower.target(), "Merge queue opened");
+    let queue = if cloud_hub {
+        MergeQueue::open_follower(repo, integrator, Limits::default()).await
+    } else {
+        MergeQueue::open(repo, integrator, Limits::default()).await
+    }
+    .map_err(|e| e.to_string())?;
+    info!(repo = %queue.repo().top.display(), target = %follower.target(), "Merge queue opened");
     let repo_queue = Arc::new(RepoQueue {
         queue,
         follower,
@@ -64,3 +86,6 @@ pub(super) async fn open_queue(
     });
     Ok((repo_queue, forge))
 }
+
+#[cfg(test)]
+mod tests;

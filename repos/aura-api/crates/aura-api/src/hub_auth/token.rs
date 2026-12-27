@@ -38,6 +38,8 @@ pub mod scopes {
     pub const COORDINATOR: &str = "hub:coordinator";
     /// Launch and reclaim the owner's agents (never granted by default).
     pub const AGENT_LAUNCH: &str = "hub:agent-launch";
+    /// Follow and submit to the current enrolled queue owner. Opt-in only.
+    pub const RUNNER_FOLLOW: &str = "hub:runner-follow";
     /// One-repository GitHub installation tokens and the user's GitHub
     /// link (`/v1/github/token`, `/v1/github/connections`).
     pub const GITHUB: &str = "hub:github";

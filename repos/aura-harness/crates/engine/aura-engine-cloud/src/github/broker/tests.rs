@@ -9,6 +9,7 @@ struct FakeBroker {
     /// repository, id 17, with `statuses` as given.
     mint: Mutex<Result<bool, BrokerError>>,
     full_name: Mutex<Option<String>>,
+    overprivileged: Mutex<bool>,
 }
 
 impl FakeBroker {
@@ -22,6 +23,7 @@ impl FakeBroker {
             })),
             mint: Mutex::new(Ok(true)),
             full_name: Mutex::new(None),
+            overprivileged: Mutex::new(false),
         })
     }
 
@@ -47,7 +49,7 @@ impl TokenBroker for FakeBroker {
             expires_at_ms: 1_893_456_000_000,
             repository_id: 17,
             full_name: full_name.unwrap_or_else(|| ask.repo.full_name()),
-            workflows: ask.access == BrokerAccess::Land,
+            workflows: ask.access == BrokerAccess::Land || *self.overprivileged.lock(),
             statuses: statuses && ask.access == BrokerAccess::Land,
         })
     }
@@ -247,4 +249,17 @@ async fn identity_is_cached_after_success() {
         matches!(invalid, Err(GithubError::InvalidResponse { .. })),
         "{invalid:?}"
     );
+}
+
+#[tokio::test]
+async fn an_overprivileged_grant_never_reaches_the_cloud_hub() {
+    let broker = FakeBroker::new();
+    *broker.overprivileged.lock() = true;
+    let tokens = tokens(&broker);
+    for result in [
+        tokens.mint_read(&repo(), Some(17)).await,
+        tokens.mint_id(&repo(), 17).await,
+    ] {
+        assert!(matches!(result, Err(GithubError::InvalidResponse { .. })));
+    }
 }

@@ -11,7 +11,7 @@ use aura_exec_merge_queue::{
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::OwnedMutexGuard;
 
@@ -27,10 +27,10 @@ pub(super) struct Journal {
 }
 
 impl ManagedRunner {
-    fn spec(&self) -> RunnerSpec {
+    fn spec(&self, workspace: &Path) -> RunnerSpec {
         RunnerSpec {
-            repo: "/workspace/queue/repo".into(),
-            work: "/workspace/queue/work".into(),
+            repo: workspace.join("queue/repo"),
+            work: workspace.join("queue/work"),
             remote: "origin".into(),
             owner: format!("runner:{}", self.name),
             repository_id: Some(self.repository_id),
@@ -125,8 +125,15 @@ fn require_live(record: Option<LeaseRecord>, owner: &str, epoch: u64) -> ApiResu
     Ok(())
 }
 
-async fn destination(identity: &ManagedRunner) -> ApiResult<(RunnerSpec, RepoPaths, GhForge)> {
-    let spec = identity.spec();
+async fn destination(
+    identity: &ManagedRunner,
+    image: &Path,
+) -> ApiResult<(RunnerSpec, RepoPaths, GhForge)> {
+    // Git reports the physical .git directory even when the clone was
+    // created through /workspace. Resolve only the trusted image alias,
+    // never a link supplied inside the checkout or its queue directory.
+    let workspace = super::super::image_workspace(image).await;
+    let spec = identity.spec(&workspace);
     let repo = RepoPaths::of(&spec.repo).await.map_err(internal)?;
     if repo.top != spec.repo
         || repo.common != spec.repo.join(".git")
@@ -163,7 +170,7 @@ pub(super) async fn stage(
     let next = epoch
         .checked_add(1)
         .ok_or_else(|| bad("lease epoch overflow"))?;
-    let (spec, repo, forge) = destination(identity).await?;
+    let (spec, repo, forge) = destination(identity, Path::new("/")).await?;
     let times = LeaseTimes::default();
     let lease = RemoteLease::new(spec.repo.clone(), &spec.remote, &spec.owner, times);
     let owner = journal.owner.clone();
@@ -213,6 +220,9 @@ pub(super) async fn stage(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(unix)]
+    mod checkout;
 
     #[test]
     fn staging_requires_a_live_matching_hub_not_the_takeover_skew_margin() {

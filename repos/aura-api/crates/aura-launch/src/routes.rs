@@ -207,11 +207,29 @@ async fn run<B: Backend>(
             phases::start(env, &session.caller, &prerequisites, &request).await
         }
         Action::View => phases::view(env, id).await,
-        Action::Advance => phases::advance(env, id, &parse::<AdvanceRequest>(body)?, owner).await,
+        Action::Advance => {
+            phases::advance(
+                env,
+                &session.caller,
+                id,
+                &parse::<AdvanceRequest>(body)?,
+                owner,
+            )
+            .await
+        }
         Action::Ready => phases::mark_ready(env, id, &parse::<ReadyRequest>(body)?, owner).await,
         Action::Enroll => phases::enroll(env, id, &parse::<EnrollRequest>(body)?, owner).await,
         Action::Sleep => phases::sleep(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
-        Action::Wake => phases::wake(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
+        Action::Wake => {
+            phases::wake(
+                env,
+                &session.caller,
+                id,
+                &parse::<LifecycleRequest>(body)?,
+                owner,
+            )
+            .await
+        }
         Action::Claim => phases::reclaim(env, &parse::<ClaimRequest>(body)?, owner).await,
         Action::Cancel => phases::cancel(env, id, owner).await,
     }

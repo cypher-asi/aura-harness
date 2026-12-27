@@ -25,7 +25,9 @@ stateDiagram-v2
     sync --> probe
     probe --> ready
     ready --> sleeping: sleep
-    sleeping --> ready: wake
+    sleeping --> waking: wake
+    waking --> ready: healthy node
+    waking --> sleeping: sleep, timeout or refusal
     authorize --> refused
     preflight --> refused
     reserve --> refused
@@ -50,9 +52,10 @@ clean. `failed` means a reservation or a VM existed and both are now
 confirmed gone. A launch only reaches `failed` through `cleanup`.
 
 The server phases (authorize to secure) run inside `start` and `advance`
-requests in aura-api. The client phases (register, sync, probe) run in the
-desktop hub after the server says `ready_server`. Sleep, wake and cleanup
-are server phases the client asks for.
+requests in aura-api. The serving hub can be remote or on a desktop.
+The diagram shows the target client ordering for B9. The current ordering
+is described under [Client phases](#client-phases). Sleep, wake and
+cleanup run on the server at the hub's request.
 
 ## Rules every phase follows
 
@@ -61,18 +64,22 @@ are server phases the client asks for.
   there, it records success and moves on. This is what makes a re-run after
   a lost reply or a killed function safe.
 - **One record write per phase.** A phase ends with one compare-and-swap on
-  the launch row: `phase = current AND lease = mine`. A lost swap means
-  another request owns the launch; the phase returns the row as it is.
+  the launch row. The expected phase and active lease must match. On a
+  lost write the driver reads back the current state. Operations such as
+  claim renewal that require proof of a new write fail closed.
 - **Bounded time.** Every provider or node call has its own timeout, listed
   per phase. An advance starts a phase only if that phase's worst case fits
   in the request's remaining budget (20 s to start new work, 55 s hard).
 - **Failures are built where they happen.** A phase returns
   `LaunchFailure { phase, code, message, next, cleanup }`; nothing is
   translated afterwards.
-- **Only this launch's machine is touched.** Every provider mutation names
-  the instance id recorded at `create`, and checks the VM carries this
-  launch's `aura.generation` label first. Name alone never authorizes a
-  mutation.
+- **Verify machine identity.** The API checks privacy, isolation, name
+  and immutable provider ID before accepting a VM. The launch matches
+  user, role, managed image, owner, install, agent, release, build, commit
+  and generation against the reservation. The store rejects a change of
+  instance ID once recorded. A worker resuming node, plans, claim or secure
+  without a boot observation in this request rechecks the live VM and
+  domain with a five-second read inside the phase budget.
 - **Secrets stay out of records and logs.** The record holds hashes
   (node token, recovery secret); provider text never reaches a message.
 - **Unanswered calls are tried again, refusals are not.** A provider call
@@ -80,9 +87,10 @@ are server phases the client asks for.
   phase answers `pending` (`retry_after: 2`) and the next advance looks
   again; after 3 unanswered calls in a row the phase fails. A refusal
   (`PermissionDenied`, `ResourceExhausted`, ...) fails the phase at once.
-- **The lease outlives any phase.** An advance takes a 60 s lease and
-  renews it before each phase, so no phase runs past its lease; a request
-  whose lease ran out can no longer write.
+- **One lease per bounded request.** The API acts on the current row
+  returned by lease acquisition. It takes one 60 s lease for the entire
+  advance, releases it on success and error, and rejects expired writes.
+  If the request dies before release, the lease expires on its own.
 
 Built in `repos/aura-api/crates/aura-launch/src/phases/` (B4): `start`
 runs authorize, preflight and reserve; `advance` runs the rest under the
@@ -102,7 +110,7 @@ store functions in `aura-db/src/launches.rs`):
 | `node_token_hash` | reserve | BLAKE3 of the client's node token. |
 | `instance` | create | The provider's immutable instance id; never cleared. |
 | `phase`, `state` | every phase | `phase` is the next phase to run, or the last one run once the launch stopped; `state` is `running`, `pending`, `ready_server`, `ready`, `sleeping`, `cleanup_pending`, `failed` or `refused`. |
-| `lease_owner`, `lease_until_ms` | every advance | The 60 s phase lease, renewed before each phase, in ms of the caller's clock. Giving it back clears the owner and keeps the time, which dates the launch's last activity for the sweeper. |
+| `lease_owner`, `lease_until_ms` | every advance | One 60 s lease covers the request. Times use the caller's clock in ms. Giving it back clears the owner and keeps the time, which dates the launch's last activity for the sweeper. |
 | `body` (JSON text) | every phase | Written by aura-api, never a secret: the pinned release (build, commit, sha256, snapshot), the plan's provider, phase progress (boot start, domain, claim answer, secure sub-steps), the `LaunchFailure` the user saw, and each cleanup step and whether it is confirmed. |
 | `created_at`, `updated_at` | store | Timestamps. |
 
@@ -118,15 +126,16 @@ stated. Timeouts are per call.
 
 ### 1. authorize
 
-- **Owner:** `phases/authorize.rs`; aura-api supplies the caller through
-  `routes/launch/mod.rs`.
-- **Inputs:** ZID caller (fresh sign-in, under 10 minutes), tenant from
-  `accounts.find`, the tenant's `vm_slot_grants` rows (any grant, written
-  only by an operator, authorizes; a grant is never a count of machines),
-  else the GitHub project writer check
-  (today `vms.rs::writer`). No environment setting authorizes an account.
-- **Outputs:** an `Authorized { tenant, owner }` value; no writes.
-- **Idempotency:** pure read.
+- **Owner** is `phases/authorize.rs`. The API resolves the caller in
+  `routes/launch/` for every request.
+- **Identity** requires a ZID sign-in under ten minutes old for device
+  spending or a current signed hub grant with `hub:agent-launch`. The API
+  checks the live grant, tenant, key and private hub on delegated requests.
+- **VM spending** requires an operator-issued slot grant or write access
+  to the linked GitHub project. The API checks at reservation, again on
+  an advance that can allocate a VM, and on wake. On advance, the leased
+  record decides whether creation is possible. Polling an allocated VM,
+  sleep and cleanup can continue after spending permission expires.
 - **On failure:** `SIGN_IN_REQUIRED` (`next: sign_in`), `ACCESS_DENIED`
   naming which rule refused (no slot grant and not a writer of the linked
   project, or no grant and no GitHub link), `ACCESS_UNAVAILABLE` when the
@@ -161,10 +170,10 @@ stated. Timeouts are per call.
   launch is dated at reserve (`lease_until_ms`, no owner), so another
   member's start does not sweep it until it has been idle for
   `ABANDONED_MS`.
-- **Idempotency:** the idempotency key returns the existing launch. A
-  second open launch for the same member returns that launch rather than
-  making another. The unique constraints of migration 0011 still fence
-  ordinals and members across tenants.
+- **Idempotency.** A retry uses the same key and node token. Both lookup
+  and a racing reservation can return an existing launch. The member,
+  install, plan choice and token hash must match before the client can
+  resume it. An unrelated attempt cannot take ownership by member name.
 - **Legacy rows without a member** (machines reserved before members
   were recorded) are identified by their machine's `aura.agent` label,
   read only and never adopted: the requesting member's own is
@@ -194,9 +203,10 @@ stated. Timeouts are per call.
   owner, install, agent, release, build, commit, generation, plan binding),
   size `2x8`, snapshot.
 - **Outputs:** `instance` in the record.
-- **Idempotency:** first `get` the name. Our generation label: adopt it and
-  record its instance (a previous advance created it and died). No VM:
-  create from the snapshot. Any other VM: `SLOT_CONFLICT`. Timeout 30 s.
+- **Retries** first look up the machine by name. A matching allocation
+  can be adopted after an interrupted create. A conflicting identity
+  returns `SLOT_CONFLICT`. Only an absent VM permits a create from the
+  snapshot, with a 30-second timeout.
 - **On failure:** `PROVIDER_REFUSED` (permission, quota, bad request, with
   the provider's status code name), `PROVIDER_UNAVAILABLE` (timeout,
   transport). A create whose result is unknown is followed by the `get`
@@ -283,19 +293,21 @@ stated. Timeouts are per call.
 
 ## Client phases
 
-Owner paths are in `repos/aura-harness/crates/engine/aura-engine-cloud/src/launch/`.
-They run after `ready_server`, each as one boot journal stage.
+The current driver lives in `aura-engine-cloud/src/managed/launch/`.
+It uses one bounded loop for start, advance, ready and cancellation.
+Each loop stops after ten minutes, 240 calls or three consecutive missing
+replies. Requests keep the original key or launch ID. A typed refusal ends
+the loop immediately. A response naming a different launch is invalid.
 
-As built in B6, the client driver lives in `managed/launch/` and replaces
-only the old select and bootstrap: once the launch is `ready_server` it
-returns the same validated `BootstrappedAgent`, and register, sync and the
-probe run in the managed placement that runs them today
-(`fleet/managed_start.rs`, `hub/place/managed.rs`), then `ready` is sent.
-Moving them into `launch/` as below is left to B9, when the old path that
-shares them is deleted. Until then `ready` carries the release commit the
-machine runs (`aura.commit`), not the workspace commit the probe prints.
-A failed probe drops the machine as today, which for a launched machine
-is `DELETE` on its launch, advanced until cleanup confirms it gone.
+The hub verifies its token with an advance even if an older server
+returned a ready machine on start. It checks the machine receipt, probes
+the node and selected model, and sends `ready` with the release commit.
+If acknowledgements are lost, it reads the same launch by ID. Only a
+confirmed matching `ready` allows publication. An ambiguous result retains
+the VM for reconciliation. Dropping the start before publication cancels
+only its verified allocation. Workspace seeding follows publication.
+The target B9 phases below move that seeding and the shell probe into
+the driver.
 
 ### 10. register (hub registration)
 
@@ -334,31 +346,25 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
 
 ### 13. sleep and wake
 
-- **Owner:** `phases/sleep.rs`, `phases/wake.rs`.
-- **Inputs:** launch id (or, for a legacy row, its machine name).
-- **Sleep:** provider hibernate; already hibernated is success.
-- **Wake:** provider start, then the `boot` and `node` checks. A node that
-  answers health keeps its claim (hibernation keeps memory). A node that
-  does not (the VM restarted) is started again and re-claimed with the
-  client's token for launch records; legacy rows report
-  `NODE_UNREACHABLE` instead, because they are never re-claimed.
-- **On failure:** sleep and wake never destroy anything. The VM and its
-  reservation are kept and the failure is reported with `next: retry`.
-- **As built (B7):** `phases/lifecycle.rs`, served as `POST
-  .../{id}/sleep` and `.../wake`. Both act only on the instance the launch
-  recorded, found under its name with its generation. A wake answers
-  `pending` (phase `wake`) and the client advances it until the node
-  answers `/health`, within 3 minutes; a wake that fails or times out
-  leaves the launch `sleeping` with the failure attached. A node that does
-  not answer is not re-claimed in B7: that waits for the client phases to
-  join the driver (B9). Legacy rows still sleep and wake through
-  `/v1/cloud/vms` as today, and so does a launched machine the client did
-  not launch in this run of the app; both paths share the reservation.
+The API serves `POST .../{id}/sleep` and `.../wake` in
+`phases/lifecycle.rs`. Both require exclusive ownership of the launch.
+A competing power change or claim returns a retryable error. Each power
+request reads the current instance before acting. An explicit sleep can
+supersede a pending wake, even if the launch still records an older sleep.
+
+Wake records `pending` in phase `wake`. The client advances that launch
+until the node answers its health check, with a three-minute server
+deadline. After a lost wake response, the client reads the same launch once
+and resumes only a pending wake. It never repeats the power request.
+Failure leaves the machine and reservation in place with the reason
+recorded. An app that did not launch the machine in this session uses
+`/v1/cloud/vms` for power operations on the same reservation.
 
 ### 13a. claim again
 
 - **Owner:** `phases/lifecycle.rs::reclaim`, served as `POST
-  /v1/cloud/launches/claim` with `{protocol, agent, node_token}`.
+  /v1/cloud/launches/claim` with
+  `{protocol, agent, expected_generation, node_token}`.
 - **Why:** the app keeps a node's token in memory only, and a managed slot
   gives it no shell to run the node's claim command. Without this, an app
   that restarted, or whose claim ran out, holds no token the node takes and
@@ -369,11 +375,17 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   draws. The token goes to the node and is never recorded; the hash the
   launch started with stays, since a wake's advance still carries that
   token.
-- **Checks:** the provider has the recorded instance under the launch's
-  name with its generation, and it is running. A launch recorded `sleeping`
-  whose machine is up is claimed too: a restarted app wakes a machine
-  through `/v1/cloud/vms`, which leaves the launch as it was. The node's
-  answer is checked as in phase 8 and replaces the recorded one.
+- **Checks.** The current hub sends the 64-hex generation from the
+  machine it knows. The server verifies it under lease before rotating a
+  token. Recovery during a pending wake requires the generation and a
+  successful health check and claim. This lets a restarted hub finish a
+  wake after losing the original token. Older clients may omit generation
+  only for an already placed machine outside a pending wake. The hub
+  checks the domain, immutable labels, node identity and pinned build.
+  The provider must have the recorded instance and generation running. A
+  restarted app may have woken a machine through `/v1/cloud/vms` while
+  its launch still says `sleeping`. The server accepts this machine,
+  validates the node's answer as in phase 8 and records it.
 - **On failure:** nothing is destroyed or changed. `LAUNCH_NOT_FOUND` for a
   member with no launched machine, `SLOT_CONFLICT` for a machine that is
   not the launch's, `NODE_UNREACHABLE` when it is not running or its node
@@ -395,22 +407,24 @@ is `DELETE` on its launch, advanced until cleanup confirms it gone.
   mark the launch `failed`.
 - **Idempotency:** a confirmed step is skipped; destroy of an absent
   instance is success.
-- **On failure:** the launch stays `cleanup_pending`, with `CLEANUP_PENDING`
-  naming what remains ("VM `<name>` still exists", "reservation not yet
-  released"). It is retried by the next advance or list for that tenant and
-  by the client's driver with backoff (30 s, doubling, up to 1 h), and
-  never becomes "uncertain". The original failure stays the headline; the
-  cleanup state is attached to it.
+- **On failure.** The launch stays `cleanup_pending`. The server names
+  outstanding steps and requests another check in 30 seconds. A caller
+  cancelling a launch repeats `DELETE` on the same ID. This prevents an
+  accidental advance of an earlier phase while a different request holds
+  the lease. A failure during launch retains its cause and cleanup state.
 - **Never:** destroy a legacy row's VM unless the user asked to destroy
   that machine, or destroy a VM without this launch's generation label.
-- **The sweeper, as built (B7):** `phases/sweep.rs`. aura-api has no
-  background process on its hosting, so the sweep runs at the start of a
-  caller's own launch, for that tenant, at most two launches per start and
-  within half the start budget. It cleans launches that are `running`,
-  `pending` or `cleanup_pending` and idle for 10 minutes, except the
-  requesting member's own (the start resumes it) and a wake. It never
-  touches a launch that reached `ready_server`, whose client may have
-  published the machine, and never a legacy row, which has no launch.
+- **The sweeper runs on a tenant's own start.** It selects up to two
+  candidates and starts cleanup only during the first ten seconds. Lease
+  acquisition atomically rechecks the 10-minute inactivity cutoff. Fresh
+  progress invalidates a prior selection. Under lease the sweeper only
+  acts on `running`, `pending` or `cleanup_pending` launches. It skips
+  wake operations and legacy rows. A launch in `ready_server` may already
+  have a client using its machine. Normal sweeps skip the requesting
+  member. If a restarted client lost its token and uses a fresh key, the
+  same cutoff and lease checks can retire that member's unpublished
+  attempt. A matching retry always resumes. The entire start request,
+  including legacy reads and cleanup, has a 55-second budget.
 - **A launch whose reservation is gone** (the old path destroyed its
   machine) is closed by the member's next start, recorded `failed` with
   nothing left, so the start makes a new launch instead of resuming a
@@ -423,15 +437,17 @@ whose worst case would pass 55 s:
 
 | Phase | Worst case |
 |-------|-----------:|
-| create | 30 s |
+| create (lookup + create) | 35 s |
 | boot (one poll) | 5 s |
 | node (health + start) | 23 s |
 | plans | 10 s |
 | claim | 5 s |
 | secure (four calls) | 20 s |
+| wake (lookup + node health) | 20 s |
+| cleanup (plan removal, lookup, destroy, verification) | 40 s |
 
-The rule is: start a phase only when the request has used less than 20 s
-**and** the time used plus the phase's worst case stays under 55 s. A
-request at 19 s still starts `create` (19 + 30 = 49 s); a request at 21 s
-starts nothing and returns `pending` with `retry_after: 0`. Vercel's 60 s
-limit is never reached. A typical launch takes three to five advances.
+At 19 s the driver can still start create (19 + 35 = 54 s). It must
+defer cleanup (19 + 40 = 59 s). At 20 s it starts no new phase. The next
+request resumes from the committed row with `retry_after` set to zero.
+One lease covers this whole sequence. Its expiry also fences a late write
+if the transport or store stalls.

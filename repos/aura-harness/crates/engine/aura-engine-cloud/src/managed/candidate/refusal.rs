@@ -64,6 +64,11 @@ fn advice(status: u16, error: Option<&Envelope>) -> &'static str {
         None => ("", None),
     };
     match (status, code) {
+        (403, "INSUFFICIENT_SCOPE") => "INSUFFICIENT_SCOPE. Select Cloud again on a signed-in device to refresh the hub’s access.",
+        (401, "HUB_GRANT_NOT_LIVE") => "HUB_GRANT_NOT_LIVE. Check whether the cloud hub grant expired or was revoked before renewing access.",
+        (401, "HUB_UNAUTHORIZED") => "HUB_UNAUTHORIZED. Verify the current hub key, registration and clock.",
+        (409, "CLOUD_ORG_SHARED") => "CLOUD_ORG_SHARED. Check that the cloud hub has a private machine.",
+        (409, "COORDINATOR_REFUSED") => "COORDINATOR_REFUSED. Verify that the registered cloud hub is active, awake and authorized.",
         (403, "FLEET_REFUSED") => fleet(reason),
         (401, "FRESH_SIGN_IN_REQUIRED") => "ZID: FRESH_SIGN_IN_REQUIRED. Use /login for ZID, then switch within 10 minutes.",
         (401, "UNAUTHORIZED") => "ZID: UNAUTHORIZED. Check your account and sign in again with /login.",
@@ -105,7 +110,7 @@ impl ManagedProvider {
         operation: &str,
     ) -> CloudError {
         let status = response.status().as_u16();
-        let error = if matches!(status, 401 | 403 | 500 | 503) {
+        let error = if matches!(status, 401 | 403 | 409 | 500 | 503) {
             self.read_json::<Envelope>("refusal", response, MAX_REFUSAL_BYTES)
                 .await
                 .ok()

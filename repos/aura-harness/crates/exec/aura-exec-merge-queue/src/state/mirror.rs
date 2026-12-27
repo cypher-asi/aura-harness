@@ -83,27 +83,21 @@ impl QueueState {
         changed
     }
 
-    /// The entry here `theirs` is: the same id of the same branch, else
-    /// the same push, else the branch's waiting entry when it waits too.
+    /// A push's branch and head survive a disconnect. Its provisional id
+    /// may also name an older run which started before the hub caught up.
     fn match_of(&self, theirs: &MergeEntry) -> Option<usize> {
-        let same_id = self
+        let same_push = self
             .entries
             .iter()
-            .position(|entry| entry.id == theirs.id && entry.branch == theirs.branch);
-        let same_push = || {
-            self.entries
-                .iter()
-                .rposition(|entry| entry.branch == theirs.branch && entry.head == theirs.head)
-        };
-        if let Some(at) = same_id.or_else(same_push) {
-            return Some(at);
-        }
-        if theirs.status != MergeStatus::Queued {
-            return None;
-        }
-        self.entries
-            .iter()
-            .rposition(|entry| entry.branch == theirs.branch && entry.status == MergeStatus::Queued)
+            .rposition(|entry| entry.branch == theirs.branch && entry.head == theirs.head);
+        same_push.or_else(|| {
+            self.entries.iter().rposition(|entry| {
+                entry.branch == theirs.branch
+                    && entry.status == MergeStatus::Queued
+                    && (theirs.status == MergeStatus::Queued
+                        || (entry.id == theirs.id && !is_newer_push(entry, theirs)))
+            })
+        })
     }
 
     /// Make the entry at `at` the runner's record `theirs`,
@@ -299,13 +293,13 @@ impl QueueState {
     }
 }
 
-/// Whether `ours` waits at a head pushed no earlier than the one `theirs`
-/// waits at: a push the runner is yet to get, sent on by the next poll.
+/// Compare push times. A run starting or finishing can update the older
+/// head after the hub has queued the newer one.
 fn is_newer_push(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
     ours.status == MergeStatus::Queued
-        && theirs.status == MergeStatus::Queued
         && ours.head != theirs.head
-        && ours.waiting_since() >= theirs.waiting_since()
+        && ours.pushed_at.unwrap_or(ours.enqueued_at)
+            >= theirs.pushed_at.unwrap_or(theirs.enqueued_at)
 }
 
 /// Whether `ours`, a failure of a run on the runner, was queued again

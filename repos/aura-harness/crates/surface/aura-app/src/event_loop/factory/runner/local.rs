@@ -11,7 +11,6 @@
 //!   the gate opens ([`RunnerHook::open_gate`]), and only once; after a
 //!   return to the cloud it stays, its gate shut, landing nothing.
 use super::{cloud, host, lock, status, RunnerHook};
-use std::path::Path;
 use std::sync::atomic::Ordering;
 
 pub(super) const FILE: &str = "merge-queue.local";
@@ -55,6 +54,9 @@ impl RunnerHook {
 
 impl RunnerHook {
     pub(super) async fn stop(&self) -> String {
+        if self.follower {
+            return "Only the controlling desktop can stop this runner.".into();
+        }
         self.stop_generation.fetch_add(1, Ordering::SeqCst);
         let _operation = self.operation.lock().await;
         let _slot = match self.replace_intent().await {
@@ -80,7 +82,7 @@ impl RunnerHook {
                 slot.take();
             }
         }
-        let dir = self.ladder_path.parent().unwrap_or_else(|| Path::new("."));
+        let dir = &self.queue_dir;
         let saved =
             std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), b"local\n"));
         // Cancel even a runner still starting; a late answer cannot close the gate.

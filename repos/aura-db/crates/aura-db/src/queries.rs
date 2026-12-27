@@ -124,6 +124,10 @@ pub(crate) const KEYED_DIGESTS: &str = "SELECT row_key, digest FROM keyed_rows \
 pub(crate) const KEYED_ROWS: &str = "SELECT row_key, digest, body FROM keyed_rows \
      WHERE org_id = $1 AND writer_id = $2 AND kind = $3 ORDER BY row_key";
 
+/// Lock an existing row across a conditional read and replacement.
+pub(crate) const LOCK_KEYED: &str = "SELECT body FROM keyed_rows \
+     WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND row_key = $4 FOR UPDATE";
+
 /// Put rows of one kind for one writer, replacing those with the same key.
 pub(crate) const PUT_KEYED: &str = "INSERT INTO keyed_rows \
      (org_id, user_id, writer_id, kind, row_key, digest, body) \
@@ -359,6 +363,7 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("SCAN", SCAN),
     ("KEYED_DIGESTS", KEYED_DIGESTS),
     ("KEYED_ROWS", KEYED_ROWS),
+    ("LOCK_KEYED", LOCK_KEYED),
     ("PUT_KEYED", PUT_KEYED),
     ("DELETE_KEYED", DELETE_KEYED),
     ("BLOB_CHUNK_IDS", BLOB_CHUNK_IDS),

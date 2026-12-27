@@ -73,6 +73,16 @@ impl CloudHubs for AuraApiHubs {
             .map_err(|err| step_error(&err))
     }
 
+    async fn orchestrate(&self, hub_id: &str) -> Result<(), String> {
+        let token = self.token().await.map_err(|err| err.to_string())?;
+        self.api(aura_hub_client::TIMEOUT)
+            .map_err(|err| err.to_string())?
+            .ensure_orchestration(&token, hub_id)
+            .await
+            .map(|_| ())
+            .map_err(|err| explain(&err))
+    }
+
     async fn sleep(&self) -> Result<Option<CloudHubView>, StepError> {
         let token = self.token().await?;
         match self

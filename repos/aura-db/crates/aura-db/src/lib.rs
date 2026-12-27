@@ -44,8 +44,9 @@ mod blobs;
 mod codes;
 mod launches;
 pub use launches::{
-    find_launch, launch, launch_generations, lease_launch, open_launches, release_launch_lease,
-    reserve_launch, stale_launches, swap_launch, LaunchRow, LaunchSwap, NewLaunch, Reservation,
+    find_launch, launch, launch_generations, lease_launch, lease_launch_if_idle, open_launches,
+    release_launch_lease, reserve_launch, stale_launches, swap_launch, LaunchRow, LaunchSwap,
+    NewLaunch, Reservation,
 };
 mod config;
 mod error;
@@ -80,7 +81,7 @@ pub use pool::{check, connect, connect_lazy, migrate, migrate_through, ServerInf
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };
-pub use rows::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table};
+pub use rows::{delete_keyed, keyed_digests, keyed_rows, lock_keyed, put_keyed, KeyedRow, Table};
 pub use runner_slots::{runner_slots, AutomaticRunner, RunnerSlot};
 pub use signin::{ensure_personal_org, find_personal_org};
 pub use tenant::{members, org, Member, Org, Tenant, TenantTx};

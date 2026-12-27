@@ -123,6 +123,15 @@ impl fmt::Display for Owner {
 }
 
 impl Owner {
+    /// The already authenticated subject of a ZID session or delegated
+    /// receipt. Never treat a missing subject as a local identity.
+    #[must_use]
+    pub fn from_subject(subject: &str) -> Option<Self> {
+        (!subject.trim().is_empty()).then(|| Self::Zid {
+            user_id: subject.to_owned(),
+        })
+    }
+
     /// Whether the user signed in as `self` may manage a machine placed
     /// by `placed`: wake it, kill it, replace it, pull its work or send
     /// it work.
@@ -141,6 +150,17 @@ impl Owner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_subject_must_name_an_account() {
+        assert_eq!(Owner::from_subject(" "), None);
+        assert_eq!(
+            Owner::from_subject("one"),
+            Some(Owner::Zid {
+                user_id: "one".into()
+            })
+        );
+    }
 
     #[test]
     fn provider_ids_round_trip() {

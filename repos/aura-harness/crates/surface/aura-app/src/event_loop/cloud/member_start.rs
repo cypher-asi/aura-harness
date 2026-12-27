@@ -37,9 +37,9 @@ pub(super) enum Start {
 
 /// Start `agent`, a new member of a channel whose agents run in the
 /// cloud, on a cloud machine of its own before its first work, which
-/// waits in its queue meanwhile. Returns whether the start is under way;
-/// when it couldn't begin, the member failed ([`fail_cloud_start`]) and
-/// the work must not run. Its project's default placement stays as it
+/// waits in its queue meanwhile. Returns whether the start is under way.
+/// If it couldn't begin, the work waits for an explicit retry or the
+/// member fails. Its project's default placement stays as it
 /// is: the channel, not the project, puts it there.
 pub(in crate::event_loop) async fn start_in_cloud(
     state: &mut LoopState<'_>,
@@ -48,6 +48,9 @@ pub(in crate::event_loop) async fn start_in_cloud(
 ) -> bool {
     if !may_start(state, agent, cause).await {
         return false;
+    }
+    if cause == StartCause::Manual && state.cloud.needs_connection(agent).await {
+        return super::offline::reconnect(state, agent).await;
     }
     // The user asking for a start gives it its retries afresh.
     if cause == StartCause::User {
@@ -78,13 +81,10 @@ pub(in crate::event_loop) async fn start_in_cloud(
             }
             None => NO_PROJECT_FOLDER.to_string(),
         },
-        // Retrying before access is restored must not discard the assignment.
-        Err(why) if cause == StartCause::Manual => {
-            let failure = StartFailure {
-                why,
-                retry: StartRetry::Manual,
-            };
-            hold_failed_start(state, agent, &failure, Some(&console)).await;
+        // A disconnected cloud hub must retain the assignment, including
+        // on its first attempt. A premature Retry must also keep it.
+        Err(why) if state.hub.is_cloud_hub() || cause == StartCause::Manual => {
+            hold_access(state, agent, why, Some(&console)).await;
             return false;
         }
         Err(why) => why,
@@ -93,6 +93,19 @@ pub(in crate::event_loop) async fn start_in_cloud(
     // fixes: it fails as before.
     fail_cloud_start(state, agent, &why, Some(&console)).await;
     false
+}
+
+pub(super) async fn hold_access(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    why: String,
+    console: Option<&BootConsoleUi>,
+) {
+    let failure = StartFailure {
+        why,
+        retry: StartRetry::Manual,
+    };
+    hold_failed_start(state, agent, &failure, console).await;
 }
 
 /// What started `agent`'s start, as its boot's records say: `work`,

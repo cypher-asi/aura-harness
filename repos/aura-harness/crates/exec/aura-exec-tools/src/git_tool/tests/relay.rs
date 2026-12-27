@@ -173,3 +173,46 @@ async fn only_a_commit_the_project_has_is_published_and_only_to_an_origin() {
         .unwrap_err();
     assert!(matches!(err, GitToolError::NoOrigin), "{err:?}");
 }
+
+#[tokio::test]
+async fn a_cloud_grant_refuses_another_origin_or_an_extra_push_destination() {
+    use aura_exec_merge_queue::{credentials::GitToken, forge::RepoSlug};
+    if !git_available() {
+        return;
+    }
+    let (_dir, repo, _origin) = repo_with_bare_origin().await;
+    let url = "https://github.com/acme/project.git";
+    let grant = crate::git_tool::GithubGrant {
+        repo: RepoSlug::from_remote_url(url).unwrap(),
+        token: GitToken::new("ghs_dummy").unwrap(),
+    };
+    assert!(grant.verify_origin(&repo).await.is_err());
+    git(&repo, &["remote", "set-url", "origin", url]).await;
+    grant.verify_origin(&repo).await.expect("single origin");
+    git(&repo, &["remote", "set-url", "--push", "origin", url]).await;
+    git(
+        &repo,
+        &[
+            "remote",
+            "set-url",
+            "--add",
+            "--push",
+            "origin",
+            "https://github.com/acme/other.git",
+        ],
+    )
+    .await;
+    assert!(grant.verify_origin(&repo).await.is_err());
+    let head = git(&repo, &["rev-parse", "HEAD"]).await;
+    let error = grant
+        .publish(&repo, BRANCH, &head, policy())
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        GitToolError::InvalidArg { name: "origin", .. }
+    ));
+    assert!(!std::fs::read_to_string(repo.join(".git/config"))
+        .unwrap()
+        .contains("ghs_dummy"));
+}

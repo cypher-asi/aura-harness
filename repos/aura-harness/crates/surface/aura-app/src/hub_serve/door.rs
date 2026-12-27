@@ -266,7 +266,13 @@ impl Attached {
             return !matches!(message, Message::Close(_));
         };
         match decode::<ClientFrame>(&text) {
-            Ok(ClientFrame::Event { event }) if self.drives() => {
+            Ok(ClientFrame::Event { event }) => {
+                let Some(event) = crate::hub_client::session_event(event) else {
+                    return false;
+                };
+                if !self.drives() {
+                    return true;
+                }
                 // The wire already refuses these; checked again because
                 // nothing a client sends may start a process here.
                 if let Some(why) = refused_on_hub(&event) {
@@ -275,7 +281,6 @@ impl Attached {
                 }
                 self.door.events.send(event).await.is_ok()
             }
-            Ok(ClientFrame::Event { .. }) => true,
             Ok(ClientFrame::Token { token }) => {
                 self.token = token;
                 self.recheck(socket).await

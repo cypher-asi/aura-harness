@@ -174,6 +174,7 @@ async fn a_running_hub_still_gets_an_activation_request() {
     )
     .await;
     assert_eq!(*hubs.calls.lock(), (1, 1), "one make, answered ready");
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
 }
 
 #[tokio::test]
@@ -188,7 +189,7 @@ async fn a_missing_release_is_reported_without_retrying() {
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "wasn't made").await;
+    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
     assert!(done.contains(why), "{done}");
     assert_eq!(hubs.makes(), 1);
 }
@@ -222,9 +223,9 @@ async fn a_failed_make_is_said_in_the_chat() {
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "wasn't made").await;
+    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
     assert!(
-        done.starts_with("Your cloud hub wasn't made: the hub's checks failed.")
+        done.starts_with("Cloud activation failed. the hub's checks failed.")
             && done.contains("aura cloud activate"),
         "{done}"
     );
@@ -242,7 +243,7 @@ async fn aura_apis_refusal_is_said_in_the_chat() {
     with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
-    let done = said(&mut commands, coordinator, "wasn't made").await;
+    let done = said(&mut commands, coordinator, "Cloud activation failed").await;
     assert!(done.contains("TOO_MANY_HUBS"), "{done}");
     assert_eq!(hubs.makes(), 1);
 }
@@ -301,4 +302,75 @@ async fn signed_out_the_flip_is_refused() {
     assert_eq!(made.load(Ordering::SeqCst), 0);
     assert_eq!(*hubs.calls.lock(), (0, 0));
     assert!(!state.cloud.is_moving(coordinator));
+}
+
+#[tokio::test]
+async fn a_failed_coordinator_recall_keeps_the_hub_awake() {
+    let (fixture, _commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let coordinator = coordinator(&fixture, dir.path()).await;
+    let (hub, _provider) = super::cancelled_starts::hub_placing(coordinator, dir.path()).await;
+    let hubs = making();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    state.cloud = cloud::CloudState::with_hub(hub);
+    let made = with_hubs(&state, &hubs);
+    let mut ended = state.cloud.take_ended();
+    flip(&mut state, coordinator, PlacementView::Local).await;
+    assert_eq!(made.load(Ordering::SeqCst), 0, "no sleep before recall");
+    let move_end = tokio::time::timeout(Duration::from_secs(10), ended.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    cloud::handle_ended(&mut state, move_end).await;
+    assert!(state.cloud.is_cloud(coordinator));
+    assert_eq!(made.load(Ordering::SeqCst), 0);
+    assert_eq!(*hubs.sleeps.lock(), 0);
+}
+
+#[tokio::test]
+async fn concurrent_returns_sleep_only_after_the_last_coordinator_is_home() {
+    let (fixture, mut commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let first = coordinator(&fixture, dir.path()).await;
+    let second = channels::create_channel(
+        &fixture.hub,
+        NewChannel {
+            slug: "docs".into(),
+            title: "Documentation".into(),
+            ..NewChannel::default()
+        },
+    )
+    .await
+    .unwrap()
+    .coordinator;
+    let hubs = making();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let made = with_hubs(&state, &hubs);
+    let owner = state.auth.owner();
+    state.cloud.begin_test_move(first);
+    state.cloud.begin_test_move(second);
+    cloud::handle_ended(&mut state, cloud::Ended::Returned(first, owner.clone())).await;
+    assert_eq!(made.load(Ordering::SeqCst), 0);
+    cloud::handle_ended(&mut state, cloud::Ended::Returned(second, owner)).await;
+    said(&mut commands, second, HUB_SLEEPS).await;
+    assert_eq!(*hubs.sleeps.lock(), 1);
+}
+
+#[tokio::test]
+async fn an_account_change_during_recall_cannot_sleep_the_new_users_hub() {
+    let (fixture, _commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let coordinator = coordinator(&fixture, dir.path()).await;
+    let hubs = making();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let made = with_hubs(&state, &hubs);
+    let previous = aura_core_auth::Owner::Zid {
+        user_id: "previous".into(),
+    };
+    state.cloud.begin_test_move(coordinator);
+    cloud::handle_ended(&mut state, cloud::Ended::Returned(coordinator, previous)).await;
+    assert_eq!(made.load(Ordering::SeqCst), 0);
 }

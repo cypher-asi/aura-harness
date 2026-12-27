@@ -56,7 +56,11 @@ pub async fn run(
     };
     let started = Instant::now();
     let before = names(&provider).await?;
-    if !provider.uses_launches().await {
+    if !provider
+        .uses_launches()
+        .await
+        .map_err(|error| step("capabilities", error))?
+    {
         return Err(SmokeError::NoLaunches);
     }
     time("list and capabilities", started);

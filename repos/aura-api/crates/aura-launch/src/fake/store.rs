@@ -128,20 +128,19 @@ impl LaunchStore for MemoryStore {
         Ok(self.check("get")?.launches.get(&id).cloned())
     }
 
-    async fn lease(
+    async fn lease_if_idle(
         &self,
         id: Uuid,
         owner: &str,
         now_ms: i64,
         until_ms: i64,
+        before_ms: Option<i64>,
     ) -> Result<Option<Launch>, StoreError> {
         let mut contents = self.check("lease")?;
         let Some(launch) = contents.launches.get_mut(&id) else {
             return Ok(None);
         };
-        let free = launch.lease.as_ref().is_none_or(|lease| {
-            lease.owner.is_empty() || lease.owner == owner || lease.until_ms < now_ms
-        });
+        let free = launch.lease_available(owner, now_ms, before_ms);
         if launch.state.is_terminal() || !free {
             return Ok(None);
         }
@@ -163,21 +162,7 @@ impl LaunchStore for MemoryStore {
         let Some(launch) = contents.launches.get_mut(&next.id) else {
             return Ok(false);
         };
-        let holds = launch
-            .lease
-            .as_ref()
-            .is_some_and(|lease| lease.owner == owner && lease.until_ms >= now_ms);
-        if launch.phase != expected || !holds {
-            return Ok(false);
-        }
-        let instance = next.instance.clone().or_else(|| launch.instance.clone());
-        let lease = launch.lease.clone();
-        *launch = Launch {
-            instance,
-            lease,
-            ..next.clone()
-        };
-        Ok(true)
+        Ok(launch.swap_phase(expected, owner, now_ms, next))
     }
 
     async fn release_lease(&self, id: Uuid, owner: &str) -> Result<(), StoreError> {

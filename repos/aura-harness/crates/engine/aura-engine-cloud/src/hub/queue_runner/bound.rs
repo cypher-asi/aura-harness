@@ -2,17 +2,9 @@
 //! with an id verified for the repository, and says when the runner it
 //! links doesn't check every write against that id.
 //!
-//! ## Why an unbound runner is linked, not held
-//!
-//! A runner whose build is older than the check (it answers no
-//! `repository_id`) keeps landing whatever the hub does: a drain holds it
-//! 30 minutes at most, and a runner found running keeps its build. Refusing
-//! to link it only blinded the hub: no mirror, no settled runs, provisional
-//! ids that clash with the runner's, and a supervisor that could never
-//! upgrade it, since only a linked runner's machine is known (2026-12-07,
-//! q1389 to q1398). So the hub links it, says so, and its supervisor drains
-//! it and recycles it onto the hub's build between entries like any
-//! outdated runner (`aura-app` `factory/runner/update.rs`).
+//! The legacy node interface keeps an unbound process visible so a hub
+//! can still observe its runs. A managed candidate must present its
+//! repository ID before linking. The monitor never upgrades a runner.
 
 use aura_exec_merge_queue::runner::{RunnerApi, RunnerSpec};
 

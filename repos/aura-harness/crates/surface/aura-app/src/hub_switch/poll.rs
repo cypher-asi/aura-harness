@@ -67,13 +67,26 @@ impl Said {
     }
 }
 
+/// Only the final, awake hub can receive access. A failed grant must
+/// neither repeat the make nor announce success.
+async fn confirm_access(hubs: &dyn CloudHubs, view: &CloudHubView) -> Result<(), String> {
+    let id = view
+        .hub_id
+        .as_deref()
+        .filter(|id| !id.is_empty() && !view.asleep)
+        .ok_or("Aura could not identify an awake cloud hub")?;
+    hubs.orchestrate(id).await.map_err(|why| {
+        format!("The hub started but Aura could not enable cloud orchestration. {why}")
+    })
+}
+
 /// Ask `hubs` to make the user's cloud hub every `poll.every` until it is
 /// ready or failed, at most `poll.limit` in all, telling `on_line` each
 /// new step and transient reason.
 ///
 /// # Errors
-/// Why it wasn't made: aura-api's refusal, its reason for the failure,
-/// aura-api unreachable [`MAX_UNREACHABLE`] times in a row, or the limit.
+/// Activation failed, access could not be confirmed, aura-api was unreachable
+/// [`MAX_UNREACHABLE`] times in a row, or the time limit elapsed.
 pub async fn make_hub(
     hubs: &dyn CloudHubs,
     poll: Poll,
@@ -86,8 +99,12 @@ pub async fn make_hub(
         match hubs.make_step().await {
             Ok(view) => {
                 unreachable = 0;
+                let ready = view.is_ready();
+                if ready {
+                    confirm_access(hubs, &view).await?;
+                }
                 said.news(&view).into_iter().for_each(on_line);
-                if view.is_ready() {
+                if ready {
                     return Ok(Made {
                         machine: view.machine,
                         hub_id: view.hub_id,

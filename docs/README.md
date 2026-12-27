@@ -7,6 +7,8 @@ are in its folder.
   together, and what is still to do.
 - [software-factory.md](software-factory.md): how agents plan, build and
   ship, through the merge queue.
+- [Cloud orchestration](cloud-orchestration.md) covers managed agents,
+  cloud coordinators, runner ownership, rollout and recovery checks.
 - [unshipped-work.md](unshipped-work.md): how members' unshipped work is
   checkpointed to the remote, guarded across machine changes and
   restored.

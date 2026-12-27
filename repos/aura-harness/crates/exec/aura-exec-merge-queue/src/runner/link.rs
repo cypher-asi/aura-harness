@@ -29,10 +29,10 @@
 //!   reported running a poll later, the hub finishes as merged
 //!   ([`MergeQueue::settle_landed_runs`]): a runner that landed it and
 //!   stopped never holds the queue up.
-//! - A machine the hub recycles is mirrored once more first
-//!   ([`RunnerLink::mirror_last`]), so the end of a run since the last
-//!   poll reaches the hub before the machine goes down.
-//! - One hold by hand: the hub's queue file is its record. A hold or a
+//! - Cloud hubs use [`RunnerLink::poll_follower`] to observe the
+//!   incumbent's pause and submit queued work. Only the desktop controller
+//!   can send manual changes or initiate a lease hand-back.
+//! - One hold by hand: the controller's queue file is its record. A hold or a
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
@@ -44,6 +44,7 @@
 mod drain;
 mod live;
 mod pause;
+mod poll;
 mod preship;
 mod stop;
 mod unsent;
@@ -242,94 +243,6 @@ impl RunnerLink {
         }
     }
 
-    /// One poll: read the runner's queue with its newest `finished`
-    /// finished entries, send it the changes by hand kept for it, mirror
-    /// it into the hub's, send what it lacks, and say who lands. Hands
-    /// the lease back when the hub holds it and the runner answers again.
-    pub async fn sync(&self, finished: usize) -> LinkState {
-        self.poll(finished).await.state
-    }
-
-    /// [`Self::sync`], also saying which entries came from the runner. The
-    /// runner's finishes and holds are announced on the hub's queue
-    /// ([`MergeQueue::mirror`]), so its notices and broken-target reports
-    /// go on as when the hub lands.
-    pub async fn poll(&self, finished: usize) -> Poll {
-        tokio::select! {
-            biased;
-            () = self.stop.cancelled() => Poll { state: LinkState::Stopped, added: Vec::new() },
-            poll = self.poll_running(finished) => poll,
-        }
-    }
-
-    async fn poll_running(&self, finished: usize) -> Poll {
-        let page = match self.api.page(finished).await {
-            Ok(page) => page,
-            Err(error) => {
-                let state = self.missed(&error);
-                self.settle_landed().await;
-                return Poll {
-                    state,
-                    added: Vec::new(),
-                };
-            }
-        };
-        self.misses.store(0, Ordering::SeqCst);
-        *self.error_slot() = None;
-        if self.lease.holds().await {
-            return Poll {
-                state: self.hand_back(&page).await,
-                added: Vec::new(),
-            };
-        }
-        if !self.close_gate() {
-            return Poll {
-                state: LinkState::Stopped,
-                added: Vec::new(),
-            };
-        }
-        let page = self.after_unsent(page, finished).await;
-        let added = self.mirror_page(&page).await;
-        self.match_pause(&page).await;
-        self.resend(&page).await;
-        self.settle_landed().await;
-        Poll {
-            state: LinkState::Runner,
-            added,
-        }
-    }
-
-    /// Mirror `page`, the runner's queue, with its runs and its claims,
-    /// into the hub's; returns the entries the hub lacked.
-    async fn mirror_page(&self, page: &RunnerPage) -> Vec<crate::entry::EntryId> {
-        let entries = self.filled(page.entries.clone());
-        let added = match self
-            .local
-            .mirror(entries, &page.owner, page.hold.clone())
-            .await
-        {
-            Ok(added) => added,
-            Err(error) => {
-                tracing::warn!(%error, "Could not mirror the merge queue runner's queue");
-                Vec::new()
-            }
-        };
-        if let Err(error) = self.local.mirror_runs(&page.recent_runs, &page.owner).await {
-            tracing::warn!(%error, "Could not mirror the merge queue runner's runs");
-        }
-        self.local.mirror_claims(page.claims.clone());
-        added
-    }
-
-    /// Finish each run the hub only mirrors that landed without the
-    /// runner saying so ([`MergeQueue::settle_landed_runs`], which logs
-    /// each one).
-    async fn settle_landed(&self) {
-        if let Err(error) = self.local.settle_landed_runs().await {
-            tracing::warn!(%error, "Could not settle the runner's landed runs; tried again next poll");
-        }
-    }
-
     fn filled(&self, mut entries: Vec<MergeEntry>) -> Vec<MergeEntry> {
         let Some(fill) = &self.origins else {
             return entries;
@@ -345,16 +258,16 @@ impl RunnerLink {
         entries
     }
 
-    /// A poll that couldn't reach the runner: merges wait for it, and the
+    /// A poll that couldn't reconcile with the runner: merges wait for it, and the
     /// gate stays as it is, however many polls miss.
     fn missed(&self, error: &super::RunnerError) -> LinkState {
         let misses = self.misses.fetch_add(1, Ordering::SeqCst) + 1;
-        tracing::warn!(%error, misses, "The merge queue runner can't be reached; merges wait for it");
+        tracing::warn!(%error, misses, "Could not reconcile the merge queue with the runner");
         *self.error_slot() = Some(error.to_string());
         LinkState::Unreachable { misses }
     }
 
-    /// Why the last poll couldn't reach the runner; `None` once one did.
+    /// Why the last poll failed, cleared on the next successful poll.
     #[must_use]
     pub fn last_error(&self) -> Option<String> {
         self.error_slot().clone()
@@ -398,21 +311,29 @@ impl RunnerLink {
     }
 
     /// Send the runner every waiting entry of the hub's it lacks.
-    async fn resend(&self, page: &RunnerPage) {
+    async fn resend(&self, page: &RunnerPage) -> Result<(), super::RunnerError> {
         let known = |entry: &MergeEntry| {
             page.entries
                 .iter()
                 .any(|theirs| theirs.branch == entry.branch && theirs.head == entry.head)
         };
+        // A refusal can be specific to one branch. Keep its error for
+        // the monitor, and let other pushes through on this poll.
+        let mut first_error = None;
         for entry in self.local.entries().await {
             if entry.status != MergeStatus::Queued || known(&entry) {
                 continue;
             }
             if let Err(error) = self.api.enqueue(&request_of(&entry).into()).await {
-                tracing::warn!(%error, entry = %entry.id, "Could not send an entry to the merge queue runner");
-                return;
+                first_error.get_or_insert_with(|| {
+                    super::RunnerError(format!(
+                        "Could not submit {} to the runner: {error}",
+                        entry.id
+                    ))
+                });
             }
         }
+        first_error.map_or(Ok(()), Err)
     }
 
     /// The runner answers while the hub holds the lease, which it took

@@ -215,6 +215,8 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     } else {
         plan_push::install_owner(&state.auth, hub);
     }
+    // Attaching the runner wakes pending lease reads immediately.
+    crate::github_broker::install(hub, state.hub.is_cloud_hub(), &state.auth);
     crate::event_loop::factory::runner::attach_cloud(hub);
     crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
     if let Some(agents) = &state.hub.agents {
@@ -244,8 +246,6 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     if !hub.managed_fleet() {
         plan_push::attach(&state.auth, hub);
     }
-    // Aura's GitHub App's tokens, from aura-api unless the hub holds a key.
-    crate::github_broker::install(hub, state.hub.is_cloud_hub(), &state.auth);
 }
 
 /// The hub, started if need be. With a `console`, it shows at once, the
@@ -282,13 +282,8 @@ struct Grant(Arc<aura_hub_client::HubApi>);
 #[async_trait::async_trait]
 impl aura_engine_cloud::AgentGrant for Grant {
     fn owner(&self) -> aura_core_auth::Owner {
-        let user = &self.0.identity().user;
-        if user.trim().is_empty() {
-            return aura_core_auth::Owner::Local;
-        }
-        aura_core_auth::Owner::Zid {
-            user_id: user.clone(),
-        }
+        aura_core_auth::Owner::from_subject(&self.0.identity().user)
+            .unwrap_or(aura_core_auth::Owner::Local)
     }
     fn origin(&self) -> &str {
         &self.0.identity().origin

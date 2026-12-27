@@ -70,6 +70,11 @@ async fn gone(env: Env<'_>, launch: &Launch) -> bool {
         Ok(_) => return true,
         Err(_) => return false,
     };
+    // Conflicting identity with the same generation needs reconciliation.
+    // Keep the reservation and never destroy a different allocation.
+    if !launch.assigned(&ours) {
+        return false;
+    }
     let destroyed = timed(
         ProviderOp::DestroyVm,
         CALL_SECS,

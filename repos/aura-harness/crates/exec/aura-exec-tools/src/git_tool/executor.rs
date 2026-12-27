@@ -150,13 +150,63 @@ pub(crate) async fn spawn_git_env(
     cmd.arg(subcmd).args(args);
 
     debug!(?workspace, "spawning git");
+    run(cmd, timeout, op_label).await
+}
 
+async fn run(
+    mut cmd: Command,
+    timeout: Duration,
+    op_label: &'static str,
+) -> Result<std::process::Output, GitToolError> {
     let output = tokio::time::timeout(timeout, cmd.output())
         .await
         .map_err(|_| GitToolError::Timeout(op_label, timeout))?
         .map_err(|e| GitToolError::Spawn(op_label, e))?;
 
     Ok(output)
+}
+
+/// A branch relay may use a verified cloud grant. Check both URLs
+/// before each network operation, including retries. Local reads never
+/// receive the grant.
+pub(super) async fn network(
+    repo: &Path,
+    subcmd: &'static str,
+    args: &[&str],
+    timeout: Duration,
+    grant: Option<&super::relay::GithubGrant>,
+) -> Result<(), GitToolError> {
+    let Some(grant) = grant else {
+        return run_git_expect_ok(repo, subcmd, args, timeout, subcmd)
+            .await
+            .map(|_| ());
+    };
+    if !matches!(subcmd, "push" | "fetch") {
+        return Err(GitToolError::DisallowedSubcommand(subcmd.into()));
+    }
+    grant.verify_origin(repo).await?;
+    let mut cmd = git_in(repo);
+    cmd.kill_on_drop(true)
+        .env("GIT_ALLOW_PROTOCOL", "https")
+        .args([
+            "-c",
+            "http.followRedirects=false",
+            "-c",
+            "http.extraHeader=",
+        ]);
+    grant.token.configure_github(cmd.as_std_mut());
+    cmd.arg(subcmd).args(args);
+    let out = run(cmd, timeout, subcmd).await?;
+    if !out.status.success() {
+        return Err(GitToolError::NonZeroExit {
+            op: subcmd,
+            exit_code: out.status.code().unwrap_or(-1),
+            stderr: grant
+                .token
+                .redact(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
+        });
+    }
+    Ok(())
 }
 
 /// Shortcut that converts a non-zero exit into [`GitToolError::NonZeroExit`].

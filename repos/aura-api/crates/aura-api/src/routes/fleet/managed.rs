@@ -3,22 +3,18 @@
 //! no lease; only the outgoing owner's Git CAS can make it a writer.
 use super::super::cloud_hub::RunnerReason as Reason;
 use super::{
-    binding, catalog, configured, private, verify, AppState, Caller, CloudHubs, Error, NewHubVm,
-    Slots, VmStatus, LABEL_ROLE, ROLE_QUEUE_RUNNER,
+    binding, catalog, configured, private, verify, AppState, CloudHubs, Error, NewHubVm, Slots,
+    VmStatus, LABEL_ROLE, ROLE_QUEUE_RUNNER,
 };
 use crate::github::{flow::plain_branch, GithubLink, GithubService, RepoName};
 use aura_hub_client::github::{TokenAccess, TokenAsk};
-use axum::{
-    body::Bytes,
-    extract::State,
-    http::{header, HeaderMap, Uri},
-    response::Response,
-};
+use axum::{body::Bytes, extract::State, http::HeaderMap, response::Response};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+mod checkout;
 mod dispatch;
 mod install;
 pub(super) mod pool;
@@ -134,70 +130,11 @@ struct Receipt {
     linked_at_ms: i64,
 }
 
-pub(super) async fn handle(
-    State(state): State<AppState>,
-    caller: Caller,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, Error> {
-    execute(&state, &caller, &uri, &headers, &body)
-        .await
-        .inspect_err(|error| log_refusal(&headers, error))
-}
-
-fn trace(headers: &HeaderMap) -> Option<&str> {
-    let mut values = headers.get_all("x-aura-runner-trace").iter();
-    let value = values.next()?.to_str().ok()?;
-    (values.next().is_none()
-        && value.len() == 32
-        && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f')))
-    .then_some(value)
-}
-
-fn log_refusal(headers: &HeaderMap, error: &Error) {
-    if let Error::Managed(reason) = error {
-        tracing::warn!(parent: None, reason = reason.code(), runner_trace = trace(headers), "managed runner refused");
-    }
-}
-
-async fn execute(
-    state: &AppState,
-    caller: &Caller,
-    uri: &Uri,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<Response, Error> {
-    let request: Request =
-        serde_json::from_slice(body).map_err(|_| Error::Managed(Reason::Request))?;
-    request
-        .validate()
-        .map_err(|e| Reason::Request.classify(e))?;
-    if uri.query().is_some() {
-        return Err(Error::Managed(Reason::Request));
-    }
-    if headers.get_all(header::AUTHORIZATION).iter().count() != 1
-        || caller
-            .session_id
-            .as_deref()
-            .is_none_or(|id| id.trim().is_empty())
-    {
-        return Err(Error::Managed(Reason::Session));
-    }
-    // A refreshed access token is sufficient for normal traffic. Allocation
-    // and ownership changes require a recent interactive sign-in.
-    if matches!(
-        request.action.as_str(),
-        "prepare" | "stage" | "release-if-drained" | "drain"
-    ) && !caller.is_fresh()
-    {
-        return Err(Error::NotFresh);
-    }
-    let mut selection = select(state, &caller.user, request).await?;
-    selection.runner_trace = trace(headers);
-    let answer = selection.run().await?;
-    Ok(private(&answer))
-}
+mod access;
+pub(in crate::routes) use access::follow;
+pub(super) use access::handle;
+#[cfg(test)]
+use access::trace;
 
 // The guest's timer can request rotation while the desktop is off. This
 // narrowly scoped receipt grants neither a queue operation nor a token:
@@ -210,7 +147,7 @@ pub(super) async fn renew(
     renew_guest(&state, &body)
         .await
         .map_err(|e| Reason::Receipt.classify(e))
-        .inspect_err(|error| log_refusal(&headers, error))
+        .inspect_err(|error| access::log_refusal(&headers, error))
 }
 
 async fn renew_guest(state: &AppState, body: &[u8]) -> Result<Response, Error> {
@@ -237,7 +174,7 @@ async fn renew_guest(state: &AppState, body: &[u8]) -> Result<Response, Error> {
         epoch: None,
         body: Value::Null,
     };
-    let selection = select(state, &user, request).await?;
+    let selection = select(state, &user, None, request).await?;
     if receipt != selection.receipt(&receipt.instance_id, &receipt.process_id, receipt.exp) {
         return Err(Error::Fleet);
     }
@@ -250,6 +187,7 @@ async fn renew_guest(state: &AppState, body: &[u8]) -> Result<Response, Error> {
 async fn select<'a>(
     state: &'a AppState,
     user: &'a crate::auth::ZosUserId,
+    bound: Option<aura_db::Tenant>,
     request: Request,
 ) -> Result<Selection<'a>, Error> {
     let identity = user.as_str();
@@ -262,6 +200,7 @@ async fn select<'a>(
         .accounts
         .find(user)
         .await?
+        .filter(|current| bound.is_none_or(|tenant| tenant == *current))
         .ok_or(Error::Managed(Reason::Account))?;
     let tenant = account.user_id.to_string();
     let link = state
@@ -317,7 +256,8 @@ impl Selection<'_> {
         }
     }
 
-    async fn prepare(&self) -> Result<(), Error> {
+    /// Return true for reuse. A fresh install already set its Git credential.
+    async fn prepare(&self) -> Result<bool, Error> {
         let name = &self.slot.name;
         let boxd = &self.hubs.boxd;
         let exists = boxd
@@ -338,16 +278,13 @@ impl Selection<'_> {
                 .await
                 .map_err(|e| Reason::Startup.classify(e))?;
         }
-        Ok(())
+        Ok(exists)
     }
 
     async fn installed(&self) -> Result<Receipt, Error> {
         let req = &self.request;
         let name = &self.slot.name;
         let boxd = &self.hubs.boxd;
-        if req.action == "prepare" {
-            self.prepare().await?;
-        }
         let (vm, id) = boxd
             .runner_instance(name)
             .await
@@ -389,6 +326,7 @@ impl Selection<'_> {
 
     async fn run(&self) -> Result<Value, Error> {
         let req = &self.request;
+        let reuse = req.action == "prepare" && self.prepare().await?;
         let receipt = self
             .installed()
             .await
@@ -406,7 +344,10 @@ impl Selection<'_> {
         let mut reply = self
             .dispatch(id, command, Some(&receipt.process_id))
             .await?;
-        if req.action == "refresh" {
+        // The timer renews only a live owner. An unused candidate may have
+        // sat past token expiry. A fresh device can renew it only after the
+        // receipt and pinned probe confirm the same idle installation.
+        if reuse || req.action == "refresh" {
             self.rotate().await?;
         }
         reply["identity_id"] = json!(self.identity);

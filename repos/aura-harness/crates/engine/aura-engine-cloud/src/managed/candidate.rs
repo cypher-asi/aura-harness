@@ -2,6 +2,7 @@
 //! fixed across calls, including the process within the selected instance.
 use super::{CloudError, CloudResult, ManagedProvider};
 use crate::queue_runner::runner_name;
+use aura_core_auth::Owner;
 use aura_exec_merge_queue::lease::LeaseRecord;
 use aura_exec_merge_queue::runner::{ActRequest, DrainRequest, EnqueueRequest, RunnerPage};
 use aura_exec_merge_queue::{LogQuery, MergeEntry, Paused, QueueState};
@@ -78,7 +79,8 @@ struct Pins {
     repository: String,
     repository_id: u64,
     target: String,
-    identity_id: String,
+    #[serde(rename = "identity_id", deserialize_with = "receipt_owner")]
+    owner: Owner,
     tenant_user_id: String,
 }
 
@@ -93,32 +95,47 @@ struct Reply {
     result: Value,
 }
 
+fn receipt_owner<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Owner, D::Error> {
+    Owner::from_subject(&String::deserialize(de)?)
+        .ok_or_else(|| serde::de::Error::custom("missing runner owner"))
+}
+
 impl ManagedProvider {
-    pub(crate) fn queue_caller(&self) -> CloudResult<String> {
-        self.auth
-            .identity()
-            .zid_account()
-            .map(|account| account.identity_id)
-            .filter(|id| !id.trim().is_empty())
-            .ok_or_else(refused)
+    pub(crate) fn queue_caller(&self) -> CloudResult<Owner> {
+        match self.owner() {
+            Owner::Local => Err(refused()),
+            owner => Ok(owner),
+        }
     }
 
-    async fn queue_call(&self, caller: &str, request: &Request<'_>) -> CloudResult<(Reply, Uuid)> {
-        if self.queue_caller()? != caller {
+    async fn queue_call(
+        &self,
+        caller: &Owner,
+        request: &Request<'_>,
+    ) -> CloudResult<(Reply, Uuid)> {
+        if &self.queue_caller()? != caller {
             return Err(refused());
         }
-        let token = self.zid_token().await?;
-        if self.queue_caller()? != caller {
+        let endpoint = match &self.grant {
+            Some(grant)
+                if matches!(
+                    request.action,
+                    Action::Probe | Action::Page { .. } | Action::Entries(_) | Action::Log(_)
+                ) =>
+            {
+                format!("{}/v1/hub/cloud/runner", grant.origin())
+            }
+            Some(_) => return Err(refused()),
+            None => format!("{}/runner/managed", self.endpoint),
+        };
+        let post = self.agent_request(reqwest::Method::POST, endpoint).await?;
+        if &self.queue_caller()? != caller {
             return Err(refused());
         }
         let trace = Uuid::new_v4();
-        let response = self
-            .client
-            .post(format!("{}/runner/managed", self.endpoint))
+        let response = super::send(post
             .header("x-aura-runner-trace", trace.simple().to_string())
-            .bearer_auth(token.as_str())
-            .json(request)
-            .send()
+            .json(request))
             .await
             .map_err(|_| refusal::failure(trace, request.action.operation(), None, "Could not reach Aura API. Check connectivity and queue ownership before another switch."))?;
         if response.status() != reqwest::StatusCode::OK {
@@ -131,8 +148,7 @@ impl ManagedProvider {
             .read_json(OP, response, MAX_REPLY)
             .await
             .map_err(|_| invalid())?;
-        if self.queue_caller().map_err(|_| invalid())? != caller || reply.pins.identity_id != caller
-        {
+        if &self.queue_caller().map_err(|_| invalid())? != caller || &reply.pins.owner != caller {
             return Err(invalid());
         }
         Ok((reply, trace))
@@ -216,7 +232,7 @@ pub struct ManagedCandidate {
 impl ManagedCandidate {
     pub(crate) async fn open(
         provider: &Arc<ManagedProvider>,
-        caller: &str,
+        caller: &Owner,
         repository: &str,
         repository_id: u64,
         target: &str,
@@ -280,10 +296,7 @@ impl ManagedCandidate {
                 epoch,
             }),
         };
-        let (reply, trace) = self
-            .provider
-            .queue_call(&self.pins.identity_id, &request)
-            .await?;
+        let (reply, trace) = self.provider.queue_call(&self.pins.owner, &request).await?;
         let valid_lease = match &reply.lease {
             None => unleased,
             Some(record) => !unleased && self.pins.live(record, epoch),

@@ -67,8 +67,7 @@ struct RepoQueue {
     queue: MergeQueue,
     /// What it merges into, followed as the repo's target changes
     follower: Arc<aura_exec_merge_queue::TargetFollower>,
-    /// Its cloud runner, unless `AURA_QUEUE_RUNNER` is off, the repo
-    /// isn't on GitHub or no boxd key is set
+    /// Its fenced runner hook, for GitHub repositories.
     runner: Option<Arc<super::runner::RunnerHook>>,
     /// Its `origin`'s key, which its clones share
     origin: Option<String>,
@@ -201,8 +200,10 @@ impl QueueService {
         }
     }
 
-    /// Open the queues the channels' projects have, recovering them.
+    /// A fresh cloud hub has no desktop journal. Discover GitHub projects
+    /// on startup and on channel open, including those without a local push.
     async fn resume_known(self: &Arc<Self>) {
+        let mut fresh = Vec::new();
         for folder in project_folders(&self.hub).await {
             let Ok(repo) = RepoPaths::of(&folder).await else {
                 continue;
@@ -211,12 +212,20 @@ impl QueueService {
                 if let Err(why) = self.queue_for(repo).await {
                     warn!(folder = %folder.display(), %why, "Could not resume a merge queue");
                 }
+            } else if self.hub.is_cloud_hub() {
+                fresh.push(repo);
+            }
+        }
+        // A fresh clone must never shadow a sibling clone's durable journal.
+        for repo in fresh {
+            if let Err(why) = self.existing(repo).await {
+                warn!(%why, "Could not discover the cloud merge queue");
             }
         }
     }
 
     /// Send channel `channel_id`'s QUEUE tab its repo's queue, opening the
-    /// queue when the repo has one on disk.
+    /// queue if this hub follows it.
     pub(crate) async fn show(self: &Arc<Self>, channel_id: &str) {
         let folders = channel_folders(&self.hub).await;
         let Some((_, folder)) = folders.into_iter().find(|(id, _)| id == channel_id) else {
@@ -233,13 +242,15 @@ impl QueueService {
     }
 
     /// The queue of `repo`, or of the repo it is a clone of: the one open,
-    /// else opened when `repo` has a queue file. `Ok(None)` for neither.
+    /// else opened for a persisted queue or cloud follower.
     async fn existing(self: &Arc<Self>, repo: RepoPaths) -> Result<Option<Arc<RepoQueue>>, String> {
         let origin = origin_key(&repo.top).await;
         let found = known(&*self.queues.lock().await, &repo.common, origin.as_deref());
         match found {
             Some(found) => Ok(Some(found)),
-            None if has_queue_file(&repo).await => self.queue_for(repo).await.map(Some),
+            None if open::should_open(&repo, self.hub.is_cloud_hub()).await => {
+                self.queue_for(repo).await.map(Some)
+            }
             None => Ok(None),
         }
     }
@@ -291,7 +302,8 @@ impl QueueService {
             queues.insert(repo.common.clone(), Arc::clone(&found));
             return Ok(found);
         }
-        let (repo_queue, forge) = open::open_queue(repo.clone(), origin).await?;
+        let (repo_queue, forge) =
+            open::open_queue(repo.clone(), origin, self.hub.is_cloud_hub()).await?;
         queues.insert(repo.common.clone(), Arc::clone(&repo_queue));
         drop(queues);
         journal::opened(&repo_queue);
@@ -329,9 +341,12 @@ impl QueueService {
             return;
         };
         let job = self.poll_job(repo_queue);
-        let following =
-            Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
-        tokio::spawn(following);
+        // Grants expose pages and on-demand logs, with no live stream.
+        if !self.hub.is_cloud_hub() {
+            let following =
+                Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
+            tokio::spawn(following);
+        }
         tokio::spawn(runner.run(job));
     }
 
@@ -376,7 +391,7 @@ impl QueueService {
                         .live
                         .send_event(crate::event_loop::workflows::AppEvent::merge(&entry));
                     self.send_back(&entry, &repo_queue.target());
-                    if entry.status == MergeStatus::Merged {
+                    if entry.status == MergeStatus::Merged && !self.hub.is_cloud_hub() {
                         // The target moved: re-probe what is queued.
                         let (hub, queue) = (Arc::clone(&self.hub), repo_queue.queue.clone());
                         super::conflicts::spawn_probe(hub, queue, repo_queue.target());

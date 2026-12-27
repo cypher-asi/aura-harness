@@ -130,3 +130,52 @@ async fn a_lander_keeps_the_runners_token_in_its_own_secret() {
         Some(41)
     );
 }
+
+#[tokio::test]
+async fn a_cloud_lease_read_pins_without_provisioning_and_rechecks_on_restart() {
+    let (sync, fake, tokens) = sync();
+    let dir = tempfile::tempdir().expect("binding home");
+    let sync = sync.with_binding_home(dir.path());
+    tokens.install_id(&repo(), 41, "expired", 0);
+    assert!(sync.lease_read_token(&repo()).await.is_err());
+    assert!(sync.binding(&repo()).await.expect("no pin").is_none());
+
+    tokens.install_id(&repo(), 41, "ghs_read_only", in_minutes(60));
+    let token = sync.lease_read_token(&repo()).await.expect("read");
+    assert!(!format!("{token:?}").contains("ghs_read_only"));
+    let reopened = RepoSync::new(Arc::new(fake.clone()), Some(tokens.clone()), "inst01abcdef")
+        .with_binding_home(dir.path());
+    tokens.install_id(&repo(), 99, "ghs_different", in_minutes(60));
+    assert!(reopened.lease_read_token(&repo()).await.is_err());
+    assert_eq!(
+        reopened
+            .binding(&repo())
+            .await
+            .expect("pin")
+            .map(|pin| pin.id),
+        Some(41)
+    );
+    assert_eq!(tokens.read_mints(&repo()), 3);
+    assert_eq!(tokens.mints(&repo()), 0);
+    assert_eq!(tokens.land_mints(&repo()), 0);
+    assert!(fake.calls().is_empty());
+    assert!(fake.secrets().is_empty());
+}
+
+#[tokio::test]
+async fn a_cloud_relay_needs_the_read_pin_and_never_mints_a_landing_token() {
+    let (sync, fake, tokens) = sync();
+    tokens.install_id(&repo(), 41, "ghs_member", in_minutes(60));
+    assert!(sync.member_relay_token(&repo()).await.is_err());
+    assert_eq!(tokens.mints(&repo()), 0);
+    sync.lease_read_token(&repo()).await.expect("read pin");
+    let token = sync.member_relay_token(&repo()).await.expect("member");
+    assert!(!format!("{token:?}").contains("ghs_member"));
+    tokens.install_id(&repo(), 99, "ghs_wrong", in_minutes(60));
+    assert!(sync.member_relay_token(&repo()).await.is_err());
+    assert_eq!(tokens.mints(&repo()), 2);
+    assert_eq!(tokens.read_mints(&repo()), 1);
+    assert_eq!(tokens.land_mints(&repo()), 0);
+    assert!(fake.calls().is_empty());
+    assert!(fake.secrets().is_empty());
+}

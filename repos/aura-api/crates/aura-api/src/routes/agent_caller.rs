@@ -1,7 +1,7 @@
 //! Authentication only for launches and account agent VMs. The marker
 //! selects hub auth; neither a bad marker nor a failed proof falls back.
 use super::cloud_hub::{configured, CloudHubError as Error};
-use super::coordinator;
+use super::delegation;
 use crate::auth::{Caller, ZosUserId};
 use crate::error::ApiError;
 use crate::hub_auth::{scopes, HubAuthError, HubCaller};
@@ -55,7 +55,7 @@ impl FromRequestParts<AppState> for AgentCaller {
             return Err(ApiError::from(HubAuthError::Refused).into());
         }
         let hub = HubCaller::from_request_parts(parts, state).await?;
-        coordinator::authorize(state, configured(state)?, &hub, scopes::AGENT_LAUNCH).await?;
+        delegation::authorize(state, configured(state)?, &hub, scopes::AGENT_LAUNCH).await?;
         // Live delegation replaces interactive freshness, not spend authority.
         Ok(Self {
             user: hub.user,

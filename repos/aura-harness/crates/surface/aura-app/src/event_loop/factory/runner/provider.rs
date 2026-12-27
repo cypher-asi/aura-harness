@@ -25,7 +25,7 @@ pub(in crate::event_loop) fn retry_provider(hub: &Arc<CloudHub>) {
 
 fn schedule(hub: &Arc<CloudHub>, retry: bool) {
     // Tests' hubs never make a provider machine behind their backs.
-    if cfg!(test) {
+    if cfg!(test) || hub.grant_backed() {
         return;
     }
     if STARTED.claimed() {

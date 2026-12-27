@@ -166,6 +166,8 @@ pub(super) enum Ended {
     Turn(AgentId, Option<TurnOutcome>),
     /// The agent's move between machines, whichever way it went
     Move(AgentId),
+    /// A successful explicit recall, with the user who requested it.
+    Returned(AgentId, aura_core_auth::Owner),
     /// The restore of a member's worktree here, which held its work
     /// ([`moving::hold_for_restore`])
     Restored(AgentId),
@@ -204,10 +206,10 @@ struct Shared {
     /// Cloud agents with a turn running, and how to stop it.
     running: Mutex<std::collections::HashMap<AgentId, CancellationToken>>,
     steered: steer::Steered,
-    /// Old cloud completions that must resume locally, not settle their tasks.
+    /// Detached turns that must preserve work instead of settling their tasks.
     fallback_turns: Mutex<HashSet<AgentId>>,
-    /// The prompt each running cloud turn started on, run here instead
-    /// when its machine was refused before the turn began.
+    /// Original prompts for turns refused before they started. Explicit
+    /// handbacks discard them because their machine may have taken the work.
     turn_prompts: Mutex<std::collections::HashMap<AgentId, crate::event_loop::turns::Prompt>>,
     /// Agents whose local session is older than their record.
     stale: Mutex<HashSet<AgentId>>,
@@ -241,15 +243,6 @@ impl Shared {
     fn end_turn(&self, agent: AgentId, outcome: Option<TurnOutcome>) {
         if !self.tell_loop(Ended::Turn(agent, outcome)) {
             self.running.lock().remove(&agent);
-        }
-    }
-
-    /// `agent`'s move is over, done or not. The loop lets it take work
-    /// again and starts what it queued meanwhile, where it runs now; with
-    /// no loop listening it is let go here.
-    fn end_move(&self, agent: AgentId) {
-        if !self.tell_loop(Ended::Move(agent)) {
-            self.moving.lock().remove(&agent);
         }
     }
 
@@ -303,7 +296,10 @@ impl CloudState {
     /// Whether the local kernel must leave `agent`'s record alone: it
     /// runs on a cloud machine, whose node writes it, or is being moved.
     pub(super) fn node_writes(&self, agent: AgentId) -> bool {
-        self.is_moving(agent) || self.machine_of(agent).is_some() || self.awaiting_connection(agent)
+        self.is_running(agent)
+            || self.is_moving(agent)
+            || self.machine_of(agent).is_some()
+            || self.awaiting_connection(agent)
     }
 
     /// The cloud agent on whose machine `agent` was spawned, by it or by
@@ -364,7 +360,7 @@ impl CloudState {
                 self.shared.running.lock().remove(&agent);
                 (agent, outcome)
             }
-            Ended::Move(agent) | Ended::Restored(agent) => {
+            Ended::Move(agent) | Ended::Returned(agent, _) | Ended::Restored(agent) => {
                 self.shared.moving.lock().remove(&agent);
                 self.shared.publish_now();
                 (agent, None)

@@ -18,11 +18,9 @@ use std::sync::Arc;
 const AGENT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OWNER: &str = "0123abcd";
 
-/// `app` on a local port, and a provider signed in to it.
-async fn serve(dir: &tempfile::TempDir, app: axum::Router) -> ManagedProvider {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+/// A provider signed in to the in-process API.
+fn serve(dir: &tempfile::TempDir, app: axum::Router) -> ManagedProvider {
+    let origin = crate::managed::fixture::serve(app);
     let mut fleet = provider(dir);
     sign_in(&fleet, TOKEN);
     fleet.endpoint = format!("{origin}/v1/cloud/fleet");
@@ -30,25 +28,45 @@ async fn serve(dir: &tempfile::TempDir, app: axum::Router) -> ManagedProvider {
 }
 
 async fn launch(fleet: &ManagedProvider) -> Result<crate::provider::BootstrappedAgent, CloudError> {
-    fleet.launch(BASE, AGENT, OWNER, "desktop", None).await
+    fleet.bootstrap(BASE, AGENT, OWNER, "desktop", None).await
 }
 
 #[tokio::test]
 async fn an_api_without_launches_keeps_the_old_path() {
+    use super::super::tests::{receipt, selection};
+    use axum::{routing::post, Json};
+    use serde_json::Value;
+    let older = axum::Router::new().route(
+        "/v1/cloud/vms",
+        post(|Json(body): Json<Value>| async move {
+            Json(match body["action"].as_str() {
+                Some("select") => selection(),
+                Some("bootstrap") => receipt(),
+                _ => panic!("unexpected legacy operation"),
+            })
+        }),
+    );
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, axum::Router::new()).await;
-    assert!(!fleet.uses_launches().await);
+    let fleet = serve(&dir, older);
+    assert!(!fleet.uses_launches().await.unwrap());
+    let slot = fleet
+        .bootstrap("one", "agent-id", "owner", "test", None)
+        .await
+        .unwrap();
+    assert_eq!(slot.machine.name, "one");
+    fleet.ready(&slot.machine).await.unwrap();
+    assert!(fleet.launched.lock().is_empty());
     let backend = Arc::new(FakeBackend::default());
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
-    assert!(fleet.uses_launches().await);
+    let fleet = serve(&dir, backend.router());
+    assert!(fleet.uses_launches().await.unwrap());
 }
 
 #[tokio::test]
 async fn a_launch_runs_to_ready_with_this_clients_token_and_cancels_clean() {
     let backend = Arc::new(FakeBackend::default());
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
+    let fleet = serve(&dir, backend.router());
     let slot = launch(&fleet).await.unwrap();
     assert_eq!(slot.machine.name, BASE);
     assert_eq!(slot.machine.domain, format!("{BASE}.boxd.sh"));
@@ -80,7 +98,7 @@ async fn a_failed_launch_shows_the_servers_message_and_is_retryable_once_clean()
     let backend = Arc::new(FakeBackend::default());
     backend.node.script().start_exit = 1;
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
+    let fleet = serve(&dir, backend.router());
     let error = launch(&fleet).await.err().unwrap();
     let CloudError::Launch(failure) = &error else {
         panic!("{error:?}")
@@ -103,7 +121,7 @@ async fn a_refusal_before_anything_is_made_is_shown_and_waits_for_the_user() {
     let backend = Arc::new(FakeBackend::default());
     backend.caller().access = aura_launch::phases::Access::NotWriter;
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
+    let fleet = serve(&dir, backend.router());
     let error = launch(&fleet).await.err().unwrap();
     assert!(
         error
@@ -133,7 +151,7 @@ async fn a_lost_advance_reply_is_advanced_again_and_makes_one_machine() {
         lose_first_advance(Arc::clone(&counter), r, n)
     }));
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, app).await;
+    let fleet = serve(&dir, app);
     let slot = launch(&fleet).await.unwrap();
     assert_eq!(slot.machine.name, BASE);
     assert!(lost.load(Ordering::SeqCst) >= 2, "advanced again");
@@ -168,7 +186,7 @@ async fn an_unknown_code_from_a_newer_server_shows_its_message() {
             }),
         );
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, app).await;
+    let fleet = serve(&dir, app);
     let error = launch(&fleet).await.err().unwrap();
     let CloudError::Launch(failure) = &error else {
         panic!("{error:?}")
@@ -186,7 +204,7 @@ async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
     use crate::provider::VmProvider;
     let backend = Arc::new(FakeBackend::default());
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, backend.router()).await;
+    let fleet = serve(&dir, backend.router());
     let slot = launch(&fleet).await.unwrap();
     fleet.ready(&slot.machine).await.unwrap();
     let state = |b: &FakeBackend| b.store.contents().launches.values().next().unwrap().state;
@@ -207,9 +225,9 @@ async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
 async fn a_machine_another_run_launched_is_claimed_again_only_as_itself() {
     let backend = Arc::new(FakeBackend::default());
     let dir = tempfile::tempdir().unwrap();
-    let slot = launch(&serve(&dir, backend.router()).await).await.unwrap();
+    let slot = launch(&serve(&dir, backend.router())).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let restarted = serve(&dir, backend.router()).await;
+    let restarted = serve(&dir, backend.router());
 
     let (token, claimed) = restarted.reclaim(&slot.machine, AGENT).await.unwrap();
     assert_ne!(token.expose(), slot.node_token.expose());
@@ -245,13 +263,13 @@ async fn a_machine_another_run_launched_is_claimed_again_only_as_itself() {
 async fn an_api_from_before_the_claim_route_is_named_as_the_reason() {
     let backend = Arc::new(FakeBackend::default());
     let dir = tempfile::tempdir().unwrap();
-    let slot = launch(&serve(&dir, backend.router()).await).await.unwrap();
+    let slot = launch(&serve(&dir, backend.router())).await.unwrap();
     let older = axum::Router::new().route(
         "/v1/cloud/launches/capabilities",
         axum::routing::get(|| async { axum::Json(serde_json::json!({"launch_protocol": 1})) }),
     );
     let dir = tempfile::tempdir().unwrap();
-    let fleet = serve(&dir, older).await;
+    let fleet = serve(&dir, older);
     let error = fleet.reclaim(&slot.machine, AGENT).await.err().unwrap();
     assert!(
         error
@@ -261,3 +279,5 @@ async fn an_api_from_before_the_claim_route_is_named_as_the_reason() {
     );
     assert_eq!(backend.node.script().claims.len(), 1, "nothing was claimed");
 }
+
+mod recovery;

@@ -1,18 +1,15 @@
-//! The requests the phases serve: [`start`], [`advance`], [`mark_ready`]
+//! The requests the phases serve: [`advance`], [`mark_ready`]
 //! and [`cancel`], and the loop that runs phases under a lease.
 
-use super::authorize::{authorize, Caller};
-use super::preflight::{preflight, Prerequisites};
-use super::reserve::reserve;
+use super::lease::{commit, exclusive, operate, with_lease};
 use super::timed;
-use super::{worst_case_ms, Env, Inputs, Step, HARD_LIMIT_MS, LEASE_MS, START_WITHIN_MS};
+use super::{worst_case_ms, Env, Inputs, Step, HARD_LIMIT_MS, START_WITHIN_MS};
 use crate::provider::Enrollment;
 use crate::record::Launch;
 use crate::store::StoreError;
 use crate::wire::messages::{self, ProviderOp};
 use crate::wire::{
-    AdvanceRequest, EnrollRequest, Ident, LaunchFailure, LaunchState, LaunchView, Phase,
-    ReadyRequest, StartRequest,
+    AdvanceRequest, EnrollRequest, LaunchFailure, LaunchState, LaunchView, Phase, ReadyRequest,
 };
 use uuid::Uuid;
 
@@ -21,7 +18,7 @@ use uuid::Uuid;
 pub enum Failed {
     /// Refused, or the request was wrong; the launch, if any, is unchanged.
     Launch(LaunchFailure),
-    /// The store failed; nothing changed.
+    /// The store failed. A provider operation may already have completed.
     Store(StoreError),
     /// This tenant has no such launch.
     NotFound,
@@ -39,47 +36,16 @@ impl From<StoreError> for Failed {
     }
 }
 
-/// Start, or find, the launch `request` asks for: authorize, preflight and
-/// reserve. Nothing is made yet; the client advances it next.
-///
-/// # Errors
-/// [`Failed::Launch`] when refused: nothing was made or reserved.
-pub async fn start(
-    env: Env<'_>,
-    caller: &Caller,
-    prerequisites: &Prerequisites,
-    request: &StartRequest,
-) -> Result<LaunchView, Failed> {
-    request.validate().map_err(messages::request_invalid)?;
-    authorize(caller)?;
-    let owner = format!("start-{}", request.idempotency_key);
-    if let Some(found) = env
-        .store
-        .find(&request.idempotency_key, &request.agent)
-        .await?
-    {
-        if !super::lifecycle::close_if_released(env, &found, &owner).await? {
-            return Ok(found.view(None));
-        }
-    }
-    // Best effort: a sweep that fails leaves its launches for the next.
-    if let Err(error) = super::sweep(env, &request.agent, &owner).await {
-        tracing::warn!(target: "aura_api::launch", ?error, "sweep");
-    }
-    let primary = Ident::parse_or(&caller.machine_base, "this-machine");
-    let release = preflight(env, prerequisites, &primary).await?;
-    let launch = reserve(env, caller, request, release).await?;
-    Ok(launch.view(None))
-}
-
 /// Run the launch's next server phases, as the time budget allows.
 /// `owner` names this request; it holds the launch while it runs.
 ///
 /// # Errors
 /// [`Failed::NotFound`], [`Failed::Store`], or `NODE_TOKEN_MISMATCH` for a
-/// token other than the launch started with, which changes nothing.
+/// token other than the launch started with. A request that can still
+/// allocate a machine must also pass the current spend check.
 pub async fn advance(
     env: Env<'_>,
+    caller: &super::Caller,
     id: Uuid,
     request: &AdvanceRequest,
     owner: &str,
@@ -93,7 +59,19 @@ pub async fn advance(
         node_token: Some(&request.node_token),
         plan: request.plan.as_ref(),
     };
-    drive(env, launch, inputs, owner).await
+    if !on_server(&launch) {
+        return Ok(launch.view(None));
+    }
+    operate(env, id, owner, |mut held| async move {
+        // A reservation can outlive the grant that authorized it. Boot
+        // without an instance returns to create in this same request.
+        // Polling an existing VM and cleaning up never need a new grant.
+        if held.phase == Phase::Create || (held.phase == Phase::Boot && held.instance.is_none()) {
+            super::authorize::authorize(caller)?;
+        }
+        run_phases(env, &mut held, inputs, owner).await
+    })
+    .await
 }
 
 /// The client phases are done: the launch is `ready`.
@@ -107,20 +85,16 @@ pub async fn mark_ready(
     owner: &str,
 ) -> Result<LaunchView, Failed> {
     request.validate().map_err(messages::request_invalid)?;
-    let launch = env.store.get(id).await?.ok_or(Failed::NotFound)?;
-    if launch.state != LaunchState::ReadyServer {
-        return Ok(launch.view(None));
-    }
-    let now = env.clock.now_ms();
-    let Some(held) = env.store.lease(id, owner, now, now + LEASE_MS).await? else {
-        return Ok(launch.view(None));
-    };
-    let mut next = held.clone();
-    next.phase = Phase::Probe;
-    next.state = LaunchState::Ready;
-    let swapped = env.store.swap(held.phase, owner, now, &next).await?;
-    release(env, id, owner).await;
-    Ok(if swapped { next } else { held }.view(None))
+    operate(env, id, owner, |mut held| async move {
+        if held.state != LaunchState::ReadyServer {
+            return Ok(held.view(None));
+        }
+        let expected = held.phase;
+        held.phase = Phase::Probe;
+        held.state = LaunchState::Ready;
+        commit(env, expected, owner, &held, None).await
+    })
+    .await
 }
 
 /// Undo the launch: the client cancelled it, or the user destroys its
@@ -130,21 +104,37 @@ pub async fn mark_ready(
 /// # Errors
 /// [`Failed::NotFound`] or [`Failed::Store`].
 pub async fn cancel(env: Env<'_>, id: Uuid, owner: &str) -> Result<LaunchView, Failed> {
-    let launch = env.store.get(id).await?.ok_or(Failed::NotFound)?;
-    if launch.state.is_terminal() {
-        return Ok(launch.view(None));
-    }
+    operate(env, id, owner, |held| cleanup(env, held, owner)).await
+}
+
+pub(super) async fn sweep_one(
+    env: Env<'_>,
+    id: Uuid,
+    owner: &str,
+    before: i64,
+) -> Result<bool, Failed> {
+    let result = with_lease(env, id, owner, Some(before), |held| async move {
+        if !on_server(&held) || held.phase == Phase::Wake {
+            return Ok(held.view(None));
+        }
+        cleanup(env, held, owner).await
+    })
+    .await?;
+    Ok(
+        result
+            .is_some_and(|v| matches!(v.state, LaunchState::Failed | LaunchState::CleanupPending)),
+    )
+}
+
+async fn cleanup(env: Env<'_>, mut held: Launch, owner: &str) -> Result<LaunchView, Failed> {
     let now = env.clock.now_ms();
-    let Some(mut held) = env.store.lease(id, owner, now, now + LEASE_MS).await? else {
-        return Ok(launch.view(None));
-    };
+    let id = held.id;
     if held.state != LaunchState::CleanupPending {
         let mut next = held.clone();
         next.phase = Phase::Cleanup;
         next.state = LaunchState::CleanupPending;
         if !env.store.swap(held.phase, owner, now, &next).await? {
-            release(env, id, owner).await;
-            return current(env, id).await;
+            return view(env, id).await;
         }
         held = next;
     }
@@ -152,9 +142,7 @@ pub async fn cancel(env: Env<'_>, id: Uuid, owner: &str) -> Result<LaunchView, F
         node_token: None,
         plan: None,
     };
-    let result = run_phases(env, &mut held, none, owner, now).await;
-    release(env, id, owner).await;
-    result
+    run_phases(env, &mut held, none, owner).await
 }
 
 /// The launch as it stands.
@@ -162,7 +150,8 @@ pub async fn cancel(env: Env<'_>, id: Uuid, owner: &str) -> Result<LaunchView, F
 /// # Errors
 /// [`Failed::NotFound`] or [`Failed::Store`].
 pub async fn view(env: Env<'_>, id: Uuid) -> Result<LaunchView, Failed> {
-    current(env, id).await
+    let launch = env.store.get(id).await?.ok_or(Failed::NotFound)?;
+    Ok(launch.view(None))
 }
 
 /// Run recovery enrollment again for a machine this launch made and
@@ -182,74 +171,47 @@ pub async fn enroll(
     if !launch.node_token_hash.matches(&request.node_token) {
         return Err(messages::node_token_mismatch().for_launch(id).into());
     }
-    let made = matches!(
-        launch.state,
-        LaunchState::ReadyServer | LaunchState::Ready | LaunchState::Sleeping
-    );
-    let Some(instance) = launch.instance.clone().filter(|_| made) else {
-        return Ok(launch.view(None));
-    };
-    let now = env.clock.now_ms();
-    let Some(held) = env.store.lease(id, owner, now, now + LEASE_MS).await? else {
-        return Ok(launch.view(None));
-    };
-    let enrollment = Enrollment {
-        machine: held.machine.clone(),
-        generation: held.generation.clone(),
-        instance,
-        member: held.member.clone(),
-        install: held.install.clone(),
-        node_token: request.node_token.clone(),
-    };
-    let enrolled = timed(
-        ProviderOp::EnrollRecovery,
-        ENROLL_SECS,
-        env.provider.enroll_recovery(&enrollment),
-    )
-    .await;
-    if let Err(error) = enrolled {
-        release(env, id, owner).await;
-        let vm = super::vm_ident(&held);
-        let failure = if error.is_unanswered() {
-            messages::secure_failed(&vm, messages::SecureStep::RecoveryEnrollment)
-        } else {
-            super::provider_failure(Phase::Secure, error, &vm)
+    exclusive(env, id, owner, Phase::Secure, |mut held| async move {
+        let Some(instance) = held
+            .instance
+            .clone()
+            .filter(|_| super::lifecycle::made(&held))
+        else {
+            return Err(Failed::NotFound);
         };
-        return Err(failure.for_launch(id).into());
-    }
-    let mut next = held.clone();
-    next.body.secured.recovery = true;
-    let swapped = env
-        .store
-        .swap(held.phase, owner, env.clock.now_ms(), &next)
-        .await?;
-    release(env, id, owner).await;
-    Ok(if swapped { next } else { held }.view(None))
+        super::lifecycle::found(env, &held, Phase::Secure)
+            .await
+            .map_err(|error| error.for_launch(id))?;
+        let enrollment = Enrollment {
+            machine: held.machine.clone(),
+            generation: held.generation.clone(),
+            instance,
+            member: held.member.clone(),
+            install: held.install.clone(),
+            node_token: request.node_token.clone(),
+        };
+        let enrolled = timed(
+            ProviderOp::EnrollRecovery,
+            ENROLL_SECS,
+            env.provider.enroll_recovery(&enrollment),
+        )
+        .await;
+        if let Err(error) = enrolled {
+            let vm = super::vm_ident(&held);
+            let failure = if error.is_unanswered() {
+                messages::secure_failed(&vm, messages::SecureStep::RecoveryEnrollment)
+            } else {
+                super::provider_failure(Phase::Secure, error, &vm)
+            };
+            return Err(failure.for_launch(id).into());
+        }
+        held.body.secured.recovery = true;
+        commit(env, held.phase, owner, &held, None).await
+    })
+    .await
 }
 
 const ENROLL_SECS: u32 = 5;
-
-async fn drive(
-    env: Env<'_>,
-    launch: Launch,
-    inputs: Inputs<'_>,
-    owner: &str,
-) -> Result<LaunchView, Failed> {
-    if !on_server(&launch) {
-        return Ok(launch.view(None));
-    }
-    let started = env.clock.now_ms();
-    let Some(mut held) = env
-        .store
-        .lease(launch.id, owner, started, started + LEASE_MS)
-        .await?
-    else {
-        return Ok(launch.view(None));
-    };
-    let result = run_phases(env, &mut held, inputs, owner, started).await;
-    release(env, launch.id, owner).await;
-    result
-}
 
 /// Whether the launch's next phase runs on the server.
 fn on_server(launch: &Launch) -> bool {
@@ -267,8 +229,20 @@ async fn run_phases(
     launch: &mut Launch,
     inputs: Inputs<'_>,
     owner: &str,
-    started: i64,
 ) -> Result<LaunchView, Failed> {
+    // One observation per request. Boot validates the machine for the
+    // phases that follow it, but a resumed request has no such observation.
+    let mut resume = matches!(
+        launch.phase,
+        Phase::Node | Phase::Plans | Phase::Claim | Phase::Secure
+    );
+    // Include time spent waiting for the lease and writing cleanup state.
+    let started = launch
+        .lease
+        .as_ref()
+        .filter(|lease| lease.owner == owner)
+        .map(|lease| lease.until_ms - super::LEASE_MS)
+        .ok_or_else(|| messages::record_unavailable(launch.phase))?;
     loop {
         if !on_server(launch) {
             return Ok(launch.view(None));
@@ -278,29 +252,57 @@ async fn run_phases(
         if used >= START_WITHIN_MS || used + worst_case_ms(launch.phase) > HARD_LIMIT_MS {
             return Ok(launch.view(Some(0)));
         }
-        // The lease outlives any one phase; renew it before each.
-        if env
-            .store
-            .lease(launch.id, owner, now, now + LEASE_MS)
-            .await?
-            .is_none()
-        {
-            return current(env, launch.id).await;
-        }
+        // HARD_LIMIT_MS is shorter than one lease, even across phases.
         let expected = launch.phase;
-        let step = run_phase(env, inputs, launch.clone()).await;
+        let step = if resume {
+            resume = false;
+            // Recheck the time budget after the lookup. A failed check goes
+            // through the same retry, cleanup and write path as a phase.
+            let Some(step) = check_resume(env, launch).await else {
+                continue;
+            };
+            step
+        } else {
+            run_phase(env, inputs, launch.clone()).await
+        };
         let (next, retry_after) = settle(launch.id, expected, step);
         if !env
             .store
             .swap(expected, owner, env.clock.now_ms(), &next)
             .await?
         {
-            return current(env, launch.id).await;
+            return view(env, launch.id).await;
         }
         *launch = next;
         if retry_after.is_some() {
             return Ok(launch.view(retry_after));
         }
+    }
+}
+
+/// A different worker may have run the boot checks days ago. Never send
+/// node tokens or plans based on the recorded instance alone.
+async fn check_resume(env: Env<'_>, launch: &Launch) -> Option<Step> {
+    let phase = launch.phase;
+    let ident = super::vm_ident(launch);
+    let lookup = env.provider.get(&launch.machine);
+    match timed(ProviderOp::GetVm, 5, lookup).await {
+        Ok(Some(vm))
+            if launch.instance.is_some()
+                && launch.assigned(&vm)
+                && vm.status == crate::provider::VmStatus::Running
+                && !vm.domain.is_empty()
+                && launch.body.domain.as_ref() == Some(&vm.domain) =>
+        {
+            None
+        }
+        Ok(_) => Some(Step::Fail(
+            launch.clone(),
+            messages::slot_conflict(phase, &ident),
+        )),
+        Err(error) => Some(super::retry_or_fail(launch.clone(), error, |e| {
+            super::provider_failure(phase, e, &ident)
+        })),
     }
 }
 
@@ -344,15 +346,4 @@ fn settle(id: Uuid, ran: Phase, step: Step) -> (Launch, Option<u32>) {
             (launch, None)
         }
     }
-}
-
-async fn current(env: Env<'_>, id: Uuid) -> Result<LaunchView, Failed> {
-    let launch = env.store.get(id).await?.ok_or(Failed::NotFound)?;
-    Ok(launch.view(None))
-}
-
-/// Give the lease back. A failure here is not reported: the lease expires
-/// by itself and the launch is as recorded.
-async fn release(env: Env<'_>, id: Uuid, owner: &str) {
-    let _ = env.store.release_lease(id, owner).await;
 }

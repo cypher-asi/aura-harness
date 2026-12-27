@@ -117,6 +117,27 @@ fn the_same_push_again_is_a_duplicate_while_running_or_merged() {
 }
 
 #[test]
+fn replaying_a_known_head_never_displaces_its_waiting_successor() {
+    let mut state = QueueState::default();
+    let first = state.enqueue(request("a", "h1"), at(0)).id().clone();
+    state.claim_next(at(1)).unwrap();
+    let second = state.enqueue(request("a", "h2"), at(2)).id().clone();
+    for time in [3, 5] {
+        if time == 5 {
+            state.finish(&first, merged("m"), at(4));
+        }
+        let before = state.entries.clone();
+        assert_eq!(
+            state.enqueue(request("a", "h1"), at(time)),
+            Enqueued::Duplicate(first.clone())
+        );
+        assert_eq!(state.entries, before);
+    }
+    let next = state.claim_next(at(6)).unwrap();
+    assert_eq!((next.id, next.head.as_str()), (second, "h2"));
+}
+
+#[test]
 fn a_failed_or_cancelled_head_is_not_queued_again() {
     let mut state = QueueState::default();
     let id = state.enqueue(request("a", "h"), at(0)).id().clone();

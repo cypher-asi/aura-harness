@@ -198,3 +198,17 @@ async fn the_users_retry_lets_a_held_member_go_on_the_coordinators_limit() {
         "one limit for both: {soon}"
     );
 }
+
+#[tokio::test]
+async fn a_cloud_coordinator_cannot_pin_an_unplaced_member_to_the_hub() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    fixture.hub.set_hub_mode(crate::hub_mode::HubMode::Cloud);
+    let member = fixture.second;
+    subagents::lock(&fixture.hub.cloud_members).insert(member);
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let result = act(&mut state, coordinator, MemberAction::MoveLocal, &[member]).await;
+    assert_eq!(result, [Err(crate::hub_mode::RUNS_NO_AGENTS.to_string())]);
+    assert!(subagents::lock(&fixture.hub.cloud_members).contains(&member));
+}

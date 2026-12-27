@@ -42,6 +42,21 @@ impl HubGrants for MemoryHubGrants {
         Ok(())
     }
 
+    async fn replace(
+        &self,
+        tenant: Tenant,
+        checked: &Grant,
+        next: &Grant,
+    ) -> Result<bool, DbError> {
+        let mut grants = lock(&self.grants);
+        let key = (tenant.org_id, next.hub_id);
+        if grants.get(&key) != Some(checked) || next.hub_id != checked.hub_id {
+            return Ok(false);
+        }
+        grants.insert(key, next.clone());
+        Ok(true)
+    }
+
     async fn spend(
         &self,
         tenant: Tenant,

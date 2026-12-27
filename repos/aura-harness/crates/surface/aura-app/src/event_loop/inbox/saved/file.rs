@@ -228,6 +228,9 @@ pub(super) struct Snapshot {
     /// Hex ids of the agents the user stopped to carry on
     #[serde(default)]
     pub parked: Vec<String>,
+    /// Parked cloud starts that require an explicit Retry even after restart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual_starts: Vec<String>,
     #[serde(default)]
     pub stopped: Vec<String>,
     /// The software factory's stages ([`crate::event_loop::factory`])
@@ -248,6 +251,7 @@ impl Default for Snapshot {
             running: Vec::new(),
             threads: SavedThreads::default(),
             parked: Vec::new(),
+            manual_starts: Vec::new(),
             stopped: Vec::new(),
             flows: Vec::new(),
             archives: None,

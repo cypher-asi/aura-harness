@@ -47,6 +47,8 @@ cargo test                  # needs no Postgres and no zauth
 | `DELETE /v1/hub` | bearer | Retire it. |
 | `POST /v1/hub/cloud` | bearer, fresh | Make the caller's cloud hub in Aura's boxd account run the build named in the body (the one their members run), refresh or wake it, or carry on; poll until `ready` or `failed` (Cloud hubs, below). |
 | `GET /v1/hub/cloud` | bearer | Where making it stands, running no step; 404 when never asked for. |
+| `POST /v1/hub/grants/orchestrate` | bearer, fresh | Enable `hub:agent-launch` and `hub:runner-follow` for the current live cloud key. Supply `hub_id` and its public JWK as `public_key`. |
+| `POST /v1/hub/cloud/runner` | hub DPoP, `hub:runner-follow` | Probe the current enrolled process, read queue pages and logs, and submit pushed entries. No staging, release, transfer or administrative actions. |
 | `POST /v1/hub/cloud/sleep` | bearer, fresh | Hibernate the made hub until the next make. |
 | `DELETE /v1/hub/cloud` | bearer, fresh | Destroy it: its machine, keys, grant and `hubs` row. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
@@ -428,6 +430,18 @@ wake under an installation name. Retired static agents with server-stamped tenan
 can be inspected, hibernated or destroyed by their owner, not restarted.
 Runner release selection ignores old `agent_grants`
 rows, including their release pins.
+
+### Cloud hub orchestration
+
+Cloud activation and selecting a cloud runner with an active hub request
+orchestration automatically through the signed-in device. The API checks the
+current grant again while writing it. An existing coordinator reservation
+scope survives. A bare key registration grants no launch or runner permissions. Each delegated call rechecks the
+grant, tenant, hub registration and running private VM. The agent and
+queue endpoints retain their separate capacity and repository checks.
+
+See the [orchestration plan and rollout](../../docs/cloud-orchestration.md)
+and the [runner hold](../aura-harness/docs/runner-handoff-hold.md).
 
 ### Follow verified main builds for new runners
 

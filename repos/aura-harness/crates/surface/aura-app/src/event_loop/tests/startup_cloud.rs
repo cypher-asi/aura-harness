@@ -6,7 +6,7 @@ use crate::event_loop::inbox::Resume;
 use crate::event_loop::startup::Startup;
 use aura_engine_cloud::{hub::CloudHub, snapshots::AuraBinary, FakeProvider};
 
-fn cloud(fixture: &Fixture, dir: &TempDir) -> Arc<CloudHub> {
+pub(super) fn cloud(fixture: &Fixture, dir: &TempDir) -> Arc<CloudHub> {
     CloudHub::new(
         aura_config::CloudConfig::defaults(),
         fixture.store.clone(),

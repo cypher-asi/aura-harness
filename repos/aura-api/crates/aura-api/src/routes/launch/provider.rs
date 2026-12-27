@@ -43,8 +43,21 @@ fn failed(op: ProviderOp) -> impl Fn(BoxdError) -> ProviderError {
     move |error| ProviderError::new(op, fault(&error))
 }
 
-fn vm(found: BoxdVm, instance: String) -> Vm {
-    Vm {
+// Check before projecting away provider-only fields. Recovery, including
+// a read after a lost create reply, needs the same isolation as creation.
+fn vm(op: ProviderOp, name: &str, found: BoxdVm, instance: String) -> Result<Vm, ProviderError> {
+    if found.name != name
+        || !found.isolated
+        || found.shared
+        || instance.trim().is_empty()
+        || instance == name
+    {
+        return Err(ProviderError::new(
+            op,
+            Fault::Refused(ProviderStatus::FailedPrecondition),
+        ));
+    }
+    Ok(Vm {
         status: match found.status {
             BoxdStatus::Running => VmStatus::Running,
             BoxdStatus::Starting => VmStatus::Starting,
@@ -55,7 +68,7 @@ fn vm(found: BoxdVm, instance: String) -> Vm {
         instance,
         labels: found.labels,
         domain: found.domain,
-    }
+    })
 }
 
 fn capture(snapshot: &Snapshot) -> crate::cloud_hubs::boxd::Capture {
@@ -91,21 +104,20 @@ impl BoxdProvider {
     /// The machine `enrollment` names, as boxd has it now, if it is the
     /// recorded instance with the launch's generation and member.
     async fn enrolled_slot(&self, enrollment: &Enrollment) -> Result<NewHubVm, ProviderError> {
-        let (found, instance) = self
-            .hubs
-            .boxd
-            .runner_instance(&enrollment.machine)
-            .await
-            .map_err(failed(ProviderOp::GetVm))?;
-        let ours = instance == enrollment.instance
-            && found.has_label(GENERATION, &enrollment.generation)
-            && found.has_label("aura.agent", &enrollment.member);
-        if !ours {
-            return Err(ProviderError::new(
-                ProviderOp::EnrollRecovery,
-                Fault::Refused(ProviderStatus::FailedPrecondition),
-            ));
-        }
+        let found = self
+            .get(&enrollment.machine)
+            .await?
+            .filter(|vm| {
+                vm.instance == enrollment.instance
+                    && vm.labels.get(GENERATION) == Some(&enrollment.generation)
+                    && vm.labels.get("aura.agent") == Some(&enrollment.member)
+            })
+            .ok_or_else(|| {
+                ProviderError::new(
+                    ProviderOp::EnrollRecovery,
+                    Fault::Refused(ProviderStatus::FailedPrecondition),
+                )
+            })?;
         Ok(NewHubVm {
             name: found.name,
             size: "2x8".into(),
@@ -117,20 +129,12 @@ impl BoxdProvider {
 #[async_trait]
 impl Provider for BoxdProvider {
     async fn get(&self, name: &str) -> Result<Option<Vm>, ProviderError> {
-        let boxd = &self.hubs.boxd;
-        if boxd
-            .get(name)
-            .await
-            .map_err(failed(ProviderOp::GetVm))?
-            .is_none()
-        {
-            return Ok(None);
+        // A single read supplies both the instance and its current labels.
+        match self.hubs.boxd.runner_instance(name).await {
+            Ok((found, instance)) => vm(ProviderOp::GetVm, name, found, instance).map(Some),
+            Err(BoxdError::NotFound { .. }) => Ok(None),
+            Err(error) => Err(failed(ProviderOp::GetVm)(error)),
         }
-        let (found, instance) = boxd
-            .runner_instance(name)
-            .await
-            .map_err(failed(ProviderOp::GetVm))?;
-        Ok(Some(vm(found, instance)))
     }
 
     async fn snapshot_ready(&self, snapshot: &Snapshot) -> Result<bool, ProviderError> {
@@ -154,13 +158,13 @@ impl Provider for BoxdProvider {
             .await
             .map_err(failed(ProviderOp::CreateVm))?;
         // boxd must have made what was asked: isolated, private, labelled.
-        if made.name != new.name || !made.isolated || made.shared || made.labels != new.labels {
+        if made.labels != new.labels {
             return Err(ProviderError::new(
                 ProviderOp::CreateVm,
                 Fault::Refused(ProviderStatus::FailedPrecondition),
             ));
         }
-        Ok(vm(made, instance))
+        vm(ProviderOp::CreateVm, &new.name, made, instance)
     }
 
     async fn node_health(&self, instance: &str) -> Result<bool, ProviderError> {

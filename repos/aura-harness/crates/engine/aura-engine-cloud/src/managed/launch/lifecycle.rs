@@ -3,12 +3,11 @@
 //! including one launched before this app started, keeps the old path,
 //! which sees the same reservations.
 
-use std::time::Duration;
-
-use aura_launch::wire::{AdvanceRequest, LaunchState, LifecycleRequest, LAUNCH_PROTOCOL};
+use aura_launch::wire::{AdvanceRequest, LaunchState, LifecycleRequest, Phase, LAUNCH_PROTOCOL};
 
 use super::super::{CloudResult, ManagedProvider};
-use super::{failed, request::Call, Launched, MAX_ADVANCES, MAX_WAIT};
+use super::{driver::failed, request::Call, Launched};
+use crate::CloudError;
 
 const LIFECYCLE: LifecycleRequest = LifecycleRequest {
     protocol: LAUNCH_PROTOCOL,
@@ -49,28 +48,34 @@ impl ManagedProvider {
             node_token: launched.token.clone(),
             plan: None,
         };
-        let mut view = self
-            .launch_call(Call::Wake(launched.id), &LIFECYCLE)
-            .await?;
-        for _ in 0..MAX_ADVANCES {
-            match view.state {
-                LaunchState::Ready | LaunchState::ReadyServer => return Ok(()),
-                LaunchState::Pending | LaunchState::Running => {}
-                _ => return Err(failed(view)),
+        let id = launched.id;
+        let pending = match self.launch_call(Call::Wake(id), &LIFECYCLE).await {
+            // Never repeat the power change. A status read can prove that
+            // the API accepted the wake, even if the proxy lost its reply.
+            // A previously ready or sleeping record proves nothing.
+            Err(error @ (CloudError::Timeout { .. } | CloudError::Transport { .. })) => {
+                let observed = self.launch_call(Call::View(id), &()).await?;
+                if observed.phase != Phase::Wake || observed.state != LaunchState::Pending {
+                    return Err(error);
+                }
+                observed
             }
-            let wait = Duration::from_secs(u64::from(view.retry_after.unwrap_or(1)));
-            tokio::time::sleep(wait.min(MAX_WAIT)).await;
-            view = self
-                .launch_call(Call::Advance(launched.id), &advance)
-                .await?;
+            other => other?,
+        };
+        if pending.phase != Phase::Wake || pending.state != LaunchState::Pending {
+            return Err(failed(pending));
         }
-        Err(failed(view))
+        let ready = self.advance_launch(pending, &advance).await?;
+        if ready.phase != Phase::Wake || ready.state != LaunchState::Ready {
+            return Err(failed(ready));
+        }
+        Ok(())
     }
 
     /// Destroy `name` by cancelling its launch; `None` for a machine this
     /// client did not launch.
     pub(crate) async fn destroy_launched(&self, name: &str) -> Option<CloudResult<()>> {
         let launched = self.launched_as(name)?;
-        Some(self.cancel_launch(name, &launched).await)
+        Some(self.cancel_launch(name, launched.id).await)
     }
 }

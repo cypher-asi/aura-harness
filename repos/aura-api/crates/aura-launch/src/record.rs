@@ -126,6 +126,67 @@ pub struct Cleanup {
 }
 
 impl Launch {
+    /// Labels pinned by the reservation. Model bindings and recovery labels
+    /// may change later and are not part of a machine's identity.
+    pub(crate) fn fixed_labels(&self) -> [(&'static str, &str); 10] {
+        [
+            ("aura.user", &self.body.user),
+            ("aura.role", "agent"),
+            ("aura.managed", "image-v1"),
+            ("aura.owner", &self.body.owner),
+            ("aura.install", &self.install),
+            ("aura.agent", &self.member),
+            ("aura.release", &self.body.release.sha256),
+            ("aura.build", &self.body.release.build),
+            ("aura.commit", &self.body.release.commit),
+            (crate::provider::GENERATION, &self.generation),
+        ]
+    }
+
+    /// A lost create may have no recorded instance yet. Once known, the
+    /// immutable instance ID must also agree, even if labels were copied.
+    pub(crate) fn assigned(&self, vm: &crate::provider::Vm) -> bool {
+        vm.name == self.machine
+            && !vm.instance.is_empty()
+            && self.instance.as_ref().is_none_or(|id| id == &vm.instance)
+            && self
+                .fixed_labels()
+                .into_iter()
+                .all(|(key, value)| vm.labels.get(key).map(String::as_str) == Some(value))
+    }
+
+    /// Shared in-memory equivalent of the Postgres lease predicate.
+    #[must_use]
+    pub fn lease_available(&self, owner: &str, now_ms: i64, before_ms: Option<i64>) -> bool {
+        self.lease.as_ref().is_none_or(|lease| {
+            (lease.owner.is_empty() || lease.owner == owner || lease.until_ms < now_ms)
+                && before_ms.is_none_or(|cutoff| lease.until_ms < cutoff)
+        })
+    }
+
+    /// Mirror the Postgres phase update in both in-memory stores. The
+    /// provider instance is written once. A delayed worker cannot redirect
+    /// later claims, wake or cleanup to a different instance.
+    #[must_use]
+    pub fn swap_phase(&mut self, expected: Phase, owner: &str, now_ms: i64, next: &Self) -> bool {
+        let holds = self.lease.as_ref().is_some_and(|lease| {
+            !lease.owner.is_empty() && lease.owner == owner && lease.until_ms >= now_ms
+        });
+        if !holds || self.id != next.id || self.phase != expected {
+            return false;
+        }
+        if let Some(instance) = &next.instance {
+            if self.instance.as_ref().is_some_and(|old| old != instance) {
+                return false;
+            }
+            self.instance.clone_from(&next.instance);
+        }
+        self.state = next.state;
+        self.phase = next.phase;
+        self.body.clone_from(&next.body);
+        true
+    }
+
     /// What the client is told.
     #[must_use]
     pub fn view(&self, retry_after: Option<u32>) -> LaunchView {

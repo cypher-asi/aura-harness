@@ -49,7 +49,11 @@ pub(in crate::event_loop::factory) fn update_of(
     RunnerUpdate {
         key: repo_key(repo),
         label: super::repo_name(repo),
-        facts: hook.map(|hook| lock(&hook.status).facts()),
+        facts: hook.map(|hook| {
+            let mut facts = lock(&hook.status).facts();
+            facts.stoppable &= !hook.follower;
+            facts
+        }),
     }
 }
 

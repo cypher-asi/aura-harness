@@ -18,9 +18,10 @@ pub(super) struct LoopPart {
     pub(super) archives: Option<Vec<String>>,
 }
 
-/// What the file keeps of `inbox`, its outbox and `part`, in a stable
+/// What the file keeps of `hub`'s inbox, its outbox and `part`, in a stable
 /// order and within its limits.
-pub(super) fn build(inbox: &Inbox, part: &LoopPart) -> Snapshot {
+pub(super) fn build(hub: &AgentHub, part: &LoopPart) -> Snapshot {
+    let inbox = &hub.inbox;
     let state = lock(&inbox.state);
     let mut owed: Vec<(&AgentId, &Vec<Owed>)> = state.owed.iter().collect();
     owed.sort_by_cached_key(|(agent, _)| agent.to_hex());
@@ -29,18 +30,25 @@ pub(super) fn build(inbox: &Inbox, part: &LoopPart) -> Snapshot {
         .flat_map(|(agent, list)| list.iter().map(|owed| saved_owed(*agent, owed)))
         .collect();
     let threads = saved_threads(&state);
-    let mut parked: Vec<String> = state.parked.iter().map(AgentId::to_hex).collect();
+    let mut parked: Vec<_> = state.parked.iter().copied().collect();
     let mut stopped: Vec<_> = state.stopped.iter().map(AgentId::to_hex).collect();
-    stopped.sort();
-    parked.sort();
     drop(state);
+    stopped.sort();
+    parked.sort_by_cached_key(AgentId::to_hex);
+    // Save the hold, without persisting a provider's error or credentials.
+    let manual_starts = parked
+        .iter()
+        .filter(|agent| hub.recovery.manual_start_wait(**agent))
+        .map(AgentId::to_hex)
+        .collect();
     Snapshot {
         owed,
         queued: part.queued.clone(),
         outbox: lock(&inbox.saved.outbox).clone(),
         running: part.running.clone(),
         threads,
-        parked,
+        parked: parked.iter().map(AgentId::to_hex).collect(),
+        manual_starts,
         stopped,
         flows: part.flows.clone(),
         archives: part.archives.clone(),
@@ -96,6 +104,7 @@ pub(super) struct Restored {
     /// Each member's last finished assignment, `(subject, brief)`
     pub(super) finished: Vec<(AgentId, (String, String))>,
     pub(super) parked: Vec<AgentId>,
+    pub(super) manual_starts: Vec<AgentId>,
     pub(super) stopped: Vec<AgentId>,
     /// The software factory's stages, put back once the queues are
     pub(super) flows: Vec<SavedFlow>,
@@ -136,17 +145,15 @@ pub(super) fn live_entries(hub: &AgentHub, snapshot: Snapshot) -> Restored {
         .running
         .into_iter()
         .filter_map(|saved| Some((live(&saved.agent)?, saved)));
+    let live_ids = |ids: &[String]| ids.iter().filter_map(|hex| live(hex)).collect();
     let mut restored = Restored {
         owed: owed.collect(),
         queued: queued.collect(),
         outbox: outbox.collect(),
         running: running.collect(),
-        stopped: snapshot
-            .stopped
-            .iter()
-            .filter_map(|hex| live(hex))
-            .collect(),
-        parked: snapshot.parked.iter().filter_map(|hex| live(hex)).collect(),
+        stopped: live_ids(&snapshot.stopped),
+        parked: live_ids(&snapshot.parked),
+        manual_starts: live_ids(&snapshot.manual_starts),
         flows: snapshot.flows,
         ..Restored::default()
     };
@@ -249,6 +256,7 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
         reports,
         finished,
         parked,
+        manual_starts,
         stopped,
         flows,
     } = restored;
@@ -261,6 +269,9 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
         (requests, subjects, reports, finished),
         parked,
     );
+    for agent in manual_starts {
+        restore_manual_start(state, agent);
+    }
     let mut resume = Resume {
         running,
         ..Resume::default()
@@ -281,6 +292,11 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
             warn!("A saved inbox message could not be sent again: the terminal is shutting down");
         }
     }
+    log_restore(counts);
+    resume
+}
+
+fn log_restore(counts: (usize, usize, usize, usize)) {
     if counts != (0, 0, 0, 0) {
         info!(
             owed = counts.0,
@@ -290,7 +306,21 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
             "Restored the saved inbox"
         );
     }
-    resume
+}
+
+/// Restore only if the current hub still puts this agent in the cloud.
+/// The saved wait is never authority to move a local agent.
+fn restore_manual_start(state: &LoopState<'_>, agent: AgentId) {
+    let hub = &state.hub;
+    if hub.inbox.is_stopped(agent)
+        || !(hub.claim_for_cloud(agent) || lock(&hub.cloud_members).contains(&agent))
+    {
+        return;
+    }
+    lock(&hub.cloud_starts).remove(&agent);
+    let why = "Cloud start paused before restart.";
+    let retry = crate::event_loop::recover::hold_for_manual_start(state, agent, why);
+    hub.status.fail(agent, &format!("{why} {retry}"));
 }
 
 /// What threads carried: requests by thread, subjects by pair, reports

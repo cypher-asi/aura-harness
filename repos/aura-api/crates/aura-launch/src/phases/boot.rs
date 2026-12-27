@@ -16,10 +16,10 @@ const GET_SECS: u32 = 5;
 
 pub(crate) async fn boot(env: Env<'_>, mut launch: Launch) -> Step {
     let vm = vm_ident(&launch);
-    let Some(instance) = launch.instance.clone() else {
+    if launch.instance.is_none() {
         // Nothing recorded to wait for: look again from `create`.
         return done(launch, Phase::Create);
-    };
+    }
     let now = env.clock.now_ms();
     let deadline = launch.body.created_ms.unwrap_or(now) + i64::from(BOOT_DEADLINE_SECS) * 1000;
     let wait = |launch: Launch, last: MachineState| {
@@ -44,7 +44,7 @@ pub(crate) async fn boot(env: Env<'_>, mut launch: Launch) -> Step {
         Err(error) if error.is_unanswered() => return wait(launch, MachineState::Unknown),
         Err(error) => return Step::Fail(launch, provider_failure(Phase::Boot, error, &vm)),
     };
-    if found.instance != instance || !found.is_generation(&launch.generation) {
+    if !launch.assigned(&found) {
         return Step::Fail(launch, messages::slot_conflict(Phase::Boot, &vm));
     }
     if found.status != VmStatus::Running || found.domain.is_empty() {

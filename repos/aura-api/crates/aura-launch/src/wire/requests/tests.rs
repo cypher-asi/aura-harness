@@ -120,6 +120,7 @@ fn a_claim_names_an_agent_and_a_supported_protocol() {
     let claim = |protocol, agent: &str| super::ClaimRequest {
         protocol,
         agent: agent.into(),
+        expected_generation: None,
         node_token: NodeToken::from_bytes([9; 32]),
     };
     assert_eq!(claim(1, &"a".repeat(64)).validate(), Ok(()));
@@ -131,4 +132,21 @@ fn a_claim_names_an_agent_and_a_supported_protocol() {
         assert_eq!(claim(1, agent).validate(), Err(RequestField::Agent));
     }
     assert!(!format!("{:?}", claim(1, "a")).contains("0909"));
+}
+
+#[test]
+fn a_claim_can_pin_its_generation_without_breaking_older_requests() {
+    let old = serde_json::json!({"agent":"a".repeat(64),"protocol":1,"node_token":"0a".repeat(32)});
+    let mut claim: ClaimRequest = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(claim.expected_generation, None);
+    assert_eq!(serde_json::to_value(&claim).unwrap(), old);
+    claim.expected_generation = Some("bd".repeat(32));
+    assert_eq!(claim.validate(), Ok(()));
+    for bad in ["", "short", &"A".repeat(64), &"z".repeat(64)] {
+        claim.expected_generation = Some(bad.to_owned());
+        assert_eq!(
+            invalid_field(claim.validate().unwrap_err()),
+            "expected_generation"
+        );
+    }
 }

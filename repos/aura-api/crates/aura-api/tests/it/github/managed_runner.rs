@@ -216,6 +216,14 @@ async fn managed_refusals_only_expose_the_failed_stage() {
         world.post_json(MANAGED, &prepare()).await.json(),
         refusal("dispatch")
     );
+    assert_eq!(credential_writes(&boxd), 1, "failed probes cannot renew");
+}
+
+fn credential_writes(boxd: &FakeBoxd) -> usize {
+    boxd.calls()
+        .iter()
+        .filter(|call| call.starts_with("SetVar AURA_GHQ_"))
+        .count()
 }
 
 #[tokio::test]
@@ -231,7 +239,7 @@ async fn enrolled_candidate_is_prepared_once_and_has_no_initial_lease() {
         StatusCode::FORBIDDEN
     );
     guest(&boxd, &name(), "fake:2", &prepare());
-    for _ in 0..2 {
+    for attempt in 1..=2 {
         let answer = world.post_json(MANAGED, &prepare()).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
         assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
@@ -240,7 +248,14 @@ async fn enrolled_candidate_is_prepared_once_and_has_no_initial_lease() {
         assert_eq!(body["identity_id"], USER);
         assert_eq!(body.get("lease"), Some(&Value::Null));
         assert!(!answer.text.contains("guest-only"));
+        assert_eq!(credential_writes(&boxd), attempt);
     }
+    world.fake.set_role("acme/app", "octo", 7, "read");
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.json(),
+        refusal("github_access")
+    );
+    assert_eq!(credential_writes(&boxd), 2);
     assert_eq!(
         boxd.calls()
             .iter()

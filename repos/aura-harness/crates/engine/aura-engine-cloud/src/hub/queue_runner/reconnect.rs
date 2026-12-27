@@ -14,10 +14,21 @@ impl CloudHub {
         self.managed.is_some()
     }
 
+    /// This hub can follow the existing writer using a scoped cloud grant.
+    #[must_use]
+    pub fn grant_backed(&self) -> bool {
+        self.managed
+            .as_ref()
+            .is_some_and(|provider| provider.grant_backed())
+    }
+
     /// Non-secret account scope for a deferred desktop transfer. Never a grant.
     #[must_use]
     pub fn runner_account(&self) -> Option<String> {
-        self.managed.as_ref()?.account_base()
+        self.managed
+            .as_ref()
+            .filter(|provider| !provider.grant_backed())?
+            .account_base()
     }
 
     pub(super) async fn attach_runner(

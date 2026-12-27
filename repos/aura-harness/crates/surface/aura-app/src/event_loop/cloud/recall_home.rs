@@ -40,8 +40,9 @@ pub(super) fn recall(
     hub: &Arc<CloudHub>,
     agent: AgentId,
     recall: Recall,
-    mark: MoveMark,
+    mut mark: MoveMark,
 ) {
+    let returning = matches!(recall, Recall::Move).then(|| owners::current(state));
     let ui = AgentUi::new(state.commands.clone(), agent);
     let console = BootConsoleUi::new(ui.clone(), BootKind::Recall)
         .about(&state.hub)
@@ -85,6 +86,7 @@ pub(super) fn recall(
         let shown = console.pump(events);
         let agents = Arc::clone(&recalling.agents);
         let came = console.within(recalling.run(saved.as_ref(), &boot)).await;
+        mark.returned = returning.filter(|_| came.ok);
         drop(boot);
         let _ = shown.await;
         // A console that never showed leaves a loss for the chat to say.

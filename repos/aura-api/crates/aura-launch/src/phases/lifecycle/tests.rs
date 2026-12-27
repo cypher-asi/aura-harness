@@ -30,7 +30,9 @@ async fn a_ready_machine_sleeps_and_wakes_to_ready() {
     );
     assert_eq!(status(&f), VmStatus::Stopped);
     f.provider.state().boot_polls = 2;
-    let woken = wake(f.env(), id, &REQUEST, &f.owner()).await.unwrap();
+    let woken = wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
     assert_eq!(
         (woken.phase, woken.state, woken.retry_after),
         (Phase::Wake, LaunchState::Pending, Some(2))
@@ -52,7 +54,8 @@ async fn a_failed_wake_keeps_the_machine_asleep() {
     sleep(f.env(), id, &REQUEST, &f.owner()).await.unwrap();
     f.provider
         .fail(Call::Start, FakeFault::Error(ProviderStatus::Internal), 1);
-    let Err(Failed::Launch(failure)) = wake(f.env(), id, &REQUEST, &f.owner()).await else {
+    let Err(Failed::Launch(failure)) = wake(f.env(), &f.caller, id, &REQUEST, &f.owner()).await
+    else {
         panic!("expected a refusal")
     };
     assert_eq!(
@@ -62,7 +65,9 @@ async fn a_failed_wake_keeps_the_machine_asleep() {
     assert_eq!(f.launch(id).state, LaunchState::Sleeping);
     // A wake whose node never answers times out, and is still kept.
     f.provider.state().boot_polls = u32::MAX;
-    wake(f.env(), id, &REQUEST, &f.owner()).await.unwrap();
+    wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
     f.clock
         .advance_secs(crate::phases::lifecycle::WAKE_DEADLINE_SECS + 1);
     let view = f.run(id).await;
@@ -111,6 +116,7 @@ fn claim_again(byte: u8) -> ClaimRequest {
     ClaimRequest {
         protocol: 1,
         agent: "a".repeat(64),
+        expected_generation: None,
         node_token: NodeToken::from_bytes([byte; 32]),
     }
 }
@@ -279,4 +285,203 @@ async fn invalid_model_revision_blocks_reclaim_before_exec() {
         assert_eq!(failure.code, Code::SlotConflict);
     }
     assert_eq!(f.node.script().claims.len(), 1);
+}
+
+#[tokio::test]
+async fn reclaim_cannot_rotate_a_replacement_token() {
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    let mut request = claim_again(9);
+    request.expected_generation = Some("0".repeat(64));
+    let result = reclaim(f.env(), &request, &f.owner()).await;
+    assert_eq!(
+        crate::phases::tests::refused(result).code,
+        Code::SlotConflict
+    );
+    assert_eq!(f.node.script().claims.len(), 1);
+    request.expected_generation = Some(f.launch(id).generation);
+    assert!(reclaim(f.env(), &request, &f.owner()).await.is_ok());
+    assert_eq!(f.node.script().claims.len(), 2);
+}
+
+#[tokio::test]
+async fn lost_power_writes_are_reconciled_without_repeating_the_effect() {
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    f.store.fail("swap", 1);
+    assert!(matches!(
+        sleep(f.env(), id, &REQUEST, &f.owner()).await,
+        Err(Failed::Store(_))
+    ));
+    assert_eq!(status(&f), VmStatus::Stopped);
+    assert_eq!(
+        sleep(f.env(), id, &REQUEST, &f.owner())
+            .await
+            .unwrap()
+            .state,
+        LaunchState::Sleeping
+    );
+    assert_eq!(f.provider.calls_of(Call::Hibernate).len(), 1);
+    f.store.fail("swap", 1);
+    assert!(matches!(
+        wake(f.env(), &f.caller, id, &REQUEST, &f.owner()).await,
+        Err(Failed::Store(_))
+    ));
+    wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
+    assert_eq!(f.run(id).await.state, LaunchState::Ready);
+    assert_eq!(f.provider.calls_of(Call::Start).len(), 1);
+}
+
+#[tokio::test]
+async fn sleep_checks_a_stale_record_after_a_restart_and_a_lost_wake() {
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    let sleep_now = || async { sleep(f.env(), id, &REQUEST, &f.owner()).await.unwrap() };
+    sleep_now().await;
+    // Starting the VM worked, but the API never received the reply.
+    f.provider.fail(Call::Start, FakeFault::LostReply, 1);
+    assert!(wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .is_err());
+    assert_eq!(f.launch(id).state, LaunchState::Sleeping);
+    assert_eq!(status(&f), VmStatus::Running);
+    assert_eq!(sleep_now().await.state, LaunchState::Sleeping);
+    assert_eq!(status(&f), VmStatus::Stopped);
+    sleep_now().await;
+    assert_eq!(f.provider.calls_of(Call::Hibernate).len(), 2);
+    // A crashed hub may also have written the wake but lost its token.
+    wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
+    assert_eq!(sleep_now().await.state, LaunchState::Sleeping);
+    assert_eq!(status(&f), VmStatus::Stopped);
+    assert_eq!(f.run(id).await.state, LaunchState::Sleeping);
+}
+
+#[tokio::test]
+async fn a_busy_lease_never_confirms_a_competing_action() {
+    use crate::phases::{enroll, tests::refused};
+    use crate::wire::EnrollRequest;
+
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    f.provider.fail(Call::Hibernate, FakeFault::Stall, 1);
+    let owner = f.owner();
+    let first = sleep(f.env(), id, &REQUEST, &owner);
+    tokio::pin!(first);
+    tokio::select! {
+        _ = &mut first => panic!("expected hibernation to stall"),
+        () = f.provider.stalled() => {}
+    }
+    assert_eq!(status(&f), VmStatus::Stopped);
+    assert_eq!(f.launch(id).state, LaunchState::Ready);
+    let request = EnrollRequest {
+        protocol: 1,
+        node_token: f.token.clone(),
+    };
+    for (result, phase) in [
+        (
+            wake(f.env(), &f.caller, id, &REQUEST, &f.owner()).await,
+            Phase::Wake,
+        ),
+        (
+            enroll(f.env(), id, &request, &f.owner()).await,
+            Phase::Secure,
+        ),
+        (
+            reclaim(f.env(), &claim_again(9), &f.owner()).await,
+            Phase::Claim,
+        ),
+    ] {
+        let error = refused(result);
+        assert_eq!(error.code, Code::ServiceNotReady);
+        assert_eq!((error.phase, error.launch), (phase, Some(id)));
+    }
+    assert!(f.provider.calls_of(Call::Start).is_empty());
+    assert_eq!(f.provider.calls_of(Call::Enroll).len(), 1);
+    assert_eq!(f.node.script().claims.len(), 1);
+}
+
+#[tokio::test]
+async fn a_changed_domain_cannot_confirm_a_wake_or_receive_a_new_claim() {
+    use crate::phases::tests::refused;
+
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    sleep(f.env(), id, &REQUEST, &f.owner()).await.unwrap();
+    wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
+    f.provider.state().vms.get_mut(BASE).unwrap().domain = "other.boxd.sh".into();
+    let view = f.run(id).await;
+    assert_eq!(view.state, LaunchState::Sleeping);
+    assert_eq!(view.failure.unwrap().code, Code::SlotConflict);
+    let claim = reclaim(f.env(), &claim_again(9), &f.owner()).await;
+    assert_eq!(refused(claim).code, Code::SlotConflict);
+    assert_eq!(f.node.script().claims.len(), 1);
+    assert_eq!(f.leftovers(), (1, 1));
+}
+
+#[tokio::test]
+async fn relabelled_machines_cannot_be_reclaimed_or_slept() {
+    use crate::phases::tests::refused;
+
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    let original = f.provider.state().vms[BASE].clone();
+    for field in [
+        "name",
+        "instance",
+        "domain",
+        "aura.agent",
+        "aura.owner",
+        "aura.user",
+        "aura.role",
+        "aura.install",
+        "aura.release",
+        "aura.build",
+        "aura.commit",
+        "aura.generation",
+    ] {
+        let mut machine = original.clone();
+        match field {
+            "name" => machine.name.push_str("-2"),
+            "instance" => machine.instance.clear(),
+            "domain" => machine.domain.clear(),
+            label => {
+                machine.labels.remove(label);
+            }
+        }
+        f.provider.state().vms.insert(BASE.into(), machine);
+        let claim = reclaim(f.env(), &claim_again(9), &f.owner()).await;
+        if field == "domain" {
+            assert_eq!(refused(claim).code, Code::NodeUnreachable);
+            continue;
+        }
+        assert_eq!(refused(claim).code, Code::SlotConflict, "{field}");
+        let result = sleep(f.env(), id, &REQUEST, &f.owner()).await;
+        assert_eq!(refused(result).code, Code::SlotConflict, "{field}");
+    }
+    assert!(f.provider.calls_of(Call::Hibernate).is_empty());
+    assert_eq!(f.node.script().claims.len(), 1);
+    assert_eq!(f.launch(id).state, LaunchState::Ready);
+}
+
+#[tokio::test]
+async fn a_legacy_destroy_during_wake_releases_the_member() {
+    let f = Fixture::new();
+    let id = ready(&f).await;
+    sleep(f.env(), id, &REQUEST, &f.owner()).await.unwrap();
+    wake(f.env(), &f.caller, id, &REQUEST, &f.owner())
+        .await
+        .unwrap();
+    f.provider.state().vms.clear();
+    f.store.contents().rows.clear();
+    let again = f.start_with(&f.request("key-2", 'a')).await.unwrap();
+    assert_ne!(again.id, id);
+    assert_eq!(f.launch(id).state, LaunchState::Failed);
+    assert_eq!(f.run(again.id).await.state, LaunchState::ReadyServer);
+    assert!(f.provider.calls_of(Call::Destroy).is_empty());
 }

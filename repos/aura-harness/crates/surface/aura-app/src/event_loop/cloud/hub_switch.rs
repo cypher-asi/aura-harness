@@ -7,9 +7,8 @@
 //!   runs (at most [`LOOKUP_WITHIN`]), the coordinator moves as any
 //!   agent does, and once the move ended, moved or not, a console in its
 //!   chat asks aura-api to make, refresh or wake the hub using the
-//!   release it selects. A line per step, then how it went. Then
-//!   the hub's grant is renewed quietly with the user's sign-in (the
-//!   scopes it lacks, `hub:github`).
+//!   release it selects. Before success the device confirms the hub's
+//!   GitHub, agent launch and runner follow access with the signed-in user.
 //! - **A flip home.** The coordinator comes home as before; once no other
 //!   coordinator of this hub runs in the cloud, aura-api puts the cloud
 //!   hub to sleep until a coordinator moves to the cloud again.
@@ -100,7 +99,7 @@ pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
 /// this hub runs in the cloud, the user's cloud hub is put to sleep, off
 /// the loop, and the chat says so.
 pub(super) fn to_local(state: &LoopState<'_>, agent: AgentId) {
-    if other_cloud_coordinator(state, agent) {
+    if !applies(state, agent) || cloud_coordinator_remains(state, agent) {
         return;
     }
     let Ok(Some(switch)) = switch_for(state) else {
@@ -129,17 +128,25 @@ pub(in crate::event_loop) const HUB_SLEEPS: &str =
     "No coordinator runs in the cloud now, so your cloud hub \
      sleeps until a coordinator moves to the cloud again.";
 
-/// Whether a coordinator other than `agent` runs on a cloud machine of
-/// this hub.
-fn other_cloud_coordinator(state: &LoopState<'_>, agent: AgentId) -> bool {
-    let Some(hub) = state.cloud.hub() else {
-        return false;
-    };
-    hub.placed().into_iter().any(|(placed, _)| {
-        AgentId::from_hex(&placed).is_ok_and(|other| {
-            other != agent && crate::event_loop::channels::is_coordinator_agent(&state.hub, other)
-        })
-    })
+/// Read authoritative placements, including saved ones while disconnected.
+/// A coordinator moving to the cloud may not have a placement yet. When
+/// several come home together the loop frees the last one before checking.
+fn cloud_coordinator_remains(state: &LoopState<'_>, returning: AgentId) -> bool {
+    let mut candidates =
+        publish::marked_agents(state.cloud.hub().as_ref(), &state.cloud.shared, None);
+    candidates.extend(
+        state
+            .cloud
+            .shared
+            .moving
+            .lock()
+            .iter()
+            .copied()
+            .filter(|id| *id != returning),
+    );
+    candidates
+        .into_iter()
+        .any(|id| crate::event_loop::channels::is_coordinator_agent(&state.hub, id))
 }
 
 /// Use `maker` instead of the signed-in user's switch.
@@ -221,16 +228,7 @@ fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> After
     let console = BootConsoleUi::new(ui, BootKind::CloudHub)
         .about(&state.hub)
         .cause("user");
-    let auth = Arc::clone(&state.auth);
-    Box::new(move |moved| {
-        Box::pin(async move {
-            make_hub(&switch, &console, moved).await;
-            // A hub granted before Aura's GitHub App moved to aura-api
-            // gets its GitHub access (`hub:github`) with the user's
-            // sign-in, quietly ([`super::renew_hub::quietly`]).
-            super::renew_hub::quietly(&auth).await;
-        })
-    })
+    Box::new(move |moved| Box::pin(async move { make_hub(&switch, &console, moved).await }))
 }
 
 /// Ask aura-api to activate the hub, logging each new step on `console`.
@@ -269,7 +267,7 @@ fn made_note(made: &Result<crate::hub_switch::Made, String>, moved: bool) -> Str
     match made {
         Ok(made) => format!("{} {coordinator}", made.describe()),
         Err(why) => format!(
-            "Your cloud hub wasn't made: {why}. {coordinator} To try again, flip the switch to \
+            "Cloud activation failed. {why}. {coordinator} To try again, flip the switch to \
              the cloud again, or run `aura cloud activate`."
         ),
     }

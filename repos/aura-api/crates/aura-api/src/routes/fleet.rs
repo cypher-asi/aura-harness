@@ -15,7 +15,7 @@ pub(super) use bootstrap::run_node;
 pub(super) mod catalog;
 mod channel;
 pub(super) mod images;
-mod managed;
+pub(super) mod managed;
 pub(super) mod vms;
 use super::cloud_hub::{configured, private, CloudHubError as Error};
 use crate::auth::Caller;

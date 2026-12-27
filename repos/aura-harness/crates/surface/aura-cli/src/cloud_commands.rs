@@ -26,7 +26,9 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
         CloudSubcommand::Status => cloud_status().await,
         CloudSubcommand::QueueBench { sizes, repo } => queue_bench::queue_bench(sizes, repo).await,
         CloudSubcommand::Activate { yes: _ } => activate::activate().await,
-        CloudSubcommand::GrantHub { key } => hub_grant::grant_hub(&key).await,
+        CloudSubcommand::GrantHub { key, orchestrate } => {
+            hub_grant::grant_hub(key.as_deref(), orchestrate).await
+        }
         CloudSubcommand::RevokeHub { yes } => revoke_hub(yes).await,
     }
 }

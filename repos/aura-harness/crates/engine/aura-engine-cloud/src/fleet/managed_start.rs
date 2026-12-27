@@ -73,9 +73,9 @@ impl VmFleet {
                 BootStage::Readiness,
                 boot.wait(
                     BootStage::Readiness,
-                    "testing the selected model",
+                    "verifying the node and confirming its launch",
                     None,
-                    self.verify_slot(&result, request.model.as_deref()),
+                    self.verify_launch(&result, request.model.as_deref(), &mut unkept),
                 ),
             )
             .await;
@@ -87,16 +87,28 @@ impl VmFleet {
             operation = "publish",
             "verified disposable work and cleanup; publishing managed claim"
         );
-        let machine = result.machine.clone();
-        let view = self.publish_managed(&request, result);
+        // No await between publishing the claim and returning it to the
+        // caller. Cancelling while waiting for ready still drops Unkept.
         unkept.disarm();
+        Ok(self.publish_managed(&request, result))
+    }
+
+    async fn verify_launch(
+        &self,
+        slot: &BootstrappedAgent,
+        model: Option<&str>,
+        unkept: &mut Unkept,
+    ) -> CloudResult<()> {
+        self.verify_slot(slot, model).await?;
         if let Some(api) = self.provider.managed_bootstrap() {
-            // Recorded for the sweeper; the machine is usable either way.
-            if let Err(error) = api.ready(&machine).await {
-                tracing::warn!(%error, "the Aura API did not record the launch ready");
+            if let Err(error) = api.ready(&slot.machine).await {
+                // A lost acknowledgement can mean the API already marked the
+                // VM ready. Keep it for reconciliation without publishing it.
+                unkept.disarm();
+                return Err(error);
             }
         }
-        Ok(view)
+        Ok(())
     }
 
     /// When `error` is `agent`'s new machine refused for a usage limit,

@@ -30,9 +30,23 @@ pub struct HubIdentity {
     pub user: String,
 }
 
+pub(crate) const RUNNER_FOLLOW: &str = "hub:runner-follow";
+pub(crate) const AGENT_LAUNCH: &str = "hub:agent-launch";
+
 struct Held {
     token: String,
     renew_at: Instant,
+    scope: String,
+    recheck_at: Instant,
+}
+
+impl Held {
+    fn usable(&self, now: Instant, required: Option<&str>) -> bool {
+        now < self.renew_at
+            && (now < self.recheck_at
+                || required
+                    .is_none_or(|need| self.scope.split_ascii_whitespace().any(|s| s == need)))
+    }
 }
 
 /// The hub's client for aura-api.
@@ -187,7 +201,7 @@ impl HubApi {
         serde_json::from_value(answer).map_err(|e| HubApiError::Malformed(format!("{op}: {e}")))
     }
 
-    /// Sign a managed agent request using the grant origin, never a caller's host.
+    /// Sign a managed agent or runner follow request using the grant origin, never a caller's host.
     /// The fleet decodes its own bounded response and typed launch errors.
     ///
     /// # Errors
@@ -197,16 +211,19 @@ impl HubApi {
         method: Method,
         path: &str,
     ) -> Result<reqwest::RequestBuilder, HubApiError> {
-        if !(matches!(path, "/v1/cloud/vms" | "/v1/cloud/launches")
-            || path.starts_with("/v1/cloud/launches/"))
-            || !path
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-'))
-        {
-            return Err(HubApiError::Malformed("invalid agent route".into()));
-        }
+        let scope = match path {
+            "/v1/hub/cloud/runner" if method == Method::POST => RUNNER_FOLLOW,
+            "/v1/cloud/vms" | "/v1/cloud/launches" => AGENT_LAUNCH,
+            p if p.starts_with("/v1/cloud/launches/")
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-')) =>
+            {
+                AGENT_LAUNCH
+            }
+            _ => return Err(HubApiError::Malformed("invalid agent route".into())),
+        };
         Ok(self
-            .signed_request(method, path)
+            .signed_request(method, path, Some(scope))
             .await?
             .header("x-aura-cloud-hub", "1"))
     }
@@ -215,8 +232,11 @@ impl HubApi {
         &self,
         method: Method,
         path: &str,
+        required: Option<&str>,
     ) -> Result<reqwest::RequestBuilder, HubApiError> {
-        let token = self.token().await?;
+        // Fleet requests decode their own failures. Notice a widened grant
+        // before signing, without replaying a mutation on an auth error.
+        let token = self.token_for(required).await?;
         let url = format!("{}{path}", self.identity.origin);
         let proof = self.proof(method.as_str(), &url, &token);
         Ok(self
@@ -232,7 +252,7 @@ impl HubApi {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, HubApiError> {
-        let mut request = self.signed_request(method, path).await?;
+        let mut request = self.signed_request(method, path, None).await?;
         if let Some(body) = body {
             request = request.json(body);
         }
@@ -246,8 +266,12 @@ impl HubApi {
     /// [`HubApiError`]: the exchange failed; [`HubApiError::is_not_live`]
     /// when the grant is gone.
     pub async fn token(&self) -> Result<String, HubApiError> {
+        self.token_for(None).await
+    }
+
+    async fn token_for(&self, required: Option<&str>) -> Result<String, HubApiError> {
         let mut held = self.held.lock().await;
-        if let Some(held) = held.as_ref().filter(|h| Instant::now() < h.renew_at) {
+        if let Some(held) = held.as_ref().filter(|h| h.usable(Instant::now(), required)) {
             return Ok(held.token.clone());
         }
         let exchanged = self.exchange().await?;
@@ -274,6 +298,8 @@ impl HubApi {
         Ok(Held {
             token: token.to_string(),
             renew_at: Instant::now() + lasts.saturating_sub(RENEW_BEFORE),
+            scope: answer["scope"].as_str().unwrap_or_default().into(),
+            recheck_at: Instant::now() + Duration::from_secs(15),
         })
     }
 
@@ -310,4 +336,72 @@ fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_newly_delegated_route_refreshes_with_a_cooldown() {
+        let now = Instant::now();
+        let token = Held {
+            token: String::new(),
+            renew_at: now + Duration::from_secs(900),
+            scope: format!("{AGENT_LAUNCH} {RUNNER_FOLLOW}-other"),
+            recheck_at: now + Duration::from_secs(15),
+        };
+        assert!(token.usable(now, Some(RUNNER_FOLLOW)));
+        assert!(!token.usable(token.recheck_at, Some(RUNNER_FOLLOW)));
+        assert!(token.usable(token.recheck_at, Some(AGENT_LAUNCH)));
+        assert!(token.usable(token.recheck_at, None));
+        assert!(!token.usable(token.renew_at, None));
+    }
+
+    #[tokio::test]
+    async fn the_hub_only_signs_the_exact_runner_post_on_its_pinned_origin() {
+        let hub = HubApi::new(
+            HubIdentity {
+                origin: "https://hub.invalid".into(),
+                user: "account".into(),
+                hub_id: "test".into(),
+            },
+            HubKey::from_seed(&[1; 32]),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        let now = Instant::now();
+        *hub.held.lock().await = Some(Held {
+            token: "fixture".into(),
+            renew_at: now + Duration::from_secs(900),
+            scope: RUNNER_FOLLOW.into(),
+            recheck_at: now,
+        });
+        let route = "/v1/hub/cloud/runner";
+        let signed = hub
+            .agent_request(Method::POST, route)
+            .await
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(
+            signed.url().as_str(),
+            "https://hub.invalid/v1/hub/cloud/runner"
+        );
+        assert_eq!(signed.headers()["authorization"], "DPoP fixture");
+        assert!(signed.headers().contains_key("dpop"));
+        assert_eq!(signed.headers()["x-aura-cloud-hub"], "1");
+        for (method, path) in [
+            (Method::GET, route),
+            (Method::POST, "/v1/cloud/fleet/runner/managed"),
+            (Method::POST, "/v1/hub/cloud/runner/prepare"),
+            (Method::POST, "/v1/hub/cloud/runner?prepare"),
+            (Method::POST, "https://foreign.invalid/v1/hub/cloud/runner"),
+        ] {
+            assert!(matches!(
+                hub.agent_request(method, path).await,
+                Err(HubApiError::Malformed(_))
+            ));
+        }
+    }
 }

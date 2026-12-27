@@ -51,6 +51,21 @@ impl GitToken {
         fine.then(|| Self(value.to_string()))
     }
 
+    /// Configure a single GitHub Git subprocess. Only a credential helper
+    /// scoped to GitHub can use the token, and the value stays out of argv.
+    pub fn configure_github(&self, command: &mut std::process::Command) {
+        for setting in helper_config("https://github.com") {
+            command.arg("-c").arg(setting);
+        }
+        command.env(TOKEN_ENV, self.secret()).env("GIT_ASKPASS", "");
+    }
+
+    /// Remove a credential echoed by Git before reporting the result.
+    #[must_use]
+    pub fn redact(&self, text: String) -> String {
+        redact(text, self)
+    }
+
     /// The token itself, for git's environment only.
     pub(crate) fn secret(&self) -> &str {
         &self.0
@@ -72,6 +87,11 @@ pub trait GitCredentials: Send + Sync {
 
     /// The token to use now; `None` leaves git to its own configuration.
     async fn git_token(&self) -> Option<GitToken>;
+
+    /// Cloud lease reads must fail closed if the scoped token is unavailable.
+    fn requires_lease_token(&self) -> bool {
+        false
+    }
 }
 
 /// A token and the URL prefix it is for, as one git command uses it.
@@ -92,11 +112,22 @@ impl Login {
         })
     }
 
+    pub(crate) async fn for_lease(
+        credentials: Option<&dyn GitCredentials>,
+    ) -> Result<Option<Self>, crate::QueueError> {
+        let login = Self::of(credentials).await;
+        if login.is_none() && credentials.is_some_and(GitCredentials::requires_lease_token) {
+            return Err(crate::QueueError::Lease(
+                "Missing a verified repository binding or cloud GitHub read grant".into(),
+            ));
+        }
+        Ok(login)
+    }
+
     /// The `-c` values that install the helper for this login: an empty
     /// helper that clears the others, then the queue's.
     pub(crate) fn config(&self) -> [String; 2] {
-        let key = format!("credential.{}.helper", self.url);
-        [format!("{key}="), format!("{key}={HELPER}")]
+        helper_config(&self.url)
     }
 
     /// The variable and value the helper reads.
@@ -108,6 +139,11 @@ impl Login {
     pub(crate) fn redact(&self, text: String) -> String {
         redact(text, &self.token)
     }
+}
+
+fn helper_config(url: &str) -> [String; 2] {
+    let key = format!("credential.{url}.helper");
+    [format!("{key}="), format!("{key}={HELPER}")]
 }
 
 /// `text` with every copy of `token` replaced.
@@ -166,6 +202,25 @@ mod tests {
         assert!(!format!("{login:?}").contains(SECRET));
     }
 
+    #[test]
+    fn a_branch_relay_token_stays_in_the_child_environment() {
+        let token = GitToken::new(SECRET).unwrap();
+        let mut cmd = std::process::Command::new("unused");
+        token.configure_github(&mut cmd);
+        assert!(cmd
+            .get_args()
+            .all(|arg| !arg.to_string_lossy().contains(SECRET)));
+        let env = cmd.get_envs().collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(
+            env.get(std::ffi::OsStr::new(TOKEN_ENV)),
+            Some(&Some(std::ffi::OsStr::new(SECRET)))
+        );
+        assert_eq!(
+            token.redact(format!("failed {SECRET}")),
+            "failed <redacted>"
+        );
+    }
+
     #[tokio::test]
     async fn no_credentials_or_no_token_is_no_login() {
         struct Empty;
@@ -178,8 +233,28 @@ mod tests {
                 None
             }
         }
+        assert!(Login::for_lease(None).await.unwrap().is_none());
+        assert!(Login::for_lease(Some(&Empty)).await.unwrap().is_none());
         assert!(Login::of(None).await.is_none());
         assert!(Login::of(Some(&Empty)).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_missing_cloud_grant_cannot_fall_back_to_ambient_git_credentials() {
+        struct Revoked;
+        #[async_trait]
+        impl GitCredentials for Revoked {
+            fn url(&self) -> &str {
+                "https://github.com"
+            }
+            async fn git_token(&self) -> Option<GitToken> {
+                None
+            }
+            fn requires_lease_token(&self) -> bool {
+                true
+            }
+        }
+        assert!(Login::for_lease(Some(&Revoked)).await.is_err());
     }
 
     #[tokio::test]

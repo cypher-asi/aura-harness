@@ -112,6 +112,27 @@ pub async fn keyed_rows(
         .collect())
 }
 
+/// Read an existing row and keep it locked through this transaction.
+/// Absence does not lock the key. Use this for conditional updates only.
+///
+/// # Errors
+/// [`DbError::Query`] when the statement fails.
+pub async fn lock_keyed(
+    tx: &mut TenantTx,
+    writer: Uuid,
+    table: Table,
+    key: &[u8],
+) -> Result<Option<Vec<u8>>, DbError> {
+    sqlx::query_scalar(queries::LOCK_KEYED)
+        .bind(tx.tenant().org_id)
+        .bind(writer)
+        .bind(table.code())
+        .bind(key)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| failed("lock keyed row", &e))
+}
+
 /// Put `rows` in `writer`'s `table`, replacing rows with the same key,
 /// in `tx`, which the caller commits.
 ///

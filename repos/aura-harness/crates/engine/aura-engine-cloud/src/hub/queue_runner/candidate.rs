@@ -4,6 +4,21 @@ use crate::managed::candidate::refused;
 use aura_exec_merge_queue::lease::LeaseRecord;
 
 impl CloudHub {
+    /// A grant-backed hub can read the Git lease using a repository-scoped
+    /// credential. It never receives a landing token from this path.
+    ///
+    /// # Errors
+    /// Refuses a desktop connection, missing broker, or changed repository.
+    pub async fn runner_lease_token(
+        &self,
+        repo: &RepoRef,
+    ) -> CloudResult<aura_exec_merge_queue::credentials::GitToken> {
+        if !self.grant_backed() {
+            return Err(refused());
+        }
+        self.repo_sync().lease_read_token(repo).await
+    }
+
     /// Prepare a distinct, non-writing runner for a later lease transfer.
     ///
     /// # Errors

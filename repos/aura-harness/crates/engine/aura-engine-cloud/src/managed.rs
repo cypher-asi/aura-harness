@@ -36,8 +36,8 @@ pub(crate) struct ManagedProvider {
     grant: Option<Arc<dyn grant::AgentGrant>>,
     client: Client,
     endpoint: String,
-    /// The launch protocol the API answered, once asked (`launch`).
-    launch_protocol: parking_lot::Mutex<Option<u32>>,
+    /// Select one bootstrap path for the provider after successful negotiation.
+    launches_supported: tokio::sync::OnceCell<bool>,
     /// Machines this provider launched through `/v1/cloud/launches`.
     launched: launch::LaunchedMachines,
     plan_accounts: plan_account::PlanAccounts,
@@ -94,7 +94,16 @@ impl From<Slot> for MachineInfo {
 }
 
 #[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
+pub(crate) use fixture::send;
+#[cfg(test)]
 pub(crate) use tests::runner_fixture;
+
+#[cfg(not(test))]
+pub(crate) async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+    request.send().await
+}
 
 pub(crate) mod launch;
 pub(crate) mod reconnect;
@@ -115,7 +124,7 @@ impl ManagedProvider {
             grant: None,
             client,
             endpoint,
-            launch_protocol: parking_lot::Mutex::new(None),
+            launches_supported: tokio::sync::OnceCell::new(),
             launched: launch::LaunchedMachines::default(),
             plan_accounts: plan_account::PlanAccounts::default(),
         })
@@ -175,11 +184,8 @@ impl ManagedProvider {
         } else {
             self.endpoint.clone()
         };
-        let response = self
-            .agent_request(reqwest::Method::POST, endpoint)
-            .await?
-            .json(body)
-            .send()
+        let request = self.agent_request(reqwest::Method::POST, endpoint).await?;
+        let response = send(request.json(body))
             .await
             .map_err(|err| self.request_error(action, &err))?;
         self.decode(action, response, MAX_RESPONSE_BYTES).await

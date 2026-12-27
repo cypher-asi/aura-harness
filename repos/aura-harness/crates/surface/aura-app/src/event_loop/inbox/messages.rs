@@ -381,18 +381,8 @@ pub(in crate::event_loop) async fn deliver(
         // A member may have joined: every placed member reaches it now.
         crate::event_loop::cloud::refresh_reach(state).await;
     }
-    // A member that can't have its machine fails, and its senders are
-    // told: the message must not run here instead.
-    if lock(&state.hub.cloud_starts).remove(&to)
-        && !crate::event_loop::cloud::start_in_cloud(
-            state,
-            to,
-            crate::event_loop::cloud::StartCause::Work,
-        )
-        .await
-    {
-        return;
-    }
+    // First assignments and coordinator mail use the same placement path as
+    // typed work. It waits for reconnect and recovery before starting a VM.
     super::submit(state, to, inbox_work(prompt, attachments, urgent, kind)).await;
 }
 

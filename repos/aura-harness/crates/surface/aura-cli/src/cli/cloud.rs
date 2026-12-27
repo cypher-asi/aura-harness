@@ -28,10 +28,9 @@ pub enum CloudSubcommand {
         #[arg(long)]
         repo: Option<String>,
     },
-    /// Make your cloud hub, or finish making it: aura-api makes it in
-    /// Aura's boxd account (`docs/aura-in-the-cloud.md` section 4,
-    /// "Activation") with your ZID sign-in, and this prints each step. No
-    /// boxd key of yours is used. Safe to run again.
+    /// Start or refresh your cloud hub and enable agent launches and
+    /// access to existing merge runners. Uses your Aura sign-in and
+    /// Aura's boxd account. Safe to run again.
     Activate {
         /// Accepted for scripts; nothing is asked any more.
         #[arg(long)]
@@ -41,9 +40,12 @@ pub enum CloudSubcommand {
     /// ZID session (`docs/cloud-isolation.md` I3). Prints the grant.
     GrantHub {
         /// The hub's public key, as `aura hub key` prints it (the whole
-        /// JSON, or just its `jwk`).
+        /// JSON, or just its `jwk`). With --orchestrate, defaults to the current grant.
+        #[arg(long, required_unless_present = "orchestrate")]
+        key: Option<String>,
+        /// Delegate agent launches and existing runner access to this live cloud key.
         #[arg(long)]
-        key: String,
+        orchestrate: bool,
     },
     /// Revoke your cloud hub's access to aura-api, stop its machine, and
     /// list what to rotate by hand (`docs/cloud-isolation.md` I9).

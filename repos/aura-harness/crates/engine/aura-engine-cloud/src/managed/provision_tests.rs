@@ -43,13 +43,15 @@ struct Fixture {
     fleet: VmFleet,
     ledger: Arc<MemoryLedger>,
     calls: UnboundedReceiver<Value>,
-    server: tokio::task::JoinHandle<()>,
+    server: Option<tokio::task::JoinHandle<()>>,
     _dir: tempfile::TempDir,
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.server.abort();
+        if let Some(server) = &self.server {
+            server.abort();
+        }
     }
 }
 
@@ -98,13 +100,23 @@ async fn serve_prepared(
     prepare: impl FnOnce(&ManagedProvider),
 ) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let mut provider = provider(&dir);
+    let provider = provider(&dir);
     sign_in(&provider, token);
     prepare(&provider);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    provider.endpoint = format!("{base}/v1/cloud/fleet");
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    with_api(dir, provider, base, calls, Some(server))
+}
+
+fn with_api(
+    dir: tempfile::TempDir,
+    mut provider: ManagedProvider,
+    base: String,
+    calls: UnboundedReceiver<Value>,
+    server: Option<tokio::task::JoinHandle<()>>,
+) -> Fixture {
+    provider.endpoint = format!("{base}/v1/cloud/fleet");
     let ledger = Arc::new(MemoryLedger::default());
     let settings = fixture_settings();
     let mut fleet = VmFleet::new(Arc::new(provider), ledger.clone(), settings);

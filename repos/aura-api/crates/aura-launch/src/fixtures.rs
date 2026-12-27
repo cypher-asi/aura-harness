@@ -170,6 +170,7 @@ pub fn messages() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
             to_value(ClaimRequest {
                 protocol: 1,
                 agent: "d4".repeat(32),
+                expected_generation: None,
                 node_token: node_token(),
             })?,
         ),

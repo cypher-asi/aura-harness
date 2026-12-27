@@ -2,11 +2,10 @@
 //! of the landing lease names an effective runner. Failed calls retain
 //! their diagnosis, including when the release reply was lost.
 use super::local::FILE as LOCAL_FILE;
-use super::{cloud, lock, status, LinkState, MergeQueue, PollJob, RepoPaths, RunnerHook};
+use super::{cloud, lock, status, MergeQueue, PlacementMode, PollJob, RepoPaths, RunnerHook};
 use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::{QueueError, QueueState, QUEUE_FILE};
 use std::time::Duration;
-use tokio_util::sync::CancellationToken;
 
 const PREFERENCE: &str = "merge-queue.placement";
 /// Longest a move to the cloud holds the local queue for its run to end.
@@ -14,14 +13,18 @@ pub(in crate::event_loop::factory) const DRAIN: Duration = Duration::from_secs(6
 
 /// A saved placement never waits on the integration store. Only a new
 /// queue with the legacy automatic runner enabled needs a key lookup.
-pub(super) async fn initial_cloud<F: std::future::Future<Output = bool>>(
+pub(super) async fn initial_placement<F: std::future::Future<Output = bool>>(
     repo: &RepoPaths,
+    cloud_hub: bool,
     enabled: bool,
     configured: impl FnOnce() -> F,
-) -> bool {
+) -> PlacementMode {
+    if cloud_hub {
+        return PlacementMode::Follower;
+    }
     match saved_cloud(repo).await {
-        Some(cloud) => cloud,
-        None => enabled && configured().await,
+        Some(cloud) => cloud.into(),
+        None => (enabled && configured().await).into(),
     }
 }
 
@@ -132,7 +135,7 @@ impl RunnerHook {
         }
     }
 
-    pub(super) async fn refresh_effective(&self, lease: &mut super::facts::LeaseRead) {
+    pub(super) async fn refresh_effective(&self, lease: &mut super::monitor::LeaseRead) {
         if lock(&self.placement).is_none() {
             return;
         }
@@ -324,7 +327,7 @@ impl RunnerHook {
                 .await
                 .map(Some);
         }
-        self.legacy_handoff(job, &cloud).await.map(|()| None)
+        Err("Cloud handoff requires the managed fleet. Local ownership is unchanged.".into())
     }
 
     pub(super) async fn retry_managed(
@@ -344,49 +347,6 @@ impl RunnerHook {
         self.finish_switch(job, view, result.map(Some))
             .await
             .map(|_| ())
-    }
-
-    async fn legacy_handoff(
-        &self,
-        job: &PollJob,
-        cloud: &std::sync::Arc<super::CloudHub>,
-    ) -> Result<(), String> {
-        if !self.lease.holds().await {
-            return Err("awaiting local landing lease before transferring the journal".into());
-        }
-        // Unlike a queue hold, this admits no new processor step; it
-        // does not change the operator's pause or reorder waiting work.
-        if !job.queue.drain_for(DRAIN) {
-            return Err("local run is finishing; retry after it drains".into());
-        }
-        let _reservation = job
-            .queue
-            .reserve_drained()
-            .ok_or("local drain no longer holds")?;
-        self.show(status::Shown::resumed);
-        self.connect(cloud, job).await;
-        let result = if let Some(link) = self.link.read().await.as_ref() {
-            if job.queue.drained() && link.poll(super::POLL_PAGE).await.state == LinkState::Runner {
-                Ok(())
-            } else {
-                Err(link.last_error().unwrap_or_else(|| {
-                    "journal transfer not acknowledged; inspect status and retry".into()
-                }))
-            }
-        } else {
-            self.show(status::Shown::stopped);
-            Err("cloud start failed; local ownership was not released".into())
-        };
-        job.queue.drain_for(Duration::ZERO);
-        if result.is_ok() {
-            *lock(&self.local) = CancellationToken::new();
-            self.resume.notify_one();
-        } else if self.local_token().is_cancelled() {
-            // Nothing polls a link while merges land here by request; the
-            // hub kept the lease, so tearing the link down keeps them here.
-            self.stop_here().await;
-        }
-        result
     }
 }
 

@@ -1,14 +1,10 @@
 # Cloud VM launch, rebuilt
 
-Status: being built. Written 2026-12 against `main` at `33abc69f`.
-Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
-B3 (`vm_launches` table and store functions), B4 (the phase machine,
-its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
-router in `aura-launch`), B5b (the endpoint served, dark), B6 (the client
-uses it when the API offers it), B7 (sleep, wake and the sweeper), B8 (the smoke check, built and not yet
-run: its run is the operator's, on their own signed-in account). B9 waits for the user's approval. B5 is built as B5a and B5b, each small enough to
-review alone.
-Build phases B1 to B9 below land one at a time through the merge queue.
+The launch protocol, service, managed client and recovery paths are
+implemented. The [orchestration plan](../../../../docs/cloud-orchestration.md)
+tracks signed hub access, cross-role verification and rollout. The deployed
+smoke check and legacy retirement criteria in section 7 remain open.
+Both protocols still work during rollout.
 
 This folder is the design for launching a managed member VM (a channel
 member or agent moved to the cloud through the signed-in Aura API fleet)
@@ -28,7 +24,7 @@ In scope: the managed member VM, from "place this agent in the cloud" to a
 node that has the agent's workspace and has run a shell command, plus its
 sleep, wake and destroy.
 
-Today that path is:
+The original path used the following components.
 
 - Client: `CloudHub::managed` (`crates/engine/aura-engine-cloud/src/hub/lifecycle.rs`)
   places through `hub/place/start.rs` and `hub/place/managed.rs`, which call
@@ -104,7 +100,7 @@ nothing in B1 to B4 touches those files.
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (CloudHub)
+    participant C as Serving hub
     participant A as aura-api /v1/cloud/launches
     participant L as aura-launch phases
     participant D as Postgres (vm_launches, account_vms)
@@ -113,14 +109,17 @@ sequenceDiagram
     A->>L: authorize, preflight, reserve
     L->>D: insert launch + account_vms row (one transaction)
     A-->>C: launch {id, phase, state}
-    loop until ready or failed
+    loop until ready_server or failed
         C->>A: advance {launch, node_token}
-        A->>L: run phases for at most ~20 s
+        A->>L: start phases for up to 20 s within a 55 s budget
         L->>B: create / poll / exec, each with its own timeout
         L->>D: record each finished phase (compare-and-swap)
         A-->>C: launch {phase, state, retry_after, failure}
     end
-    C->>C: hub registration, workspace sync, first shell command
+    C->>C: verify node and selected model
+    C->>A: ready with release commit
+    A-->>C: confirmed launch
+    C->>C: publish local claim and sync workspace
 ```
 
 **A launch is a record, advanced by short idempotent phases.** A new table
@@ -132,15 +131,14 @@ reservation is written in the same transaction as the launch row, so old
 clients and old API code keep seeing, waking and destroying machines the new
 path makes.
 
-**The client drives it.** The client starts a launch, then calls `advance`
-until the launch is `ready` or `failed`. Each advance runs phases until one
-returns `pending` (with a `retry_after`) or about 20 s have passed. No phase
-starts unless its worst-case timeout fits the time left, so a request ends
-well inside Vercel's 60 s. A phase lease (60 s, renewed before each phase; compare-and-swap on the row)
-makes a concurrent or repeated advance return the current state instead of
-acting twice. An expired lease, from a function that was killed, lets the
-next advance re-run that phase, which is safe because every phase looks
-before it acts (see `phases.md`).
+**The serving hub drives the launch.** The hub calls `advance` until the
+server reports `ready_server` or failure. A request starts new phases
+during its first 20 seconds only when the entire phase fits the 55-second
+budget. A single 60-second lease covers the request. Each phase commits
+with a compare-and-swap that requires the current lease owner and phase.
+The next request can resume a killed worker's phase after lease expiry.
+The client checks the API's ready acknowledgement before publishing the
+claim. See [current client ordering](phases.md#client-phases).
 
 **One crate owns the phases.** New crate
 `repos/aura-api/crates/aura-launch`:
@@ -163,17 +161,11 @@ boxd client and `LaunchStore` over Postgres, and mounts the router under
 aura-app already depends on `aura-hub-client`, for the wire types and, in
 tests, to serve the router in process over the fakes.
 
-**The client phases stay in the client.** Hub registration, workspace sync
-and the first shell command need the hub's state and the project's history,
-so they live in a new `crates/engine/aura-engine-cloud/src/launch/` module
-and report through the existing boot journal (`docs/boot-logs.md`), one
-`BootStage` per phase.
-
-**Launch proves the machine, not the model.** The disposable model turn
-(`fleet/managed_probe.rs`, `BootStage::Readiness`) leaves launch. Launch
-ends when the node holds the agent's workspace and has run a shell command
-in it. Model access is checked at the agent's first turn, with its own
-error (`MODEL_ACCESS`), and a plan outage no longer destroys a working VM.
+**The serving hub owns registration and workspace sync.** Current code in
+`aura-engine-cloud/src/managed/launch/` drives the API. The fleet probes
+the selected model and confirms the launch before publishing the claim.
+Then `hub/place/managed.rs` seeds the workspace. B9 proposes a shell probe
+after seeding, with model access checked on the agent's first turn.
 
 ## 4. What gets deleted or merged
 
@@ -208,7 +200,10 @@ The API deploys before any client that needs it, always.
 
 - `GET /v1/cloud/launches/capabilities` answers `{"launch_protocol": 1}`.
   A client that gets 404 or an older protocol uses the old `/v1/cloud/vms`
-  path, unchanged, so a new client works against an old API.
+  path. Concurrent starts share that choice for the provider’s lifetime.
+  An outage or malformed response leaves the choice unset. The next
+  start can check again. A newer API receives the
+  client's supported protocol and can explicitly request an update.
   It also answers `"claim": true` once `POST /v1/cloud/launches/claim` is
   served (`phases.md`, 13a). A client checks it before asking for a claim
   and says the API is too old when it is absent, instead of failing on a
@@ -254,7 +249,7 @@ work in `repos/aura-api`, client work in `repos/aura-harness`.
 | B4 | `aura-launch::phases` over `Provider` and `LaunchStore`, the fake provider and memory store, per-phase table tests. | None | `cargo test -p aura-launch` |
 | B5a | In `aura-launch`: the `/v1/cloud/launches` router generic over a `Backend` (start, advance, ready, enroll, get, delete, capabilities), its HTTP tests over the fakes, the `LaunchStore` contract cases, and RUS1001's rules ported to `reserve`. | None | `cargo test -p aura-launch` |
 | B5b | aura-api mounts the router under `routes/launch/`: callers from ZID, `Provider` over its boxd client, `LaunchStore` over aura-db, sharing `account_vms` with `/vms`; the store contract against Postgres; the legacy-row tests. | Dark: no client calls it | `cargo test -p aura-api --test it launch` |
-| B6 | Client driver `managed/launch/`: the server phases through `/v1/cloud/launches` in place of the old select and bootstrap, the receipt checks of the old path, `ready` after publish, cancel through `DELETE`, and `CloudError::Launch` shown as written. Used only when capabilities answer protocol 1. Register, sync and the probe stay in the managed placement they run in today. | New launches use the new path once B5 is deployed | `cargo test -p aura-engine-cloud --lib managed::launch managed::provision_tests::launch` |
+| B6 | Client driver `managed/launch/`: the server phases through `/v1/cloud/launches` in place of the old select and bootstrap, the receipt checks of the old path, `ready` before publication, cancel through `DELETE`, and `CloudError::Launch` shown as written. Requires launch protocol 1 or newer. Register, sync and the probe stay in the managed placement they run in today. | New launches use the new path once B5 is deployed | `cargo test -p aura-engine-cloud --lib -- managed::launch managed::provision_tests::launch` |
 | B7 | Sleep and wake as phases on launch records, served and used by the client for machines it launched; the cleanup sweeper, run at each start; closing a launch whose reservation the old path released; legacy-row tests. | Wake reports node health; leftovers get cleaned | `cargo test -p aura-launch`, `cargo test -p aura-api --test it launches::`, `cargo test -p aura-engine-cloud --lib managed::launch` |
 | B8 | `repos/aura-harness/scripts/cloud-boot-smoke.sh`, run once by an operator on their own signed-in account; the end-to-end launch with a real in-process aura-node (`cloud::hub_e2e_tests::launch`), moved here from B6. | None in CI | Operator run, output kept in the PR; `cargo test -p aura-app --lib cloud::hub_e2e_tests::launch` |
 | B9 | Delete the old path (section 4). Removed actions answer 410 `UPDATE_APP`. | Smaller code; old clients told to update | Full CI |
@@ -280,9 +275,8 @@ Each can be changed later; the alternative is named.
   already overwrites an identical claim (`CloudNode::apply_claim`), so a
   repeated claim before `ready` is harmless. Rejected: server-generated
   token returned once (today), which a lost reply loses.
-- **Model access is checked at the first turn, not at launch.** Launch
-  proves machine, workspace and shell. Rejected: keeping the disposable
-  model turn in launch, which tied VM survival to plan availability.
+- **B9 proposes moving model access checks to the first turn.** The
+  current disposable model probe ties VM survival to plan availability.
 - **The server writes the user-facing message.** Clients show it verbatim
   and add a sentence for `next`. Rejected: client-side code tables, which
   lag the API.

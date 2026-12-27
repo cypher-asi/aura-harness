@@ -154,7 +154,7 @@ impl ManagedBootstrap for ManagedProvider {
             }),
             None => None,
         };
-        if self.uses_launches().await {
+        if self.uses_launches().await? {
             return self
                 .bootstrap_launch(name, agent, owner, install, plan)
                 .await;

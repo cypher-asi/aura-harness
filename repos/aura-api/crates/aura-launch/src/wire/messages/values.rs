@@ -123,6 +123,7 @@ pub enum Prerequisite {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RequestField {
     Agent,
+    ExpectedGeneration,
     Install,
     Protocol,
     IdempotencyKey,
@@ -145,6 +146,7 @@ impl RequestField {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Agent => "agent",
+            Self::ExpectedGeneration => "expected_generation",
             Self::Install => "install",
             Self::Protocol => "protocol",
             Self::IdempotencyKey => "idempotency_key",

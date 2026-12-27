@@ -57,7 +57,7 @@ the message contains the identifying values and no provider text.
 |-------|----------------------------|
 | authorize | stale sign-in; allowlisted; writer; not writer; no GitHub link; GitHub unreachable. |
 | preflight | each prerequisite missing alone (schema 12, no release, snapshot building, GetVm denied); all present. |
-| reserve | first launch takes ordinal 0; idempotency key returns the same launch; second open launch for the member returns it; member already placed; a provider-only VM on ordinal 0 makes the launch take 1, with no grant (RUS1001's cases, ported); a second member of the same user gets a new machine; ordinals continue past 63; a freed name is taken first; a legacy machine whose member cannot be read gives `CAPACITY_EXHAUSTED`; concurrent reserves of one ordinal: one wins, one gets `SLOT_CONTENDED`. |
+| reserve | first launch takes ordinal 0; a matching retry returns the same launch, including a racing reservation. Reject a different token, member, install or plan before returning an incumbent. Cover an already placed member, a provider-only VM on ordinal 0 makes the launch take 1, with no grant (RUS1001's cases, ported); a second member of the same user gets a new machine; ordinals continue past 63; a freed name is taken first; a legacy machine whose member cannot be read gives `CAPACITY_EXHAUSTED`; concurrent reserves of one ordinal: one wins, one gets `SLOT_CONTENDED`. |
 | create | no VM: one create; our generation present: adopt, no create; `Foreign`: `SLOT_CONFLICT`, nothing destroyed; `LostReply` then advance: adopts, still one VM; quota error. |
 | boot | running at once; `Slow(3)`: three `pending` with `retry_after`, then done; deadline passes: `BOOT_TIMEOUT`; instance replaced under the name: `SLOT_CONFLICT`. |
 | node | health answers: start skipped; start succeeds; start exits 1: message carries exit code and masked log tail; digest mismatch. |
@@ -88,24 +88,34 @@ In `aura-launch/src/phases/tests/`:
 
 | Layer | Where | What |
 |-------|-------|------|
-| Store | `repos/aura-db/crates/aura-db/tests/it/launches.rs` | Migration 0012 applies on top of 0011 with existing rows, which stay legacy rows; RLS hides other tenants; idempotency key and one-open-launch constraints; the reservation written with the launch; concurrent reserves of one slot; lease compare-and-swap; stale launches. |
-| Store contract | `repos/aura-api/crates/aura-api/tests/it/launch.rs` (B5) | The same contract cases against `MemoryStore` and against aura-api's Postgres store. |
+| Store | `repos/aura-db/crates/aura-db/tests/it/launches.rs` | Migration 0012 applies on top of 0011 with existing rows, which stay legacy rows; RLS hides other tenants; idempotency key and one-open-launch constraints; the reservation written with the launch; concurrent reserves of one slot; lease compare-and-swap, immutable instance IDs and a two-connection race between a sweeper and resumed work. |
+| Store contract | `repos/aura-api/crates/aura-api/tests/it/launch_store.rs` | The same contract cases against `MemoryStore` and against aura-api's Postgres store. |
 | Router | `repos/aura-api/crates/aura-launch/tests/it/routes.rs` (B5a) | Start, advance, ready, enroll, get, delete and capabilities over HTTP with the fakes: status per `next`, body shape, request id, `Retry-After`. |
 | API routes | `repos/aura-api/crates/aura-api/tests/it/github/managed_runner/agents/launches.rs` (B5b) | The same router served by aura-api over its fake boxd, GitHub and Blob: a launch runs to `ready_server` with the client's node token in the claim; old `/vms` and new routes see each other's `account_vms` rows. It sits beside the old path's tests to share their fixtures. |
 | Legacy rows | same file | A sleeping VM with an `account_vms` row and no launch record (EXP294's case): a launch for another member (placed beside it on the next name, with no grant), its own member's start, a list and the new machine's cleanup leave its row and VM unchanged, and nothing but reads touch it. Ten sweeper runs beside an abandoned launch leave it as it was too (`aura-launch/src/phases/sweep/tests.rs`, B7). |
 | Wire | `aura-launch/tests/it/wire.rs` and `aura-engine-cloud` | Golden JSON fixtures for every request, response and every `Code`, read by both server and client tests, so either side changing the wire fails the other's tests. Includes a response with an unknown code and extra fields: the client shows `message`. |
 | Skew | `aura-engine-cloud/src/managed/launch/tests.rs` (B6) | An API without `/v1/cloud/launches`: the client keeps the old path. A code, next action and cleanup state from a newer server (the shared `unknown_code_extra_fields.json` fixture): the server's message is shown, not a generic denial. |
-| Client flow | `aura-engine-cloud/src/managed/launch/tests.rs` and `managed/provision_tests/launch.rs` (B6) | The real client driver against aura-launch's router over `FakeProvider` and `MemoryStore`, served on a local port: a launch to `ready_server` claimed with this client's token, `ready`, cancel to nothing left; a failure shown as written and retried only when clean; a lost advance reply advanced again with one machine made. Through the fleet: a launched machine probed, published and recorded `ready`; a failed probe cancels the launch clean. In the crate, not `tests/it`, because they share its private provider fixtures. |
+| Client flow | `aura-engine-cloud/src/managed/launch/tests.rs` and `managed/provision_tests/launch.rs` | The real request builders and response decoders exercise the Axum router over `FakeProvider` and `MemoryStore` without binding a TCP port. Cases cover stale generations, mismatched IDs, lost acknowledgements, capability outages, cancellation during readiness, failed probes, restart and claim renewal. |
 | End to end with a real node | `repos/aura-harness/crates/surface/aura-app/src/cloud/hub_e2e_tests/launch.rs` (B8) | The client's launch driver against aura-launch's router over its fake provider, with the in-process aura-node from `cloud/test_node.rs` answering health and claim: aura-node's real claim code takes the client's own token, the build the release pins is the one it reports, and its API takes that token and refuses an earlier one. Sync and the probe run in the managed placement's own tests until B9. |
 
-Commands, run from each project's folder:
+The signed hub tests in `aura-api/tests/it/hub_tokens/orchestration/`
+seed a reservation with a fixture image. The signed API calls then resume
+it, reach readiness, renew the claim and verify the same coordinator
+reservation and runner lease. Other tests revoke spending permission or
+isolation between operations. The engine exercises launch, restart and
+renewal with a fixture grant and an empty device vault.
+
+Run the [orchestration checks](../../../../scripts/check-cloud-orchestration.sh)
+from the monorepo root. The default uses local listeners and disposable
+Git repositories. Set `AURA_DB_TEST_URL` to a disposable database before
+using `--postgres` to include the pooled store contract and race tests.
+The restricted `--sandbox` mode omits listeners and cases that need a
+temporary root outside a checkout.
 
 ```sh
-cargo test -p aura-launch
-cargo test -p aura-db --test it launches::
-cargo test -p aura-api --test it launch::
-cargo test -p aura-engine-cloud --test it launch_flow::
-cargo test -p aura-app --lib cloud::hub_e2e_tests::launch
+bash scripts/check-cloud-orchestration.sh
+bash scripts/check-cloud-orchestration.sh --postgres
+bash scripts/check-cloud-orchestration.sh --sandbox
 ```
 
 ## 5. Live smoke check, on your own account

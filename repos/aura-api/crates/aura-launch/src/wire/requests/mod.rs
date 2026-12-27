@@ -35,7 +35,7 @@ impl StartRequest {
     /// The first invalid field.
     pub fn validate(&self) -> Result<(), RequestField> {
         check_protocol(self.protocol)?;
-        if !is_agent_id(&self.agent) {
+        if !is_hex_id(&self.agent) {
             return Err(RequestField::Agent);
         }
         let install_ok = (1..=32).contains(&self.install.len())
@@ -139,27 +139,36 @@ pub struct ClaimRequest {
     pub protocol: u32,
     /// The agent's id: 64 lowercase hex characters.
     pub agent: String,
+    /// The allocation the hub intends to renew. Older clients omit this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_generation: Option<String>,
     /// The new token, drawn by the client; never recorded.
     pub node_token: NodeToken,
 }
 
 impl ClaimRequest {
     /// # Errors
-    /// [`RequestField::Protocol`] or [`RequestField::Agent`].
+    /// An invalid protocol, agent or expected generation.
     pub fn validate(&self) -> Result<(), RequestField> {
         check_protocol(self.protocol)?;
-        if is_agent_id(&self.agent) {
-            Ok(())
-        } else {
-            Err(RequestField::Agent)
+        if !is_hex_id(&self.agent) {
+            return Err(RequestField::Agent);
         }
+        if self
+            .expected_generation
+            .as_deref()
+            .is_some_and(|id| !is_hex_id(id))
+        {
+            return Err(RequestField::ExpectedGeneration);
+        }
+        Ok(())
     }
 }
 
-/// Whether `agent` is an agent id: 64 lowercase hex characters.
-fn is_agent_id(agent: &str) -> bool {
-    agent.len() == 64
-        && agent
+/// Agent ids and allocation generations are 64 lowercase hex characters.
+fn is_hex_id(value: &str) -> bool {
+    value.len() == 64
+        && value
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }

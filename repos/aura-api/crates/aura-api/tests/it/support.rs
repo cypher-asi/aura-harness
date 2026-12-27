@@ -341,12 +341,30 @@ pub fn app_with_pool(
     runner: Option<Arc<aura_api::runner::Relay>>,
     runner_pool: Option<aura_db::PgPool>,
 ) -> Router {
+    let state = test_state(
+        Box::new(identity),
+        accounts,
+        uploads,
+        file_limit,
+        hubs,
+        runner,
+        runner_pool,
+    );
+    test_router(state)
+}
+
+pub fn test_state(
+    identity: Box<dyn aura_api::auth::Identity>,
+    accounts: Arc<dyn Accounts>,
+    uploads: Option<Arc<BlobStore>>,
+    file_limit: usize,
+    hubs: &HubParts,
+    runner: Option<Arc<aura_api::runner::Relay>>,
+    runner_pool: Option<aura_db::PgPool>,
+) -> AppState {
     let signer = hubs.signs.then(|| HubSigner::from_seed(&HUB_SIGNING_SEED));
-    let state = AppState {
-        authenticator: Arc::new(Authenticator::new(
-            Box::new(identity),
-            Duration::from_secs(60),
-        )),
+    AppState {
+        authenticator: Arc::new(Authenticator::new(identity, Duration::from_secs(60))),
         accounts,
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
@@ -364,7 +382,10 @@ pub fn app_with_pool(
         runner,
         github_links: Arc::new(aura_api::github::MemoryGithubLinks::default()),
         github: hubs.github.clone(),
-    };
+    }
+}
+
+pub fn test_router(state: AppState) -> Router {
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),
         cors_origins: vec!["https://app.aura.ai".to_string()],

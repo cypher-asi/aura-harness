@@ -7,8 +7,8 @@
 //! - [`HubBroker`]: a cloud hub asks as itself, with its grant
 //!   ([`crate::hub_access`]), which needs the `hub:github` scope.
 //!
-//! [`install`] gives a [`CloudHub`] the right one, unless it holds an
-//! App's key itself (`AURA_GITHUB_APP_*`, the self-hosting override).
+//! [`install`] gives a [`CloudHub`] its broker. The self-hosting override
+//! (`AURA_GITHUB_APP_*`) is unavailable on a grant-backed hub.
 //!
 //! # Invariants
 //!
@@ -129,11 +129,14 @@ impl TokenBroker for HubBroker {
     }
 }
 
-/// Give `hub` repository tokens from aura-api, unless it holds an App's
-/// key itself: as the cloud hub (`cloud_hub`, with a grant) or else as
-/// the user's ZID sign-in.
+/// A cloud hub requests repository grants as itself. The desktop can
+/// use a self-hosted GitHub App or its ZID sign-in.
 pub(crate) fn install(hub: &CloudHub, cloud_hub: bool, auth: &Arc<AuthManager>) {
-    if hub.has_env_github_app() {
+    if hub.grant_backed() {
+        // No desktop fallback, including when opening the grant or building
+        // the client fails. Clear any self-hosting override on this hub.
+        hub.set_repo_tokens(None);
+    } else if hub.has_env_github_app() {
         info!("GitHub tokens come from this hub's own GitHub App (AURA_GITHUB_APP_*)");
         return;
     }
@@ -141,6 +144,10 @@ pub(crate) fn install(hub: &CloudHub, cloud_hub: bool, auth: &Arc<AuthManager>) 
         Some(api) => {
             info!("GitHub tokens come from aura-api, asked for by this cloud hub's grant");
             Arc::new(HubBroker::new(api))
+        }
+        None if hub.grant_backed() => {
+            warn!("No GitHub tokens: cloud hub grant unavailable");
+            return;
         }
         None => {
             let origin = aura_config::aura_api_env::aura_api_origin();

@@ -245,7 +245,7 @@ pub async fn git_push_impl(
         policy,
         cloud: target.only_branch.is_some(),
     };
-    let attempt = push.run(workspace, &args).await?;
+    let attempt = push.run(workspace, &args, None).await?;
     info!(
         %remote,
         %branch,

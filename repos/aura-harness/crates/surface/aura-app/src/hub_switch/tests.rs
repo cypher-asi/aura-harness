@@ -21,6 +21,9 @@ pub(crate) struct Scripted {
     pub(crate) steps: Mutex<VecDeque<Result<CloudHubView, StepError>>>,
     /// How often each route was called: `GET /v1/hub`, then the make.
     pub(crate) calls: Mutex<(usize, usize)>,
+    /// The hub ids the device tried to enable, and any scripted refusal.
+    pub(crate) enabled: Mutex<Vec<String>>,
+    pub(crate) denied: Mutex<Option<String>>,
     /// How often the hub was put to sleep.
     pub(crate) sleeps: Mutex<usize>,
     /// No cloud hub was ever asked for: sleeping answers 404.
@@ -45,6 +48,11 @@ impl CloudHubs for Scripted {
         } else {
             steps.front().cloned().unwrap_or_else(|| Err(no_script()))
         }
+    }
+
+    async fn orchestrate(&self, hub_id: &str) -> Result<(), String> {
+        self.enabled.lock().push(hub_id.into());
+        self.denied.lock().clone().map_or(Ok(()), Err)
     }
 
     async fn sleep(&self) -> Result<Option<CloudHubView>, StepError> {
@@ -161,6 +169,7 @@ async fn ready_after_a_few_steps_says_each_step_once() {
         ]
     );
     assert_eq!(hubs.makes(), 4);
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
 }
 
 #[tokio::test]
@@ -287,4 +296,63 @@ async fn sleep_with_no_hub_ever_made_says_there_is_none() {
     let hubs = Scripted::answering(Vec::new());
     *hubs.never_made.lock() = true;
     assert_eq!(hubs.switch().sleep().await, Ok(None));
+}
+
+#[tokio::test]
+async fn a_refused_grant_never_repeats_activation_or_reports_success() {
+    let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
+    *hubs.denied.lock() = Some("revoked".into());
+    let (made, lines) = made(&hubs, quick()).await;
+    assert!(lines.is_empty());
+    let why = made.unwrap_err();
+    assert!(why.contains("revoked") && why.contains("hub started"));
+    assert_eq!(hubs.makes(), 1);
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
+}
+
+#[tokio::test]
+async fn a_runner_selection_enables_only_an_existing_active_cloud_hub() {
+    let hubs = Scripted::answering(Vec::new());
+    let switch = hubs.switch();
+    for row in [
+        None,
+        Some(HubRow {
+            machine: None,
+            ..running_row()
+        }),
+        Some(HubRow {
+            state: "retired".into(),
+            ..running_row()
+        }),
+        Some(HubRow {
+            state: "activating".into(),
+            ..running_row()
+        }),
+    ] {
+        *hubs.row.lock() = row;
+        switch.orchestrate_running().await.unwrap();
+        assert!(hubs.enabled.lock().is_empty());
+    }
+    *hubs.row.lock() = Some(running_row());
+    switch.orchestrate_running().await.unwrap();
+    assert_eq!(*hubs.enabled.lock(), ["h1"]);
+    assert_eq!(hubs.makes(), 0);
+}
+
+#[tokio::test]
+async fn no_grant_is_requested_for_a_missing_or_sleeping_activation() {
+    for view in [
+        CloudHubView {
+            hub_id: None,
+            ..ready("hub")
+        },
+        CloudHubView {
+            asleep: true,
+            ..ready("hub")
+        },
+    ] {
+        let hubs = Scripted::answering(vec![Ok(view)]);
+        assert!(hubs.switch().make(&|_| {}).await.is_err());
+        assert!(hubs.enabled.lock().is_empty());
+    }
 }

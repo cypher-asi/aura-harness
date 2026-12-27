@@ -419,6 +419,11 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
 /// placed projects, and the build provider's read-only and the merge
 /// queue runner's tokens, which last an hour too.
 async fn tick_repos(hub: &CloudHub) {
+    // A grant-backed placement records the relay destination only. Its
+    // machine never receives a repository secret.
+    if hub.grant_backed() {
+        return;
+    }
     let writer = hub.repo_sync();
     let repos = hub.placed_repos();
     if !repos.is_empty() {

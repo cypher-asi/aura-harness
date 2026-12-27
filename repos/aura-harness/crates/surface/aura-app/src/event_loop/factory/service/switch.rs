@@ -10,6 +10,8 @@ use std::time::Duration;
 /// How a user's move to the cloud treats a merge landing here: without
 /// one, the move is refused while a merge lands.
 pub(crate) struct Handover {
+    /// The signed-in desktop user's cloud hub, when one is active.
+    pub(crate) device: crate::hub_switch::HubSwitch,
     /// Stop that merge now; it waits again, uncharged, for the cloud
     /// runner. Otherwise the move waits for it to end.
     pub(crate) stop_running: bool,
@@ -37,6 +39,9 @@ pub(crate) async fn switch_runner(
     let (service, queue) = coordinators::repo_queue_of(channel_id)
         .await
         .ok_or("This channel has no open merge queue")?;
+    if service.hub.is_cloud_hub() && requested.is_some() {
+        return Err("Placement changes require the controlling desktop.".into());
+    }
     let Some(hook) = &queue.runner else {
         return if requested == Some(true) {
             Err("Requested cloud; effective local. A cloud runner requires a GitHub queue".into())
@@ -49,6 +54,20 @@ pub(crate) async fn switch_runner(
     let user_requested = handover.is_some();
     let held = match handover.filter(|_| requested == Some(true)) {
         Some(handover) => {
+            // Reject unavailable transfers before interrupting a local run.
+            if !super::super::runner::cloud().is_some_and(|hub| hub.managed_fleet()) {
+                return Err(
+                    "Cloud handoff requires a managed connection. Local ownership is unchanged."
+                        .into(),
+                );
+            }
+            // An independent runner can still land when the hub is
+            // unavailable. Never stop a local merge during a grant check.
+            if let Err(why) = handover.device.orchestrate_running().await {
+                (handover.say)(format!(
+                    "Cloud hub access could not be confirmed. {why}. Continuing the runner switch."
+                ));
+            }
             service.hand_over(&queue.queue, &handover).await?;
             true
         }

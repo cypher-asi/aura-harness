@@ -107,8 +107,17 @@ pub async fn serve_until(
         None => None,
     };
     systemd::ready();
-    let draining = tokio::spawn(drain(commands, Arc::clone(&served), door));
-    stop.quit.cancelled().await;
+    let mut draining = tokio::spawn(drain(commands, Arc::clone(&served), door));
+    // A failed loop drops its receiver. Stop serving immediately and collect
+    // its real error via finish(), instead of waiting for a process signal.
+    // Keep the drain alive through an intentional stop so final saves finish.
+    let drained = tokio::select! {
+        biased;
+        () = stop.quit.cancelled() => Ok(()),
+        () = events.closed() => Ok(()),
+        result = &mut draining => result.context("the hub command drain failed"),
+    };
+    stop.quit.cancel();
     info!(
         drained = served.drained.load(Ordering::Relaxed),
         "The hub is stopping"
@@ -121,7 +130,7 @@ pub async fn serve_until(
     drop(events);
     let finished = task.finish().await;
     draining.abort();
-    finished
+    finished.and(drained)
 }
 
 /// Bind the door at `listen`, serving until `quit`.

@@ -115,7 +115,14 @@ impl Fixture {
     }
 
     pub(crate) async fn advance(&self, id: Uuid) -> Result<LaunchView, Failed> {
-        advance(self.env(), id, &self.advance_request(), &self.owner()).await
+        advance(
+            self.env(),
+            &self.caller,
+            id,
+            &self.advance_request(),
+            &self.owner(),
+        )
+        .await
     }
 
     pub(crate) async fn cancel(&self, id: Uuid) -> Result<LaunchView, Failed> {
@@ -246,7 +253,7 @@ async fn another_token_changes_nothing() {
     let started = f.start().await.unwrap();
     let mut request = f.advance_request();
     request.node_token = NodeToken::from_bytes([8; 32]);
-    let refusal = refused(advance(f.env(), started.id, &request, "x").await);
+    let refusal = refused(advance(f.env(), &f.caller, started.id, &request, "x").await);
     assert_eq!(refusal.code, Code::NodeTokenMismatch);
     assert_eq!(refusal.launch, Some(started.id));
     assert_eq!(f.launch(started.id).phase, crate::wire::Phase::Create);

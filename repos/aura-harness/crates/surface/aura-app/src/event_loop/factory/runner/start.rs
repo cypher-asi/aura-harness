@@ -1,6 +1,6 @@
 //! Link only a verified incumbent without changing ownership.
 
-use super::{cloud, fill_origin, lock, status, PollJob, RunnerHook, RESTART_AFTER};
+use super::{cloud, fill_origin, lock, status, PollJob, RunnerHook};
 use aura_engine_cloud::github::RepoRef;
 use aura_engine_cloud::hub::queue_runner::StartedRunner;
 use aura_engine_cloud::hub::CloudHub;
@@ -8,7 +8,6 @@ use aura_engine_cloud::BootReporter;
 use aura_exec_merge_queue::runner::RunnerLink;
 use aura_exec_merge_queue::Origin;
 use std::sync::Arc;
-use std::time::Instant;
 use tracing::warn;
 
 impl RunnerHook {
@@ -21,6 +20,9 @@ impl RunnerHook {
         top: &std::path::Path,
         target: &str,
     ) {
+        if self.follower {
+            return;
+        }
         let machine = lock(&self.status).machine();
         let (Some(cloud), Some(machine)) = (cloud(), machine) else {
             return;
@@ -30,26 +32,6 @@ impl RunnerHook {
         };
         if let Err(error) = cloud.set_runner_target(&machine, &repo, target).await {
             warn!(%machine, %target, %error, "Could not give the merge queue runner its new target branch");
-        }
-    }
-
-    /// Start the runner on the cloud hub, `tried` now. Without the hub
-    /// nothing is tried yet: attaching it wakes the poll
-    /// ([`super::attach_cloud`]). One long in coming since the queue
-    /// `opened` may never come, so the user is told.
-    pub(super) async fn try_start(
-        &self,
-        job: &PollJob,
-        tried: &mut Option<Instant>,
-        opened: Instant,
-    ) {
-        match cloud() {
-            Some(cloud) => {
-                *tried = Some(Instant::now());
-                self.connect(&cloud, job).await;
-            }
-            None if opened.elapsed() >= RESTART_AFTER => self.show(status::Shown::start_failed),
-            None => {}
         }
     }
 
@@ -65,7 +47,11 @@ impl RunnerHook {
     /// the hub's queue to it. A failure is logged and shown on its row;
     /// merges wait for the next try, and an old link keeps polling.
     pub(super) async fn connect(&self, cloud: &Arc<CloudHub>, job: &PollJob) {
-        if !cloud.managed_fleet() || !self.may_attach(self.link.read().await.as_deref()) {
+        if !cloud.managed_fleet() || self.follower != cloud.grant_backed() {
+            self.reconnect_failed("Waiting for the authorized managed fleet connection.");
+            return;
+        }
+        if !self.may_attach(self.link.read().await.as_deref()) {
             self.handoff_held();
             return;
         }
@@ -89,6 +75,10 @@ impl RunnerHook {
                 self.reconnect_failed(&format!("cannot read runner lease: {error}"));
                 return;
             }
+            Ok(_) if self.follower => {
+                self.reconnect_failed("No managed runner owns this queue. Verify the incumbent from the controlling desktop.");
+                return;
+            }
             Ok(_) => {}
         }
         let boot = BootReporter::none();
@@ -104,7 +94,7 @@ impl RunnerHook {
         }
     }
 
-    fn reconnect_failed(&self, why: &str) {
+    pub(super) fn reconnect_failed(&self, why: &str) {
         warn!(%why, "Runner could not be verified; leaving ownership unchanged");
         self.show(|shown| {
             shown.failed_start(why);
@@ -143,7 +133,6 @@ impl RunnerHook {
             self.reconnect_failed(&error.to_string());
             return;
         }
-        *lock(&self.outdated) = started.outdated;
         self.install_link(
             cloud,
             started.machine.name,
@@ -176,14 +165,9 @@ impl RunnerHook {
         let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
             .rates()
             .clone();
-        // No build comparison: that would trigger a snapshot sidecar rebuild.
-        *lock(&self.linked_build) = None;
-        *lock(&self.drain) = super::update::Drain::default();
         self.show(|shown| {
-            shown.built(status::RunnerBuild {
-                git_sha: None,
-                outdated: false,
-            });
+            shown.built(status::RunnerBuild::default());
+            shown.troubled(None);
             shown.started(machine, size, &rates);
         });
         *slot = Some(link);

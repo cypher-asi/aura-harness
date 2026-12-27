@@ -33,7 +33,7 @@ use crate::session::{SessionTask, UiSession, UI_COMMANDS};
 
 /// How often a fresh token is sent: well inside zauth's 15 minutes.
 pub const TOKEN_EVERY: Duration = Duration::from_secs(10 * 60);
-/// Longest the first attach may take.
+/// Longest any attach may take, including a reconnect.
 const ATTACH_WITHIN: Duration = Duration::from_secs(20);
 /// Longest wait between reconnects.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -67,9 +67,7 @@ pub struct Attach {
 /// The hub can't be reached in time, or refuses this client.
 pub async fn attach(attach: Attach, data_dir: std::path::PathBuf) -> anyhow::Result<UiSession> {
     let attach = Arc::new(attach);
-    let (socket, _) = tokio::time::timeout(ATTACH_WITHIN, connect(&attach, None))
-        .await
-        .context("the hub didn't answer in time")??;
+    let (socket, _) = connect(&attach, None).await?;
     let (to_hub, from_ui) = mpsc::channel(100);
     let (to_ui, commands) = mpsc::channel(UI_COMMANDS);
     let quit = CancellationToken::new();
@@ -135,6 +133,12 @@ fn hostname() -> String {
 
 /// Open the socket, say hello and read the welcome.
 async fn connect(attach: &Attach, last_seq: Option<u64>) -> anyhow::Result<(Socket, bool)> {
+    tokio::time::timeout(ATTACH_WITHIN, handshake(attach, last_seq))
+        .await
+        .context("the hub didn't answer in time")?
+}
+
+async fn handshake(attach: &Attach, last_seq: Option<u64>) -> anyhow::Result<(Socket, bool)> {
     let url = format!("{}{WIRE_PATH}", attach.url.trim_end_matches('/'));
     let (mut socket, _) = tokio_tungstenite::connect_async(url.as_str())
         .await
@@ -161,6 +165,16 @@ async fn connect(attach: &Attach, last_seq: Option<u64>) -> anyhow::Result<(Sock
     }
 }
 
+/// Quitting a UI closes its attachment. Older clients can still send Quit
+/// over the wire, so the server applies the same rule. A deliberate power
+/// stop goes through to the session for its normal graceful shutdown.
+pub(crate) fn session_event(event: UiEvent) -> Option<UiEvent> {
+    match event {
+        UiEvent::Quit => None,
+        event => Some(event),
+    }
+}
+
 /// The link between the UI's channels and the hub.
 struct Link {
     attach: Arc<Attach>,
@@ -182,7 +196,11 @@ impl Link {
                     () = tokio::time::sleep(backoff) => {}
                 }
                 backoff = (backoff * 2).min(MAX_BACKOFF);
-                match connect(&self.attach, self.last_seq).await {
+                let retry = tokio::select! {
+                    () = self.quit.cancelled() => return,
+                    result = connect(&self.attach, self.last_seq) => result,
+                };
+                match retry {
                     Ok((open, _)) => {
                         backoff = Duration::from_secs(1);
                         socket = Some(open);
@@ -221,7 +239,7 @@ impl Link {
                     if !self.take(&text).await { return false; }
                 }
                 event = self.from_ui.recv() => {
-                    let Some(event) = event else { return true; };
+                    let Some(event) = event.and_then(session_event) else { return true; };
                     if let Some(why) = refused_on_hub(&event) {
                         self.refuse(event, why).await;
                         continue;
@@ -370,6 +388,27 @@ async fn send_event(socket: &mut Socket, event: UiEvent, to_ui: &mpsc::Sender<Ui
 mod tests {
     use super::*;
     use aura_ui::events::{AttachmentData, AttachmentKind};
+
+    #[test]
+    fn quitting_a_client_detaches_but_explicit_power_stops_reach_the_session() {
+        use aura_ui::events::PowerStop;
+        let from_wire = |event| {
+            let frame = encode(&ClientFrame::Event { event }).unwrap();
+            let ClientFrame::Event { event } = decode(&frame).unwrap() else {
+                panic!("expected an event");
+            };
+            session_event(event)
+        };
+        assert!(from_wire(UiEvent::Quit).is_none());
+        assert!(matches!(
+            from_wire(UiEvent::PowerStop(PowerStop::Shutdown)),
+            Some(UiEvent::PowerStop(PowerStop::Shutdown))
+        ));
+        assert!(matches!(
+            from_wire(UiEvent::RefreshAgents),
+            Some(UiEvent::RefreshAgents)
+        ));
+    }
 
     fn message(data: AttachmentData) -> UiEvent {
         UiEvent::UserMessage {

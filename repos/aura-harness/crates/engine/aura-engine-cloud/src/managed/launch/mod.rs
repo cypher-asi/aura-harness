@@ -1,41 +1,30 @@
 //! The client side of `/v1/cloud/launches` (`docs/cloud-boot/`): start a
 //! launch, advance it through the server phases, confirm it ready, cancel
-//! it. Used only when the API answers launch protocol 1
-//! ([`ManagedProvider::launch_protocol`]); otherwise the old
-//! `/v1/cloud/vms` bootstrap runs unchanged.
+//! it. Only a missing or older protocol selects legacy `/v1/cloud/vms`.
 //!
 //! The client draws the node token, sends its hash at start and the token
 //! with each advance, so a lost reply loses nothing: the next advance
-//! carries on from the launch record. Every failure is the server's
-//! [`LaunchFailure`], shown as written.
+//! carries on from the launch record. Server failures are shown as written.
 
+mod driver;
 mod lifecycle;
 mod receipt;
 mod reclaim;
 mod request;
 
+use request::Call;
 use std::collections::HashMap;
-use std::time::Duration;
 
 use aura_config::BoxdToken;
 use aura_launch::wire::{
-    messages, AdvanceRequest, LaunchState, LaunchView, NodeToken, Phase, PlanAccess, ReadyRequest,
-    StartRequest, LAUNCH_PROTOCOL,
+    AdvanceRequest, LaunchState, NodeToken, Phase, PlanAccess, ReadyRequest, StartRequest,
+    LAUNCH_PROTOCOL,
 };
 use uuid::Uuid;
 
 use super::{CloudResult, MachineInfo, ManagedProvider};
 use crate::provider::BootstrappedAgent;
 use crate::CloudError;
-
-/// The most advances one launch makes: a 5-minute boot polled every 2 s,
-/// plus every other phase and a cleanup.
-pub(super) const MAX_ADVANCES: u32 = 240;
-/// Requests in a row the API may not answer before the launch is given up
-/// for now (it stays recorded, and the next start finds it).
-const MAX_UNANSWERED: u32 = 3;
-/// The longest wait between advances the client honours.
-pub(super) const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// A launch this client started: what cancel and ready need.
 #[derive(Clone)]
@@ -49,27 +38,24 @@ pub(crate) struct Launched {
 pub(crate) type LaunchedMachines = parking_lot::Mutex<HashMap<String, Launched>>;
 
 impl ManagedProvider {
-    /// The launch protocol the API serves, asked once per provider. `None`
-    /// (an older API, or no answer) keeps the old path.
-    pub(crate) async fn launch_protocol(&self) -> Option<u32> {
-        if let Some(known) = *self.launch_protocol.lock() {
-            return Some(known);
-        }
-        let answer = self.capabilities().await.ok()?.launch_protocol;
-        *self.launch_protocol.lock() = Some(answer);
-        Some(answer)
-    }
-
-    /// Whether to launch through `/v1/cloud/launches`.
-    pub(crate) async fn uses_launches(&self) -> bool {
-        self.launch_protocol().await == Some(LAUNCH_PROTOCOL)
+    /// An outage is not evidence that the API needs one-shot bootstrap.
+    pub(crate) async fn uses_launches(&self) -> CloudResult<bool> {
+        self.launches_supported
+            .get_or_try_init(|| async {
+                Ok(self
+                    .capabilities()
+                    .await?
+                    .is_some_and(|api| api.launch_protocol >= LAUNCH_PROTOCOL))
+            })
+            .await
+            .copied()
     }
 
     /// Run the server phases of a launch for `agent` and return its
     /// machine, claimed with this client's token.
     ///
     /// # Errors
-    /// The server's [`LaunchFailure`] as [`CloudError::Launch`], or
+    /// The server's [`aura_launch::wire::LaunchFailure`] as [`CloudError::Launch`], or
     /// [`CloudError::Launch`] with `API_UNREACHABLE` when the API stopped
     /// answering mid-way.
     pub(crate) async fn launch(
@@ -90,13 +76,15 @@ impl ManagedProvider {
             plan: plan.as_ref().map(PlanAccess::choice),
         };
         tracing::info!(operation = "launch", "starting a cloud launch");
-        let started = self.start_launch(&start).await?;
+        let started = self.drive(Call::Start, &start, Phase::Reserve).await?;
         let advance = AdvanceRequest {
             protocol: LAUNCH_PROTOCOL,
             node_token: token.clone(),
             plan,
         };
-        let view = self.advance_until_settled(started, &advance).await?;
+        // An older server can return an existing, already ready machine by
+        // member. Only Advance verifies that our token owns this launch.
+        let view = self.advance_launch(started, &advance).await?;
         let slot = receipt::validate(&view, name, agent, owner, install, &token)?;
         let generation = slot
             .machine
@@ -115,138 +103,93 @@ impl ManagedProvider {
         Ok(slot)
     }
 
-    /// Start, retrying a start the API did not answer with the same key,
-    /// so at most one launch is made.
-    async fn start_launch(&self, start: &StartRequest) -> CloudResult<LaunchView> {
-        let mut unanswered = 0;
-        loop {
-            match self.launch_call(request::Call::Start, start).await {
-                Err(error) if is_unanswered(&error) && unanswered + 1 < MAX_UNANSWERED => {
-                    unanswered += 1;
-                }
-                Err(error) if is_unanswered(&error) => return Err(unreachable(Phase::Reserve)),
-                other => return other,
-            }
+    /// A deferred receipt must never act on a new occupant of the same name.
+    fn receipt_launch(&self, machine: &MachineInfo) -> CloudResult<Option<Launched>> {
+        let found = self.launched.lock().get(&machine.name).cloned();
+        if found
+            .as_ref()
+            .is_some_and(|l| machine.labels.get("aura.generation") != Some(&l.generation))
+        {
+            return Err(CloudError::UnconfirmedBootstrap(
+                "receipt no longer matches the launch".into(),
+            ));
         }
+        Ok(found)
     }
 
-    /// Advance until the server phases end. A failed launch is its failure.
-    async fn advance_until_settled(
-        &self,
-        mut view: LaunchView,
-        advance: &AdvanceRequest,
-    ) -> CloudResult<LaunchView> {
-        let mut unanswered = 0;
-        for _ in 0..MAX_ADVANCES {
-            match view.state {
-                LaunchState::ReadyServer | LaunchState::Ready => return Ok(view),
-                LaunchState::Running | LaunchState::Pending | LaunchState::CleanupPending => {}
-                _ => return Err(failed(view)),
-            }
-            let wait = Duration::from_secs(u64::from(view.retry_after.unwrap_or(0)));
-            tokio::time::sleep(wait.min(MAX_WAIT)).await;
-            tracing::debug!(phase = %view.phase, state = ?view.state, "advancing the launch");
-            match self
-                .launch_call(request::Call::Advance(view.id), advance)
-                .await
-            {
-                Ok(next) => {
-                    unanswered = 0;
-                    view = next;
-                }
-                Err(error) if is_unanswered(&error) && unanswered + 1 < MAX_UNANSWERED => {
-                    unanswered += 1;
-                }
-                Err(error) if is_unanswered(&error) => return Err(unreachable(view.phase)),
-                Err(error) => return Err(error),
-            }
-        }
-        Err(unreachable(view.phase))
+    fn forget_launch(&self, name: &str, id: Uuid) {
+        self.launched
+            .lock()
+            .retain(|key, launch| key != name || launch.id != id);
     }
 
-    /// Tell the API the client phases are done, for a machine this client
-    /// launched; nothing for any other. `commit` is what the machine runs.
+    /// Only legacy bootstrap may publish without a launch. A cancellation
+    /// during the node probe may already have removed a modern receipt.
     pub(crate) async fn launch_ready(
         &self,
         machine: &MachineInfo,
         commit: &str,
     ) -> CloudResult<()> {
-        let Some(launched) = self.launched.lock().get(&machine.name).cloned() else {
-            return Ok(());
+        let Some(launched) = self.receipt_launch(machine)? else {
+            return if self.launches_supported.get() == Some(&false) {
+                Ok(())
+            } else {
+                Err(CloudError::UnconfirmedBootstrap(
+                    "launch was removed before confirmation".into(),
+                ))
+            };
         };
         let ready = ReadyRequest {
             protocol: LAUNCH_PROTOCOL,
             commit: commit.to_owned(),
         };
-        let view = self
-            .launch_call(request::Call::Ready(launched.id), &ready)
-            .await?;
+        let id = launched.id;
+        // After lost acknowledgments, read back this exact launch once.
+        let view = match self.drive(Call::Ready(id), &ready, Phase::Probe).await {
+            Err(CloudError::Launch(error))
+                if error.code == aura_launch::wire::Code::ApiUnreachable =>
+            {
+                self.launch_call(Call::View(id), &()).await?
+            }
+            other => other?,
+        };
+        if view.state.is_terminal() {
+            self.forget_launch(&machine.name, id);
+        }
         if view.state != LaunchState::Ready {
-            tracing::warn!(state = ?view.state, "the API did not record the launch ready");
+            return Err(driver::failed(view));
+        }
+        receipt::bound(&view, machine)?;
+        if self
+            .receipt_launch(machine)?
+            .is_none_or(|live| live.id != id)
+        {
+            return Err(CloudError::UnconfirmedBootstrap(
+                "launch was replaced during confirmation".into(),
+            ));
         }
         Ok(())
     }
 
-    /// Undo a machine this client launched: its launch is cancelled and
-    /// advanced until cleanup confirms it gone. `None` for any other
-    /// machine, which the old path cancels.
+    /// Only an untracked machine uses the old generation-bound cancel.
     pub(crate) async fn cancel_launched(&self, machine: &MachineInfo) -> Option<CloudResult<()>> {
-        let launched = self.launched.lock().get(&machine.name).cloned()?;
-        Some(self.cancel_launch(&machine.name, &launched).await)
-    }
-
-    /// Cancel until the launch is `failed`, which after a cancel means
-    /// cleaned: the machine and its reservation are confirmed gone.
-    pub(super) async fn cancel_launch(&self, name: &str, launched: &Launched) -> CloudResult<()> {
-        let advance = AdvanceRequest {
-            protocol: LAUNCH_PROTOCOL,
-            node_token: launched.token.clone(),
-            plan: None,
-        };
-        let mut view = self
-            .launch_call(request::Call::Cancel(launched.id), &())
-            .await?;
-        for _ in 0..MAX_ADVANCES {
-            let call = match view.state {
-                LaunchState::Failed | LaunchState::Refused => {
-                    self.launched.lock().remove(name);
-                    return Ok(());
-                }
-                // Another request held the launch: ask again.
-                LaunchState::ReadyServer | LaunchState::Ready | LaunchState::Sleeping => {
-                    request::Call::Cancel(launched.id)
-                }
-                _ => request::Call::Advance(launched.id),
-            };
-            let wait = Duration::from_secs(u64::from(view.retry_after.unwrap_or(1)));
-            tokio::time::sleep(wait.min(MAX_WAIT)).await;
-            view = match call {
-                request::Call::Advance(_) => self.launch_call(call, &advance).await?,
-                _ => self.launch_call(call, &()).await?,
-            };
+        match self.receipt_launch(machine) {
+            Ok(Some(launched)) => Some(self.cancel_launch(&machine.name, launched.id).await),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
         }
-        Err(failed(view))
     }
-}
 
-/// A launch that stopped short of ready: its failure, or one saying so.
-pub(super) fn failed(view: LaunchView) -> CloudError {
-    let failure = view
-        .failure
-        .unwrap_or_else(|| messages::api_unreachable(view.phase).for_launch(view.id));
-    CloudError::Launch(Box::new(failure.with_cleanup(view.cleanup)))
-}
-
-fn unreachable(phase: Phase) -> CloudError {
-    CloudError::Launch(Box::new(messages::api_unreachable(phase)))
-}
-
-/// A request the API did not answer, which may have taken effect.
-fn is_unanswered(error: &CloudError) -> bool {
-    matches!(
-        error,
-        CloudError::Timeout { .. } | CloudError::Transport { .. }
-    )
+    /// Repeat DELETE itself. An advance while a different request holds
+    /// the lease could otherwise create the machine we mean to cancel.
+    async fn cancel_launch(&self, name: &str, id: Uuid) -> CloudResult<()> {
+        let view = self.drive(Call::Cancel(id), &(), Phase::Cleanup).await?;
+        if !view.state.is_terminal() {
+            return Err(driver::failed(view));
+        }
+        self.forget_launch(name, id);
+        Ok(())
+    }
 }
 
 /// 32 random bytes for the node token, from the OS through UUIDv4.

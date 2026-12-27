@@ -28,6 +28,16 @@ pub fn sign_in_required() -> LaunchFailure {
 }
 
 #[must_use]
+pub fn hub_delegation_required() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Authorize,
+        Code::SignInRequired,
+        Next::SignIn,
+        "Select Cloud again on a signed-in device to refresh launch and runner access.".into(),
+    )
+}
+
+#[must_use]
 pub fn access_denied(rule: AccessRule) -> LaunchFailure {
     let message = match rule {
         AccessRule::NoGrantNotWriter => "This account has no cloud VM slot grant and is not a writer of the linked GitHub project.",
@@ -430,14 +440,15 @@ pub fn launch_not_found() -> LaunchFailure {
     )
 }
 
-/// The launch record could not be read or written; nothing changed.
+/// The launch record could not be confirmed. A provider call may have succeeded.
 #[must_use]
 pub fn record_unavailable(phase: Phase) -> LaunchFailure {
     LaunchFailure::new(
         phase,
         Code::ServiceNotReady,
         Next::Retry,
-        "The cloud API could not read or write the launch record; nothing changed.".into(),
+        "The cloud API could not confirm the launch record. Check its state before retrying."
+            .into(),
     )
 }
 

@@ -63,3 +63,21 @@ async fn a_machine_replaced_under_the_name_is_a_conflict() {
         "not ours: {ours}"
     );
 }
+
+#[tokio::test]
+async fn a_spend_grant_must_still_authorize_create_but_can_expire_during_boot() {
+    let mut f = Fixture::new();
+    let id = f.start().await.unwrap().id;
+    f.caller.fresh = false;
+    let failure = crate::phases::tests::refused(f.advance(id).await);
+    assert_eq!(failure.code, Code::SignInRequired);
+    assert!(f.provider.calls_of(Call::Create).is_empty());
+
+    f.caller.fresh = true;
+    f.provider.state().boot_polls = 1;
+    assert_eq!(f.advance(id).await.unwrap().phase, Phase::Boot);
+    f.caller.fresh = false;
+    f.caller.access = crate::phases::Access::Unavailable;
+    assert_eq!(f.run(id).await.state, LaunchState::ReadyServer);
+    assert_eq!(f.provider.calls_of(Call::Create).len(), 1);
+}

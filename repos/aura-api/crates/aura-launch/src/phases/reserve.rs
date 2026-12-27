@@ -40,6 +40,11 @@ pub(crate) async fn reserve(
         .iter()
         .find(|s| s.member.as_deref() == Some(start.agent.as_str()))
     {
+        // A concurrent start may have committed during preflight. Return
+        // that row through the same intent check as an atomic reserve race.
+        if let Some(existing) = env.store.find(&start.idempotency_key, &start.agent).await? {
+            return Ok(existing);
+        }
         let state = machine_state(env, &slot.machine).await;
         let vm = Ident::parse_or(&slot.machine, "this-machine");
         return Err(messages::member_already_placed(None, &vm, state).into());

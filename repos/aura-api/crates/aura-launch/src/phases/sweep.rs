@@ -9,7 +9,7 @@
 //! never a legacy row, which has no launch. Cleanup destroys only machines
 //! with the launch's own generation.
 
-use super::{cancel, Env, Failed, START_WITHIN_MS};
+use super::{run::sweep_one, Env, Failed, START_WITHIN_MS};
 use crate::wire::{LaunchState, Phase};
 
 /// How long a launch may sit idle before it is swept.
@@ -21,7 +21,8 @@ const PER_START: usize = 2;
 /// many it cleaned or moved on. Best effort: a store failure stops it.
 pub async fn sweep(env: Env<'_>, member: &str, owner: &str) -> Result<usize, Failed> {
     let started = env.clock.now_ms();
-    let stale = env.store.stale(started - ABANDONED_MS).await?;
+    let before = started - ABANDONED_MS;
+    let stale = env.store.stale(before).await?;
     let mut swept = 0;
     for launch in stale
         .iter()
@@ -31,8 +32,7 @@ pub async fn sweep(env: Env<'_>, member: &str, owner: &str) -> Result<usize, Fai
         if env.clock.now_ms() - started >= START_WITHIN_MS / 2 {
             break;
         }
-        cancel(env, launch.id, owner).await?;
-        swept += 1;
+        swept += usize::from(sweep_one(env, launch.id, owner, before).await?);
     }
     Ok(swept)
 }

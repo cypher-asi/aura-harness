@@ -3,6 +3,10 @@ use super::move_anyway::Confirm;
 use super::*;
 
 pub(super) async fn handle(state: &mut LoopState<'_>, agent: AgentId, all: bool) {
+    if let Some(reason) = crate::event_loop::cloud_mode::refused_here(&state.hub) {
+        system(state, agent, reason).await;
+        return;
+    }
     let hub = match state.cloud.available_hub() {
         Some(hub) => hub,
         None => match super::connection::prepare_hub(state, &BootReporter::none()).await {
@@ -90,19 +94,21 @@ async fn move_one(
         hub.set_project_default(&project.id, Placement::Local);
     }
     for member in members {
+        // A forced handback can interrupt a prompt already taken by the
+        // remote. Resume its checkpoint instead of replaying the request.
+        state.cloud.shared.turn_prompts.lock().remove(&member);
         make_local(state, member).await;
     }
     Ok(())
 }
 
-/// The agents `hub` let go of ([`CloudHub::take_brought_home`]) run here
-/// again, as `/local force` leaves them, and their chats say why.
-/// Returns those agents.
-pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) -> HashSet<AgentId> {
+/// Resolve lost placements. A desktop can use its local copy. A cloud
+/// hub keeps the work parked until a new start is explicitly authorized.
+/// Keep refused prompts until their own completion reaches the loop.
+pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) {
     let homes = hub.take_brought_home();
-    let mut home_now = HashSet::new();
     if homes.is_empty() {
-        return home_now;
+        return;
     }
     for home in homes {
         let members: Vec<AgentId> = std::iter::once(home.agent)
@@ -111,6 +117,12 @@ pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) -> H
             .collect();
         if members.is_empty() {
             info!(agent = %home.agent, why = %home.why, "Let go of a placement no agent here has");
+            continue;
+        }
+        if state.hub.is_cloud_hub() {
+            for member in members {
+                park_remote(state, member, &home.why).await;
+            }
             continue;
         }
         info!(agent = %home.agent, why = %home.why, "A cloud agent runs here again");
@@ -128,12 +140,10 @@ pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) -> H
         }
         for member in members {
             make_local(state, member).await;
-            home_now.insert(member);
         }
         system(state, home.agent, home_note(&home.why)).await;
     }
     state.cloud.shared.publish_now();
-    home_now
 }
 
 /// What an agent's chat says when it came home at start, for `why`.
@@ -146,21 +156,35 @@ fn home_note(why: &str) -> String {
     )
 }
 
-async fn make_local(state: &mut LoopState<'_>, member: AgentId) {
+fn forget_machine(state: &mut LoopState<'_>, member: AgentId) {
     state.cloud.shared.saved.lock().remove(&member);
     state.cloud.shared.stale.lock().insert(member);
     state.cloud.shared.plans.lock().remove(&member);
-    lock(&state.hub.cloud_members).remove(&member);
     lock(&state.hub.cloud_starts).remove(&member);
     state.idle.remove(&member);
+    state.hub.status.set_starting(member, false);
+    if state.cloud.cancel(member) {
+        state.cloud.shared.fallback_turns.lock().insert(member);
+    }
+}
+
+async fn park_remote(state: &mut LoopState<'_>, member: AgentId, why: &str) {
+    forget_machine(state, member);
+    lock(&state.hub.cloud_members).insert(member);
+    if !state.hub.inbox.is_stopped(member) {
+        let retry = crate::event_loop::recover::hold_for_manual_start(state, member, why);
+        let note = format!("Cloud machine unavailable: {why}. {retry}");
+        state.hub.status.fail(member, &note);
+        system(state, member, note).await;
+    }
+}
+
+async fn make_local(state: &mut LoopState<'_>, member: AgentId) {
+    forget_machine(state, member);
+    lock(&state.hub.cloud_members).remove(&member);
     let held = state.hub.recovery.is_held(member);
     crate::event_loop::recover::release(state, member);
     state.hub.recovery.started(member);
-    state.hub.status.set_starting(member, false);
-    if state.cloud.is_running(member) {
-        state.cloud.shared.fallback_turns.lock().insert(member);
-        state.cloud.cancel(member);
-    }
     let folder = lock(&state.hub.registry).project_folder(member);
     if let Some(folder) = folder {
         AgentUi::new(state.commands.clone(), member)

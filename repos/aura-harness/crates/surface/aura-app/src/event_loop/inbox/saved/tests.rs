@@ -265,14 +265,13 @@ async fn a_finished_task_survives_a_restart_and_an_older_file_reads_none() {
         registry.archive(archived).unwrap();
         (member, archived)
     };
-    let inbox = Inbox::default();
     let footer = ("Footer".to_string(), "Fix the footer's links.".to_string());
     {
-        let mut state = lock(&inbox.state);
+        let mut state = lock(&hub.inbox.state);
         state.finished.insert(member, footer.clone());
         state.finished.insert(archived, footer.clone());
     }
-    let snapshot = super::snapshot::build(&inbox, &super::snapshot::LoopPart::default());
+    let snapshot = super::snapshot::build(hub, &super::snapshot::LoopPart::default());
     let dir = TempDir::new().unwrap();
     let path = dir.path().join(file::SAVED_FILE);
     file::save(&path, &snapshot).unwrap();

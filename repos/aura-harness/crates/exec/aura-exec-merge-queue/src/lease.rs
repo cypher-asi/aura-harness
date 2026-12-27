@@ -206,7 +206,7 @@ impl RemoteLease {
         } else {
             None
         };
-        let login = Login::of(self.credentials.as_deref()).await;
+        let login = Login::for_lease(self.credentials.as_deref()).await?;
         let options = git::Options {
             login: login.as_ref(),
             ..git::Options::default()
@@ -216,7 +216,7 @@ impl RemoteLease {
 
     /// [`Self::remote_git`], failing on a non-zero exit.
     async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
-        let login = Login::of(self.credentials.as_deref()).await;
+        let login = Login::for_lease(self.credentials.as_deref()).await?;
         let options = git::Options {
             login: login.as_ref(),
             ..git::Options::default()

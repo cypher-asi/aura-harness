@@ -117,8 +117,7 @@ async fn own_fence() -> anyhow::Result<()> {
             Ok(())
         }
         Ok(OwnFence::NoKey) => {
-            // aura-api makes hubs without a boxd key for now (C34).
-            tracing::warn!("This cloud hub has no boxd key of its own, so it places no machines");
+            tracing::info!("This cloud hub uses its Aura API grant for managed placements");
             Ok(())
         }
         Err(refusal) => {

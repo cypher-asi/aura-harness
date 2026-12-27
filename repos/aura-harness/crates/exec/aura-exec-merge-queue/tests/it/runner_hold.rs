@@ -147,3 +147,55 @@ async fn a_resume_while_the_runner_is_out_of_reach_reaches_it_when_it_answers() 
     assert_eq!(held_by(&runner).await, None, "resumed on its next poll");
     runner.stop().await;
 }
+
+#[tokio::test]
+async fn follower_recovers_a_push_and_observes_the_incumbent_pause_without_changing_it() {
+    use aura_exec_merge_queue::runner::{ActRequest, RunnerApi};
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let runner = start_runner(&world).await;
+    let remote = remote_to(&runner);
+    let hub = hub(&world, Arc::clone(&remote)).await;
+    let desktop = |action| ActRequest {
+        action,
+        by: "COO2".into(),
+        entry: None,
+    };
+    runner.act(&desktop(hold())).await.unwrap().unwrap();
+    remote.down.store(true, Ordering::SeqCst);
+    hub.link
+        .forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        hub.link.poll_follower(10).await.state,
+        LinkState::Unreachable { .. }
+    ));
+    assert!(!hub.gate.load(Ordering::SeqCst));
+    remote.down.store(false, Ordering::SeqCst);
+    for _ in 0..2 {
+        assert_eq!(hub.link.poll_follower(10).await.state, LinkState::Runner);
+        assert_eq!(held_by(&runner).await, Some(coo2()));
+        assert_eq!(
+            hub.queue.paused().await.unwrap().map(|p| (p.by, p.reason)),
+            Some(coo2())
+        );
+        assert!(!hub.lease.holds().await);
+        assert!(!hub.gate.load(Ordering::SeqCst));
+    }
+    let entries = runner.page(10).await.entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries.first().unwrap().branch, "aura/a");
+    runner
+        .act(&desktop(QueueAction::Resume))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hub.link.poll_follower(10).await.state, LinkState::Runner);
+    assert_eq!(held_by(&runner).await, None);
+    assert!(hub.queue.paused().await.unwrap().is_none());
+    crate::runner_link::runner_merged(&runner, "aura/a").await;
+    runner.stop().await;
+}

@@ -7,8 +7,8 @@ use super::*;
 /// nothing wakes the publisher sooner ([`Shared::publish_now`]).
 const PUBLISH_EVERY: Duration = Duration::from_secs(3);
 
-/// Bring the hub up for retained managed archives or a configured boxd key;
-/// otherwise just publish local host facts.
+/// Connect a cloud hub on its grant, even with no desktop, boxd key or
+/// queued work. A desktop connects for retained archives or a configured key.
 ///
 /// The cloud agents the hub saved are marked from the start, before the
 /// hub connects and whether or not it does ([`super::offline::load_saved`]).
@@ -17,9 +17,10 @@ pub(in crate::event_loop) async fn start(state: &mut LoopState<'_>) {
     if state.cloud.publisher.is_none() {
         start_publisher(state);
     }
-    // Read now: the integrations' first refresh may not have noted a
-    // stored key yet, and a repo's merge queue runner waits for this hub.
-    let should_connect = has_retained_archive(state)
+    // prepare_hub validates the grant and attaches the runner and inbox.
+    // Only a desktop consults the local integration.
+    let should_connect = state.hub.is_cloud_hub()
+        || has_retained_archive(state)
         || tokio::task::spawn_blocking(crate::integrations::cloud::cloud_configured_now)
             .await
             .unwrap_or(false);

@@ -36,7 +36,7 @@ impl NotPublished {
     fn notice(&self, to: AgentId) -> Notice {
         let prompt = format!(
             "Your git_ship of `{}` reported the branch queued, but it was not: its commit \
-             never left your machine. The app on the user's computer tried to take the \
+             never left your machine. The hub tried to take the \
              branch from your machine and publish it, and could not: {}\n\nThe commit is \
              still on that branch in your workspace. Fix what this names if it is yours to \
              fix, then call git_ship again. If it says your machine's node is too old, or \
@@ -77,6 +77,26 @@ pub(crate) async fn brought_home(
         })
 }
 
+/// A placement can disappear between git_ship and queue admission.
+/// Keep the desktop's local-branch behavior, but tell a cloud agent
+/// urgently if the hub can no longer publish with its managed grant.
+async fn for_queue(
+    cloud_hub: bool,
+    cloud: Option<&CloudHub>,
+    agent: AgentId,
+    push: QueuedPush,
+) -> Result<QueuedPush, NotPublished> {
+    let cloud = cloud.filter(|hub| !cloud_hub || hub.grant_backed());
+    let push = brought_home(cloud, agent, push).await?;
+    if cloud_hub && push.remote.is_none() {
+        return Err(NotPublished {
+            branch: push.branch,
+            why: "no managed cloud placement is available to publish this branch".into(),
+        });
+    }
+    Ok(push)
+}
+
 impl QueueService {
     /// Queue `observed` in the queue of the repo its agent works in.
     pub(super) async fn take(self: &Arc<Self>, observed: ObservedPush) {
@@ -87,7 +107,8 @@ impl QueueService {
             return;
         };
         let cloud = crate::event_loop::factory::runner::cloud();
-        let push = match brought_home(cloud.as_deref(), agent, push).await {
+        let published = for_queue(self.hub.is_cloud_hub(), cloud.as_deref(), agent, push).await;
+        let push = match published {
             Ok(push) => push,
             Err(refused) => return self.tell_not_published(agent, &refused),
         };
@@ -121,12 +142,19 @@ impl QueueService {
         push: QueuedPush,
         folder: &std::path::Path,
     ) -> Result<Option<String>, String> {
+        if self.hub.is_cloud_hub() && push.remote.as_deref() != Some("origin") {
+            return Err("A cloud queue requires a branch published to origin.".into());
+        }
         let repo = queue_repo(&self.hub, folder)
             .await
             .map_err(|e| e.to_string())?;
         let repo_queue = self.queue_for(repo).await?;
         let (top, target) = (&repo_queue.queue.repo().top, repo_queue.target());
-        if aura_exec_merge_queue::scan::branches::holds_push(top, &target, &push).await {
+        // A cloud hub forwards to the idempotent runner. A local branch
+        // scan here would consult the desktop's Git credentials.
+        if !self.hub.is_cloud_hub()
+            && aura_exec_merge_queue::scan::branches::holds_push(top, &target, &push).await
+        {
             info!(%agent, branch = %push.branch, head = %push.head, "Target already contains push; not queued");
             return Ok(None);
         }
@@ -145,7 +173,11 @@ impl QueueService {
         journal::enqueued(&repo_queue, agent, &branch, &enqueued);
         if !matches!(enqueued, Enqueued::Duplicate(_)) {
             self.retire(agent, &branch);
-            self.scan_overlaps(&repo_queue, enqueued.id());
+            // Desktop scans fetch with the local git login. The cloud
+            // follower learns about this push through the runner's page.
+            if !self.hub.is_cloud_hub() {
+                self.scan_overlaps(&repo_queue, enqueued.id());
+            }
         }
         Ok(queued_note(&branch, &target, &enqueued))
     }
@@ -154,6 +186,26 @@ impl QueueService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_lost_placement_refuses_only_an_unpublished_cloud_ship() {
+        let agent = AgentId::new([3; 32]);
+        let mut push = QueuedPush {
+            branch: "aura/fix-rus1".into(),
+            head: "1".repeat(40),
+            remote: None,
+        };
+        let refused = for_queue(true, None, agent, push.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(refused.branch, push.branch);
+        assert!(refused.notice(agent).urgent);
+        let desktop = for_queue(false, None, agent, push.clone()).await.unwrap();
+        assert_eq!(desktop, push);
+        push.remote = Some("origin".into());
+        let published = for_queue(true, None, agent, push.clone()).await.unwrap();
+        assert_eq!(published, push);
+    }
 
     #[test]
     fn an_unpublished_ship_reaches_its_agent_as_an_urgent_notice_on_the_branch() {

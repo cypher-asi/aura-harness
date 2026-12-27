@@ -5,9 +5,10 @@
 
 use crate::support::TestDb;
 use aura_db::{
-    ensure_personal_org, find_launch, launch, launch_generations, lease_launch, open_launches,
-    release_launch_lease, release_vm, reserve_launch, reserve_vm, stale_launches, swap_launch,
-    vm_slots, LaunchRow, LaunchSwap, NewLaunch, PgPool, Reservation, Tenant, TenantTx, Uuid,
+    ensure_personal_org, find_launch, launch, launch_generations, lease_launch,
+    lease_launch_if_idle, open_launches, release_launch_lease, release_vm, reserve_launch,
+    reserve_vm, stale_launches, swap_launch, vm_slots, LaunchRow, LaunchSwap, NewLaunch, PgPool,
+    Reservation, Tenant, TenantTx, Uuid,
 };
 
 fn new_launch(key: &str, member: char, ordinal: i16) -> NewLaunch {
@@ -163,12 +164,10 @@ async fn only_the_lease_holder_records_a_phase_and_only_once() {
         .unwrap();
     assert_eq!(held.lease_owner.as_deref(), Some("a"));
     // Another request is turned away while the lease holds.
-    assert_eq!(
-        lease_launch(&mut tx, row.id, "b", 2_000, 32_000)
-            .await
-            .unwrap(),
-        None
-    );
+    let busy = lease_launch(&mut tx, row.id, "b", 2_000, 32_000)
+        .await
+        .unwrap();
+    assert!(busy.is_none());
     assert!(!swap_launch(&mut tx, &swap(&held, "b", 2_000, "create"))
         .await
         .unwrap());
@@ -196,6 +195,8 @@ async fn only_the_lease_holder_records_a_phase_and_only_once() {
         .unwrap()
         .unwrap();
     let mut keep = swap(&taken, "b", 41_000, "boot");
+    keep.instance = Some("instance-2");
+    assert!(!swap_launch(&mut tx, &keep).await.unwrap(), "cannot rebind");
     keep.instance = None;
     assert!(swap_launch(&mut tx, &keep).await.unwrap());
     let now = launch(&mut tx, row.id).await.unwrap().unwrap();
@@ -203,6 +204,59 @@ async fn only_the_lease_holder_records_a_phase_and_only_once() {
     assert!(!release_launch_lease(&mut tx, row.id, "a").await.unwrap());
     assert!(release_launch_lease(&mut tx, row.id, "b").await.unwrap());
     tx.commit().await.unwrap();
+    db.close().await;
+}
+
+/// A fresh reservation looked abandoned to one connection. A second
+/// connection resumes it, commits a phase and releases its lease before
+/// the sweep can write. The stale selection must be rechecked on update.
+#[tokio::test]
+async fn a_sweep_cannot_take_a_launch_resumed_on_another_connection() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let tenant = ensure_personal_org(&db.app, "one").await.unwrap();
+    let row = created(reserve(&db.app, tenant, &new_launch("key", 'a', 0)).await);
+    let mut sweep = TenantTx::begin(&db.app, tenant).await.unwrap();
+    let selected = stale_launches(&mut sweep, 5_000).await.unwrap();
+    assert_eq!(selected, std::slice::from_ref(&row));
+    let mut resume = TenantTx::begin(&db.app, tenant).await.unwrap();
+    let held = lease_launch(&mut resume, row.id, "resume", 8_000, 68_000)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        swap_launch(&mut resume, &swap(&held, "resume", 8_001, "boot"))
+            .await
+            .unwrap()
+    );
+    assert!(release_launch_lease(&mut resume, row.id, "resume")
+        .await
+        .unwrap());
+
+    let (attempt, committed) = tokio::join!(
+        lease_launch_if_idle(&mut sweep, row.id, "sweep", 9_000, 69_000, Some(5_000)),
+        resume.commit(),
+    );
+    committed.unwrap();
+    assert!(
+        attempt.unwrap().is_none(),
+        "new activity invalidates the sweep"
+    );
+    let current = launch(&mut sweep, row.id).await.unwrap().unwrap();
+    assert_eq!(current.phase, "boot");
+    assert_eq!(
+        (current.lease_owner, current.lease_until_ms),
+        (None, Some(68_000))
+    );
+    assert!(
+        lease_launch_if_idle(&mut sweep, row.id, "sweep", 700_000, 760_000, Some(100_000))
+            .await
+            .unwrap()
+            .is_some(),
+        "eventual idle cleanup still works"
+    );
+    sweep.commit().await.unwrap();
     db.close().await;
 }
 

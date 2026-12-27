@@ -83,6 +83,7 @@ fn request_runner(
 ) {
     let commands = state.commands.clone();
     let hub = Arc::clone(&state.hub);
+    let device = crate::hub_switch::HubSwitch::for_user(Arc::clone(&state.auth));
     tokio::spawn(async move {
         let channels = channels::channel_summaries(&hub).await.unwrap_or_default();
         let channel = channels.iter().find(|channel| channel.id == channel_id);
@@ -107,6 +108,7 @@ fn request_runner(
             }
         };
         let handover = factory::service::Handover {
+            device,
             stop_running,
             say: Box::new({
                 let (commands, address, note) = (commands.clone(), address.clone(), note.clone());

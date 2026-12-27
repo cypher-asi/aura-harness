@@ -1,7 +1,7 @@
 //! A cloud turn or move ending, as the loop hears it ([`Ended`]).
 
 use super::*;
-use crate::event_loop::{agents, channels, inbox, swarm_log};
+use crate::event_loop::{agents, channels, inbox, swarm_log, turns::Prompt, workflows};
 
 /// Let the agent `ended` names take work again: queue again the notices
 /// sent into its turn that the turn didn't take ([`super::steer`]),
@@ -10,43 +10,27 @@ use crate::event_loop::{agents, channels, inbox, swarm_log};
 /// then start what it queued meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
     // Its stopped turn or move is over: a coordinator takes mail again.
-    let (Ended::Turn(agent, _) | Ended::Move(agent) | Ended::Restored(agent)) = &ended;
+    let (Ended::Turn(agent, _)
+    | Ended::Move(agent)
+    | Ended::Returned(agent, _)
+    | Ended::Restored(agent)) = &ended;
     // A start that failed ends here too: its machine never loads.
     state.hub.restart_pace.loaded(*agent);
     inbox::always_on::release_after_turn(&state.hub, *agent);
     // A turn, wake or reconnect may have found a machine refused for good.
-    let home = match state.cloud.hub() {
-        Some(hub) => Box::pin(super::local_fallback::brought_home(state, &hub)).await,
-        None => HashSet::new(),
-    };
-    if let Ended::Turn(agent, _) = &ended {
+    if let Some(hub) = state.cloud.hub() {
+        Box::pin(super::local_fallback::brought_home(state, &hub)).await;
+    }
+    if let Ended::Turn(agent, outcome) = &ended {
         let agent = *agent;
+        // A followed turn cut short can have no outcome. Release its busy
+        // mark before the continuation notice tries to start more work.
+        lock(&state.hub.cloud_turns).remove(&agent);
         let prompt = state.cloud.shared.turn_prompts.lock().remove(&agent);
         if state.cloud.shared.fallback_turns.lock().remove(&agent) {
+            let needs_resume = outcome.is_some();
             state.cloud.free(ended);
-            lock(&state.hub.cloud_turns).remove(&agent);
-            requeue_unseen(state, agent, None);
-            if let Some(prompt) = prompt.filter(|_| home.contains(&agent)) {
-                // Its machine was refused before the turn began.
-                state.queued.push_front(
-                    agent,
-                    Work::Prompt {
-                        prompt,
-                        shown: true,
-                    },
-                );
-                crate::event_loop::start_next(state, agent).await;
-                return;
-            }
-            let prompt = inbox::resume_prompt_for(state, agent, true);
-            crate::event_loop::delivery::deliver(
-                state,
-                agent,
-                crate::event_loop::steering::SteerSource::Harness,
-                prompt,
-                false,
-            )
-            .await;
+            resume_fallback(state, agent, prompt, needs_resume).await;
             return;
         }
     }
@@ -59,10 +43,50 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
     settle_ended(state, ended).await;
 }
 
+/// Settle the turn whose machine was lost, even when a different agent's
+/// completion processed the refusal. A Stop still wins over a replay.
+async fn resume_fallback(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    prompt: Option<Prompt>,
+    needs_resume: bool,
+) {
+    requeue_unseen(state, agent, None);
+    if state.hub.inbox.take_interrupted(agent) || state.hub.inbox.is_stopped(agent) {
+        state.hub.inbox.park(agent);
+    } else if let Some(prompt) = prompt {
+        state.queued.push_front(
+            agent,
+            Work::Prompt {
+                prompt,
+                shown: true,
+            },
+        );
+    } else if needs_resume {
+        // A cut-short follow sent its own continuation. A /new has no
+        // prompt to resume. Only an interrupted handback needs this.
+        let prompt = inbox::resume_prompt_for(state, agent, true);
+        crate::event_loop::delivery::deliver(
+            state,
+            agent,
+            crate::event_loop::steering::SteerSource::Harness,
+            prompt,
+            false,
+        )
+        .await;
+        return;
+    }
+    crate::event_loop::start_next(state, agent).await;
+}
+
 /// [`handle_ended`] of a turn or a move.
 async fn settle_ended(state: &mut LoopState<'_>, ended: Ended) {
     let turn_ended = matches!(ended, Ended::Turn(..));
+    let returned = matches!(&ended, Ended::Returned(_, owner) if *owner == owners::current(state));
     let (agent, outcome) = state.cloud.free(ended);
+    if returned {
+        super::hub_switch::to_local(state, agent);
+    }
     if turn_ended {
         requeue_unseen(state, agent, outcome.as_ref());
         let why = crate::event_loop::checkpoints::Why::TurnEnd;
@@ -75,7 +99,6 @@ async fn settle_ended(state: &mut LoopState<'_>, ended: Ended) {
     }
     let interrupted = turn_ended && state.hub.inbox.take_interrupted(agent);
     if let Some(outcome) = outcome {
-        lock(&state.hub.cloud_turns).remove(&agent);
         let ok = outcome.failure.is_none();
         if !interrupted && held(state, agent, outcome.failure.as_deref()).await {
             agents::send_agent_list(state).await;
@@ -87,12 +110,7 @@ async fn settle_ended(state: &mut LoopState<'_>, ended: Ended) {
             crate::event_loop::recover::model_worked(state, agent).await;
         }
         let messages = outcome.messages.as_deref().unwrap_or_default();
-        crate::event_loop::workflows::cloud_turn_ended(
-            state,
-            agent,
-            outcome.failure.as_deref(),
-            messages,
-        );
+        workflows::cloud_turn_ended(state, agent, outcome.failure.as_deref(), messages);
         let waits = crate::event_loop::factory::hooks::after_cloud_turn(
             state,
             agent,

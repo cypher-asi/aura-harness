@@ -376,6 +376,7 @@ async fn followed(
         .unwrap()
         .unwrap();
     crate::event_loop::cloud::handle_ended(&mut state, end).await;
+    assert!(!state.hub.is_working(member), "the followed turn has ended");
     let mut sent = Vec::new();
     while let Ok(notice) = notices.try_recv() {
         sent.push(notice);

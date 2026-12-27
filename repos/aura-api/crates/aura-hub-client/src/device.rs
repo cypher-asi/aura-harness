@@ -1,6 +1,8 @@
 //! [`DeviceApi`]: a device of the user setting up and ending a hub's
 //! access, with the user's own ZID token.
 
+mod orchestration;
+
 use crate::{answer, http, transport, trimmed, HubApiError, Jwk};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -218,9 +220,12 @@ impl DeviceApi {
     /// # Errors
     /// [`HubApiError::Refused`] when it is revoked or expired.
     pub async fn extend(&self, zid: &str, hub_id: &str) -> Result<GrantView, HubApiError> {
+        grant_of(&self.extend_answer(zid, hub_id).await?)
+    }
+
+    async fn extend_answer(&self, zid: &str, hub_id: &str) -> Result<Value, HubApiError> {
         let path = format!("/v1/hub/grants/{hub_id}/extend");
-        let answer = self.call(zid, Method::POST, &path, None).await?;
-        grant_of(&answer)
+        self.call(zid, Method::POST, &path, None).await
     }
 
     /// Revoke the grant of `hub_id`: aura-api refuses the hub within a

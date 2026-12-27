@@ -176,6 +176,15 @@ async fn expired_lease(store: &dyn LaunchStore, id: Uuid, next: &Launch) {
         .await
         .unwrap()
         .expect("expired, so free");
+    let mut replacement = later.clone();
+    replacement.instance = Some("instance-2".into());
+    assert!(
+        !store
+            .swap(Phase::Boot, "b", 41_000, &replacement)
+            .await
+            .unwrap(),
+        "even the current lease owner cannot replace a recorded instance"
+    );
     assert!(store.swap(Phase::Boot, "b", 41_000, &later).await.unwrap());
     let now = store.get(id).await.unwrap().unwrap();
     assert_eq!(
@@ -185,6 +194,15 @@ async fn expired_lease(store: &dyn LaunchStore, id: Uuid, next: &Launch) {
     );
     assert_eq!(now.phase, Phase::Node);
     store.release_lease(id, "b").await.unwrap();
+    // A sweeper selected the old row before the last owner did work.
+    assert!(
+        store
+            .lease_if_idle(id, "sweep", 80_000, 110_000, Some(70_000))
+            .await
+            .unwrap()
+            .is_none(),
+        "new activity invalidated the sweep"
+    );
     store
         .lease(id, "c", 42_000, 72_000)
         .await

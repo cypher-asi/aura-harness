@@ -8,45 +8,70 @@ running desktop, hub process or queue runner. Matching node and hub build
 hashes establish agreement, not the source revision. Verify each separately
 against trusted release provenance before lifting the hold.
 
-## Exposure
+The [orchestration plan](../../../docs/cloud-orchestration.md) covers
+the grant requested during Cloud activation and the checks for a disconnected desktop. The
+guest's 20-minute timer rotates GitHub access. It does not extend the
+seven-day installation receipt. An expired receipt blocks the link.
 
-The supervisor predates the managed client. In `factory/runner/supervisor.rs`
-a stalled queue can trigger two recycles and then replacement after lease
-expiry or absence. A build mismatch can trigger drain and automatic upgrade
-between jobs. Previously `hub/queue_runner/replace.rs` destroyed the old VM
-before creating the next under the same name. The name is also the lease
-identity. A failed start could therefore lose both the runner and its cache.
-Revision `6e9103b6` removed local launch authority but did not remove the
-old supervisor. An older process does not acquire guards just because Git
-merged them. Existing idle policies, provider-side hibernation, explicit
-operator actions, initial connection after restart and external updater
-policies remain outside the monitor guard. Do not rely on a manual promise
-not to replace as a substitute for checking those policies.
+## Current monitor behavior
 
-The guarded monitor retains its link and skips automatic drain, rollback,
-upgrade, recycle, replacement and unhealthy linked restart. It keeps polling;
-a stuck queue may deliberately remain stuck. Legacy same-name replacement
-returns an error before any provider call. The managed API independently
-rejects queue-slot destroy and hibernate even for a fresh enrolled owner.
-There is no client-supplied readiness override. This is containment, not a
-successful migration or a live hold on older processes.
+The monitor either polls its linked runner or looks for a verified incumbent.
+It has no upgrade, drain, rollback, recycle or replacement path. A stalled or
+unreachable incumbent keeps its link. The monitor leaves old retry counters
+alone and retries verification within two minutes of a failed attempt, even
+when the local journal is empty. Attaching a cloud connection wakes pending
+queues. A stopped queue stays stopped.
 
-## Decision: managed reconnect is not a start
+A cloud hub discovers GitHub repositories from checked-out channel folders at
+startup and on channel open. It requires a signed hub grant. A scoped GitHub
+read grant verifies the repository name and immutable ID before the first pin
+is saved. Every later read must match the pin. Git receives the short-lived
+token through its child environment and reads a clean HTTPS URL. The cloud
+hub never inherits the desktop's local placement choice or Git credentials.
 
-EXP229 found that the old start path requested an unsupported base snapshot
-before claim. Managed hubs now branch before that request. A missing pin,
-missing or ambiguous incumbent, expired grant, unavailable API, or failed
-lease read means wait. Do not claim, wake, resize, bootstrap, retarget,
-clone, recycle, replace, restart, change ownership or open the local gate.
-A stop or an existing link wins. This neither recovers an absent runner nor
-changes an already running controller. Explicit operator actions remain
-outside this recovery mechanism.
+Only an existing managed candidate with matching repository, target, process
+and live Git lease may be followed. The follower mirrors pages, holds and
+finishes, reads logs and retries queued pushes. It cannot start a processor,
+change a pause, stage a candidate, release the lease, retarget the runner or
+transfer ownership. Missing evidence leaves the queue waiting. The runner
+continues to own intake, checks, batching and landing. The follower opens
+a journal without desktop GitHub discovery. Replaying a known commit or
+receiving an old page with the same queue ID preserves a newer waiting
+commit. A refusal on one branch does not prevent independent submissions.
+
+### Publishing branches from managed agents
+
+A managed workspace receives committed history and no Git credentials.
+The hub records the GitHub name at placement. A ship request must still
+match the agent's branch and placement owner. The hub verifies the bundle,
+checks the pinned repository ID through a fresh member grant and reuses
+the ordinary branch relay, including protected targets and divergence
+checks. Both fetch and push must resolve to one clean GitHub HTTPS URL.
+The agent receives the publication result only. A member grant cannot be
+substituted for the runner's landing credential.
+
+A placement made before the hub recorded its repository cannot publish
+through this path. Preserve its work before any authorized re-placement.
+To verify on disposable infrastructure, start a fresh managed agent with a
+GitHub-linked project, ship its task branch, observe one runner entry and
+one checked landing, then revoke the grant and verify the next ship stops
+before publication.
+
+## Operational boundary
+
+Older controllers could trigger replacement after a stall or drain a runner
+for an automatic upgrade. Same-name replacement risked losing the owner and
+its cache. Revision `6e9103b6` removed local launch authority. Existing
+processes, external updaters, provider-side hibernation and explicit operator
+actions still require independent verification. The managed API also rejects
+queue-slot destroy and hibernate. A successful local test establishes no
+facts about a running controller or an absent runner.
 
 ### Explicit candidate transfer is separate from incumbent recovery
 
 The managed desktop switch has a separate, operator-enrolled path described
 in `repos/aura-api/README.md` under “Managed queue candidates”. Only a user
-switch can prepare a distinct runner; reconnect and the supervisor never do.
+switch can prepare a distinct runner; the monitor never does.
 On disposable infrastructure, verify that a stopped, missing or mismatched
 candidate leaves the local queue unchanged. Check that manual pause and
 waiting heads survive staging and that the candidate cannot take a free or
@@ -179,7 +204,10 @@ observations are not attestation from a running candidate. Exercise the
 explicit switch separately on a disposable enrolled slot. A managed agent
 claim cannot authorize queue writes.
 
-Recheck `failed_replacement_preserves_the_original_runner_without_provider_calls`
+The [orchestration check](../../../scripts/check-cloud-orchestration.sh)
+covers the queue replay and stale page cases. It also runs
+`failed_replacement_preserves_the_original_runner_without_provider_calls`
 in `aura-engine-cloud`, `recovery_is_held_without_consuming_a_retry` in
-`aura-app`, and `cloud_hub::fleet` in the API integration suite. None identifies
-the production supervisor. Keep the hold until the evidence above is available.
+`aura-app`, and `cloud_hub::fleet` in the API integration suite when
+loopback is available. None identifies the production supervisor. Keep
+the hold until the evidence above is available.

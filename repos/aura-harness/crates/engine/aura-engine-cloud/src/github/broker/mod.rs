@@ -209,6 +209,12 @@ impl ApiRepoTokens {
             .await
             .map_err(|err| self.refusal(err, Some(repo)))?;
         let (workflows, statuses) = (minted.workflows, minted.statuses);
+        if access != BrokerAccess::Land && (workflows || statuses) {
+            return Err(GithubError::InvalidResponse {
+                op: "mint",
+                message: "GitHub grant exceeds requested permissions".into(),
+            });
+        }
         let token = grant(repo, id, minted)?;
         tracing::info!(
             repo = %token.canonical,

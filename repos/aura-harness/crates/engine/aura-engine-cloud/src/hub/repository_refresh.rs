@@ -105,6 +105,9 @@ impl CloudHub {
         candidate: &RepoRef,
         claimed_id: Option<u64>,
     ) -> CloudResult<RepoBinding> {
+        if self.grant_backed() {
+            return Err(refused("a cloud hub cannot retarget a managed placement"));
+        }
         let _one = self.repository_refresh.lock().await;
         let machines = self.machines_of_repo(original)?;
         let binding = self

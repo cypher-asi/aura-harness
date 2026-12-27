@@ -1,5 +1,5 @@
 //! An agent the saved placements put on a cloud machine, while the cloud
-//! hub is down: its work never runs here; it fails in red and says why.
+//! hub is down. The desktop reports failure. A cloud hub keeps the work.
 
 use super::inbox::{assign_footer, channel_with_member, code};
 use super::*;
@@ -74,6 +74,38 @@ async fn a_cloud_agents_work_while_the_hub_is_down_fails_instead_of_running_here
     // A message typed into its chat doesn't run here either.
     handle_ui_event(&mut state, message(member, "hello there", true), &links).await;
     assert!(!state.hub.is_working(member));
+}
+
+#[tokio::test]
+async fn a_cloud_hub_keeps_an_existing_machines_assignment_until_reconnected() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    fixture.hub.set_hub_mode(crate::hub_mode::HubMode::Cloud);
+    fixture.hub.inbox.cloud_check.set(|| None);
+    let member = fixture.second;
+    let home = TempDir::new().unwrap();
+    save_placement(home.path(), member);
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    state.cloud.read_saved_from(home.path());
+    assign_footer(&fixture, coordinator, &code(&fixture, member)).await;
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+    assert!(state.hub.recovery.manual_start_wait(member));
+    assert_eq!(state.hub.inbox.owed_by(member), 1);
+    assert_eq!(state.queued.len(member), 1);
+
+    // Retry before access is restored must still reconnect to the same
+    // machine, even without a local project from which to start a new one.
+    subagents::lock(&state.hub.hidden_members).insert(member);
+    handle_ui_event(&mut state, UiEvent::RetryAgent(member.to_hex()), &links).await;
+    assert!(state.hub.recovery.manual_start_wait(member));
+    assert_eq!(state.hub.inbox.owed_by(member), 1);
+    assert_eq!(state.queued.len(member), 1);
+    assert!(notices.try_recv().is_err());
+    assert!(!state.hub.is_running(member));
+    assert!(!state.cloud.is_moving(member));
 }
 
 #[tokio::test]

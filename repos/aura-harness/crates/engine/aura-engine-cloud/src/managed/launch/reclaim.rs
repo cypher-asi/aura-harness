@@ -18,15 +18,13 @@
 //!   API did not confirm is simply never used.
 
 use aura_config::BoxdToken;
-use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
-use aura_launch::wire::{ClaimRequest, LaunchView, NodeToken, LAUNCH_PROTOCOL};
+use aura_core_protocol::cloud::NodeClaimed;
+use aura_launch::wire::{ClaimRequest, NodeToken, LAUNCH_PROTOCOL};
 
-use super::super::bootstrap::is_slot_domain;
 use super::super::{CloudResult, MachineInfo, ManagedProvider};
 use super::request::Call;
-use super::{fleet_token, random_bytes};
-use crate::build_cache::is_build_id;
-use crate::machine_env::NODE_PORT;
+use super::{fleet_token, random_bytes, receipt};
+use crate::build_cache::is_sha256;
 use crate::names::LABEL_AGENT;
 use crate::CloudError;
 
@@ -50,53 +48,36 @@ impl ManagedProvider {
         machine: &MachineInfo,
         agent: &str,
     ) -> CloudResult<(BoxdToken, NodeClaimed)> {
-        if !self.capabilities().await.is_ok_and(|api| api.claim) {
+        if !self.capabilities().await?.is_some_and(|api| api.claim) {
             return Err(refused(
                 "the Aura API does not renew a cloud node's claim yet, so this app can't reach \
                  the machine again; it needs the API update that serves it",
             ));
         }
+        let generation = machine
+            .labels
+            .get("aura.generation")
+            .filter(|value| is_sha256(value))
+            .ok_or_else(|| {
+                CloudError::UnconfirmedBootstrap("missing the allocation generation".into())
+            })?;
         let token = NodeToken::from_bytes(random_bytes());
         let request = ClaimRequest {
             protocol: LAUNCH_PROTOCOL,
             agent: agent.to_owned(),
+            expected_generation: Some(generation.clone()),
             node_token: token.clone(),
         };
         tracing::info!(operation = "claim", machine = %machine.name, "asking the Aura API to claim the node again");
         let view = self.launch_call(Call::Claim, &request).await?;
-        let claimed = confirmed(&view, machine, agent)?;
-        Ok((fleet_token(&token), claimed))
+        // The server checks the actual VM is running. Its launch record
+        // may still say sleeping after a wake by a restarted hub.
+        let confirmed = receipt::bound(&view, machine)?;
+        if confirmed.labels.get(LABEL_AGENT).map(String::as_str) != Some(agent) {
+            return Err(CloudError::UnconfirmedBootstrap(
+                "returned a claim for another agent".into(),
+            ));
+        }
+        Ok((fleet_token(&token), receipt::claim(confirmed)?))
     }
-}
-
-/// What the node answered, when `view` is the launch of `machine` for
-/// `agent` at the domain the hub knows it by. The view's status is not
-/// read: the API claims only a running machine, and a launch recorded
-/// asleep whose machine was woken without it still reads as asleep.
-fn confirmed(view: &LaunchView, machine: &MachineInfo, agent: &str) -> CloudResult<NodeClaimed> {
-    let unconfirmed =
-        || CloudError::UnconfirmedBootstrap("returned a claim for another machine".into());
-    let theirs = view.machine.as_ref().ok_or_else(unconfirmed)?;
-    let node = theirs.node.as_ref().ok_or_else(unconfirmed)?;
-    let domain = theirs.domain.as_deref().unwrap_or_default();
-    let ok = theirs.name == machine.name
-        && domain == machine.domain
-        && is_slot_domain(domain, &machine.name)
-        && theirs.labels.get(LABEL_AGENT).map(String::as_str) == Some(agent)
-        && node.node_id == machine.name
-        && node.port == NODE_PORT
-        && node.protocol == NODE_PROTOCOL
-        && is_build_id(&node.build);
-    if !ok {
-        return Err(unconfirmed());
-    }
-    Ok(NodeClaimed {
-        node_id: node.node_id.clone(),
-        port: node.port,
-        sealed: 0,
-        protocol: node.protocol,
-        tools: node.tools.clone(),
-        build: Some(node.build.clone()),
-        features: node.features.clone(),
-    })
 }

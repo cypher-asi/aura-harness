@@ -86,6 +86,9 @@ async fn request_move(
 ) -> Result<String, String> {
     let hex = member.to_hex();
     crate::event_loop::coordinator_view::members::check_move_member(&state.hub, by, member).await?;
+    if destination == PlacementView::Local && state.hub.is_cloud_hub() {
+        return Err(crate::hub_mode::RUNS_NO_AGENTS.into());
+    }
     if state.hub.is_working(member) || state.cloud.is_running(member) {
         return Err("it is working; stop it or wait before moving it".into());
     }

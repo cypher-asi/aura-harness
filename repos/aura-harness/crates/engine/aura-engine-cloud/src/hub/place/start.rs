@@ -51,6 +51,7 @@ impl CloudHub {
             other => other,
         });
         boot.plan(&stages);
+        let relay = self.relay_origin(&request.project_dir).await;
         let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
         let view = self
             .provision_start(prepared.provision.clone(), boot, claim)
@@ -75,13 +76,23 @@ impl CloudHub {
             &request,
             &view,
             prepared.branch.clone(),
-            prepared.github.repo.clone(),
+            relay.or(prepared.github.repo),
         );
         if let Err(err) = self.commit_placement(&hex, &placed, &view, owner_tag) {
             self.rollback_start(&view, "placement commit failed").await;
             return Err(err);
         }
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    // Only the hub keeps this name. A managed workspace still receives
+    // neither a remote nor credentials. Never take the name from a push.
+    async fn relay_origin(&self, project: &std::path::Path) -> Option<RepoRef> {
+        if !self.grant_backed() {
+            return None;
+        }
+        let slug = aura_exec_merge_queue::forge::origin_slug(project).await?;
+        RepoRef::from_full_name(&slug.to_string())
     }
 
     async fn seed_start(

@@ -23,7 +23,7 @@ pub(super) async fn activate() -> anyhow::Result<()> {
     println!("Making or refreshing your cloud hub in Aura's boxd account; a new one takes a few minutes.");
     let on_line = |line: String| println!("- {line}");
     let made = switch.make(&on_line).await.map_err(|why| {
-        anyhow::anyhow!("your cloud hub wasn't made: {why}. Run this again to retry")
+        anyhow::anyhow!("Cloud activation failed. {why}. Run this again to retry")
     })?;
     println!("{}", made.describe());
     Ok(())

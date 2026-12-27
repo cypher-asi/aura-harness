@@ -12,7 +12,7 @@ use super::{
     duration_millis_u64, push_backoff_for_attempt, stderr_looks_remote_exhausted,
     stderr_looks_transient, stderr_looks_unauthorized, workflow,
 };
-use crate::git_tool::executor::run_git_expect_ok;
+use crate::git_tool::executor::network;
 use crate::git_tool::{GitToolError, PushPolicy};
 
 /// A `git push` run until it lands or fails for good.
@@ -35,12 +35,13 @@ impl RetriedPush<'_> {
         &self,
         workspace: &Path,
         args: &[&str],
+        grant: Option<&crate::git_tool::relay::GithubGrant>,
     ) -> Result<u32, GitToolError> {
         let timeout = self.policy.per_attempt_timeout;
         let attempts = self.policy.attempts.max(1);
         let mut last_err: Option<GitToolError> = None;
         for attempt in 0..attempts {
-            let Err(err) = run_git_expect_ok(workspace, "push", args, timeout, "push").await else {
+            let Err(err) = network(workspace, "push", args, timeout, grant).await else {
                 return Ok(attempt + 1);
             };
             let failed = FailedAttempt {

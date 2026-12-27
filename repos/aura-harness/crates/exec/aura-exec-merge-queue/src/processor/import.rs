@@ -70,11 +70,30 @@ impl MergeQueue {
         owner: &str,
         hold: Option<Hold>,
     ) -> Result<Vec<EntryId>, QueueError> {
+        self.mirror_with_pause(entries, owner, hold, None).await
+    }
+
+    /// A follower observes the runner's manual pause in the same journal
+    /// transaction. A desktop controller retains its own pause authority.
+    pub(crate) async fn mirror_with_pause(
+        &self,
+        entries: Vec<MergeEntry>,
+        owner: &str,
+        hold: Option<Hold>,
+        follow: Option<&Option<crate::Paused>>,
+    ) -> Result<Vec<EntryId>, QueueError> {
+        let follow = follow.cloned();
         let owner = owner.to_string();
         let theirs = hold.clone();
         let imported = self
             .change(move |state| {
                 let mut imported = state.mirror(entries, &owner, Utc::now());
+                if let Some(paused) = follow {
+                    if paused != state.paused {
+                        state.paused = paused;
+                        imported.changed += 1;
+                    }
+                }
                 if state.mirror_broken(theirs.as_ref()) {
                     imported.changed += 1;
                 }

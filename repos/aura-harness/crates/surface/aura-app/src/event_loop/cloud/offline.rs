@@ -5,9 +5,8 @@
 //! An agent the saved placements put on a cloud machine never runs on
 //! this computer because the hub isn't connected: without the hub it only
 //! looks local ([`CloudState::is_cloud`] needs a hub). Its work first
-//! connects the hub. When that fails, the work is turned away: the agent
-//! fails in red, its chat says why, and what it owed is given up with
-//! the reason.
+//! connects the hub. If that fails, a cloud hub holds the assignment for
+//! an explicit retry. A desktop reports the refusal to the sender.
 
 use super::submit::refused;
 use super::*;
@@ -24,10 +23,16 @@ impl CloudState {
     /// cloud machine runs it, and while the hub is down the saved
     /// placements don't put it on one either.
     pub(in crate::event_loop) async fn runs_here(&self, agent: AgentId) -> bool {
-        if self.is_moving(agent) || self.machine_of(agent).is_some() {
+        if self.is_moving(agent) || self.is_running(agent) || self.machine_of(agent).is_some() {
             return false;
         }
-        self.hub().is_some() || !self.saved_on_cloud(agent).await
+        !self.needs_connection(agent).await
+    }
+
+    /// Check the saved machine before treating a submission or manual
+    /// retry as a request to place an unassigned member.
+    pub(super) async fn needs_connection(&self, agent: AgentId) -> bool {
+        self.hub().is_none() && self.saved_on_cloud(agent).await
     }
 
     /// Whether the placements saved here put `agent` on a cloud machine.
@@ -56,19 +61,18 @@ pub(super) async fn load_saved(state: &LoopState<'_>) {
     }
 }
 
-/// Before work for `agent` is placed: when the hub is down but the saved
-/// placements put `agent` on a cloud machine, connect the hub first.
-/// Returns whether the work may go on (to the cloud, or here when the
-/// hub, now up, says the agent runs here); when it may not, the agent
-/// failed and the work is dropped.
-pub(super) async fn connect_for(state: &mut LoopState<'_>, agent: AgentId) -> bool {
-    if state.cloud.hub().is_some() || !state.cloud.saved_on_cloud(agent).await {
-        return true;
-    }
+/// Try to reconnect the saved placement. A cloud hub keeps the work even
+/// if it cannot begin the connection, until the user retries.
+pub(super) async fn reconnect(state: &mut LoopState<'_>, agent: AgentId) -> bool {
     info!(%agent, "A cloud agent's work came while the cloud is down; connecting first");
     let Err(why) = super::connection::begin_connection(state).await else {
         return true;
     };
+    if state.hub.claim_for_cloud(agent) {
+        lock(&state.hub.cloud_starts).remove(&agent);
+        super::member_start::hold_access(state, agent, why, None).await;
+        return false;
+    }
     let note = offline_note(&why);
     state.hub.status.fail(agent, &note);
     refused(state, agent, note).await;

@@ -9,6 +9,9 @@ mod node;
 mod provider;
 
 use super::agent_caller::AgentCaller;
+use super::cloud_hub::CloudHubError;
+use crate::error::ApiError;
+use crate::hub_auth::HubAuthError;
 use crate::state::AppState;
 use async_trait::async_trait;
 use aura_launch::env::{Clock, Entropy};
@@ -37,7 +40,7 @@ impl Backend for ApiBackend {
     async fn session(&self, parts: &mut Parts) -> Result<Session, LaunchFailure> {
         let agent = AgentCaller::from_request_parts(parts, &self.state)
             .await
-            .map_err(|_| messages::sign_in_required())?;
+            .map_err(|e| session_failure(&e))?;
         let hubs = self
             .state
             .cloud_hubs
@@ -84,6 +87,19 @@ impl Backend for ApiBackend {
 
     fn request_id(&self) -> String {
         hex::encode(SystemEntropy.bytes32().get(..16).unwrap_or_default())
+    }
+}
+
+// Preserve the launch wire and its 401 for missing authorization. Device
+// login is not a remedy for a delegated request or an unavailable store.
+fn session_failure(error: &CloudHubError) -> LaunchFailure {
+    match error {
+        CloudHubError::Api(ApiError::Hub(HubAuthError::Unavailable) | ApiError::Database(_))
+        | CloudHubError::SlotRefused
+        | CloudHubError::Unavailable
+        | CloudHubError::OrgShared(_) => messages::access_unavailable(),
+        CloudHubError::Api(ApiError::Hub(_)) => messages::hub_delegation_required(),
+        _ => messages::sign_in_required(),
     }
 }
 

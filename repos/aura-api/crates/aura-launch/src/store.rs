@@ -57,10 +57,21 @@ pub trait LaunchStore: Send + Sync {
         owner: &str,
         now_ms: i64,
         until_ms: i64,
+    ) -> Result<Option<Launch>, StoreError> {
+        self.lease_if_idle(id, owner, now_ms, until_ms, None).await
+    }
+    /// As [`Self::lease`], but atomically recheck last activity when sweeping.
+    async fn lease_if_idle(
+        &self,
+        id: Uuid,
+        owner: &str,
+        now_ms: i64,
+        until_ms: i64,
+        before_ms: Option<i64>,
     ) -> Result<Option<Launch>, StoreError>;
     /// Replace the launch with `next` if it is still in `expected` and
     /// `owner`'s lease holds at `now_ms`. Keeps the recorded instance when
-    /// `next` has none.
+    /// `next` has none and refuses a different instance once recorded.
     async fn swap(
         &self,
         expected: Phase,

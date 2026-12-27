@@ -69,11 +69,14 @@ On the wire:
   for every status. Two answers are about the request, not a phase: an
   unknown launch is 404 `LAUNCH_NOT_FOUND`, and a launch record the API
   could not read or write is 503 `SERVICE_NOT_READY` (`next: retry`).
-- **Transport failures become the same value on the client.** A timeout or
-  dropped connection while waiting on `advance` becomes
-  `{phase: <phase it waited on>, code: API_UNREACHABLE, next: retry}`. It
-  never implies the launch failed: the record is still there, and the next
-  advance reads it.
+- **An unanswered request can have taken effect.** The hub retries
+  an idempotent operation on its original launch with bounded backoff.
+  On exhaustion, it preserves the latest known failure and outstanding
+  cleanup. Otherwise it reports `API_UNREACHABLE` with the phase and
+  launch ID, when known. Unknown cleanup blocks automatic allocation.
+  A claim renewal is sent once because it changes the node's credential.
+  A lost wake reply permits one status read. Only a pending wake on the
+  original launch lets the client continue without another power request.
 - **Cleanup is part of the failure.** The headline is the original cause;
   `cleanup` says what was undone or what remains. Cleanup never replaces
   the cause with "uncertain".
@@ -86,7 +89,7 @@ On the wire:
 
 | Code | Phase | Next | Message says |
 |------|-------|------|--------------|
-| `SIGN_IN_REQUIRED` | authorize | sign_in | Sign in to ZID again; launches need a sign-in under 10 minutes old. |
+| `SIGN_IN_REQUIRED` | authorize | sign_in | Device spending needs a ZID sign-in under ten minutes old. Delegated requests identify the active hub and its required grant. |
 | `ACCESS_DENIED` | authorize | ask_admin | Which rule refused: no cloud VM slot grant and not a writer of the linked project; or no grant and no GitHub link. |
 | `ACCESS_UNAVAILABLE` | authorize | retry | The slot grants or GitHub could not be read to decide whether the account may launch. |
 | `SERVICE_NOT_READY` | preflight | contact_support or retry_after | The missing prerequisite: schema version, release, snapshot, boxd key reach. |
@@ -94,7 +97,7 @@ On the wire:
 | `MEMBER_ALREADY_PLACED` | reserve | none | The member already has VM `<name>`, and its state; wake it instead. |
 | `CAPACITY_EXHAUSTED` | reserve | contact_support | A user has no fixed number of slots, so only a legacy machine whose member cannot be read (or every ordinal taken) blocks placement; it names what occupies them. No grant adds room. |
 | `SLOT_CONTENDED` | reserve | retry | Another launch took the slot at the same moment. |
-| `SLOT_CONFLICT` | create, boot | contact_support | VM `<name>` exists at boxd but is not this launch's; it was not touched. |
+| `SLOT_CONFLICT` | create, boot, resume, claim or lifecycle | contact_support | VM `<name>` exists at boxd but is not this launch's; it was not touched. |
 | `PROVIDER_REFUSED` | create, any provider call | contact_support or ask_admin | The boxd operation and its status code name (e.g. GetVm PermissionDenied, quota). |
 | `PROVIDER_UNAVAILABLE` | any provider call | retry | The boxd operation that timed out or could not be reached. |
 | `BOOT_TIMEOUT` | boot | retry | The VM did not reach running in 5 minutes; last status seen. |

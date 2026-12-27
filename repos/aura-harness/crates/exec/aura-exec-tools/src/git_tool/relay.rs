@@ -4,9 +4,8 @@
 //! A managed cloud machine's workspace is seeded from a bundle: it has
 //! no remote and holds no credential, so `git_ship` there commits and
 //! pushes nothing ([`super::ship`]). The hub brings the branch's commits
-//! into the project's clone on the user's computer and calls
-//! [`publish_branch`], which pushes them with git's own credentials
-//! there.
+//! into the project's clone and calls [`publish_branch`] on a desktop,
+//! or [`GithubGrant::publish`] on a cloud hub.
 //!
 //! Invariants:
 //! - Only refs move: never the working tree, the index or the branch
@@ -29,7 +28,7 @@ use std::time::Duration;
 use tracing::{info, instrument};
 
 use super::branches::git_ok;
-use super::executor::spawn_git;
+use super::executor::{network, spawn_git};
 use super::push::{check_branch_name, remote_url, RetriedPush, REMOTE};
 use super::{check_not_protected, check_not_queue_target, GitToolError, PushPolicy};
 
@@ -50,6 +49,51 @@ pub enum Published {
     Replaced,
 }
 
+/// A single repository's member credential. The cloud hub verifies
+/// the immutable repository ID when obtaining the credential.
+pub struct GithubGrant {
+    /// The GitHub repository named by the grant.
+    pub repo: aura_exec_merge_queue::forge::RepoSlug,
+    /// A short-lived member token, never passed to the agent.
+    pub token: aura_exec_merge_queue::credentials::GitToken,
+}
+
+impl GithubGrant {
+    /// Publish an agent branch using a scoped GitHub credential.
+    ///
+    /// # Errors
+    /// As [`publish_branch`]. Also rejects a changed or ambiguous origin.
+    pub async fn publish(
+        &self,
+        repo: &Path,
+        branch: &str,
+        head: &str,
+        policy: PushPolicy,
+    ) -> Result<Published, GitToolError> {
+        publish(repo, branch, head, policy, Some(self)).await
+    }
+
+    pub(super) async fn verify_origin(&self, repo: &Path) -> Result<(), GitToolError> {
+        let expected = format!("https://github.com/{}", self.repo);
+        let invalid = || GitToolError::InvalidArg {
+            name: "origin",
+            reason: "fetch and push must use the verified GitHub HTTPS URL".into(),
+        };
+        for args in [
+            &["get-url", "--all", REMOTE][..],
+            &["get-url", "--push", "--all", REMOTE],
+        ] {
+            let url = git_ok(repo, "remote", args, LOCAL_TIMEOUT)
+                .await
+                .map_err(|_| invalid())?;
+            if url.strip_suffix(".git").unwrap_or(&url) != expected {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Make `origin`'s `branch` hold `head`, a commit `repo` already has.
 ///
 /// # Errors
@@ -65,6 +109,16 @@ pub async fn publish_branch(
     head: &str,
     policy: PushPolicy,
 ) -> Result<Published, GitToolError> {
+    publish(repo, branch, head, policy, None).await
+}
+
+async fn publish(
+    repo: &Path,
+    branch: &str,
+    head: &str,
+    policy: PushPolicy,
+    grant: Option<&GithubGrant>,
+) -> Result<Published, GitToolError> {
     check_branch_name(branch)?;
     check_not_protected(branch)?;
     check_commit(repo, head).await?;
@@ -72,7 +126,7 @@ pub async fn publish_branch(
     let remote = remote_url(repo, LOCAL_TIMEOUT).await?;
 
     let network = policy.per_attempt_timeout;
-    let lease = match fetch_tracking(repo, branch, network).await? {
+    let lease = match fetch_tracking(repo, branch, network, grant).await? {
         None => None,
         Some(there) if is_ancestor(repo, head, &there).await? => {
             info!(%head, "origin's branch holds the commit already");
@@ -80,7 +134,7 @@ pub async fn publish_branch(
         }
         Some(there) if is_ancestor(repo, &there, head).await? => None,
         Some(there) => {
-            refuse_work_of_others(repo, branch, head, &there, network).await?;
+            refuse_work_of_others(repo, branch, head, &there, network, grant).await?;
             Some(format!("--force-with-lease=refs/heads/{branch}:{there}"))
         }
     };
@@ -94,7 +148,7 @@ pub async fn publish_branch(
         policy,
         cloud: true,
     };
-    let attempt = push.run(repo, &args).await?;
+    let attempt = push.run(repo, &args, grant).await?;
     let replaced = lease.is_some();
     info!(%remote, %head, attempt, replaced, "published a cloud machine's branch");
     Ok(if replaced {
@@ -135,12 +189,13 @@ async fn fetch_tracking(
     repo: &Path,
     branch: &str,
     timeout: Duration,
+    grant: Option<&GithubGrant>,
 ) -> Result<Option<String>, GitToolError> {
     let tracking = format!("refs/remotes/{REMOTE}/{branch}");
     let spec = format!("+refs/heads/{branch}:{tracking}");
     let args = ["--no-tags", "--no-write-fetch-head", REMOTE, spec.as_str()];
-    match git_ok(repo, "fetch", &args, timeout).await {
-        Ok(_) => {}
+    match network(repo, "fetch", &args, timeout, grant).await {
+        Ok(()) => {}
         Err(GitToolError::NonZeroExit { stderr, .. })
             if stderr
                 .to_ascii_lowercase()
@@ -184,9 +239,10 @@ async fn refuse_work_of_others(
     head: &str,
     there: &str,
     network: Duration,
+    grant: Option<&GithubGrant>,
 ) -> Result<(), GitToolError> {
     let target = aura_exec_merge_queue::resolve_target(repo).await;
-    let landed = fetch_tracking(repo, &target, network)
+    let landed = fetch_tracking(repo, &target, network, grant)
         .await?
         .map(|_| format!("refs/remotes/{REMOTE}/{target}"));
     let limit = format!("--max-count={MAX_NAMED}");

@@ -121,3 +121,32 @@ async fn ten_sweeps_leave_a_sleeping_legacy_machine_as_it_was() {
     }
     assert!(f.provider.calls_of(Call::Start).is_empty());
 }
+
+#[tokio::test]
+async fn a_restarted_single_member_recovers_only_an_idle_unpublished_attempt() {
+    use crate::phases::tests::refused;
+    use crate::wire::{Code, NodeToken};
+    let f = Fixture::new();
+    let id = abandoned(&f, "lost", 'a').await;
+    let mut fresh = f.request("fresh", 'a');
+    fresh.node_token_hash = NodeToken::from_bytes([5; 32]).hash();
+    assert_eq!(
+        refused(f.start_with(&fresh).await).code,
+        Code::SlotContended
+    );
+    assert!(f.provider.calls_of(Call::Destroy).is_empty());
+    f.clock.advance_ms(2 * ABANDONED_MS);
+    let mut duplicate = fresh.clone();
+    duplicate.idempotency_key = "lost".into();
+    assert_eq!(
+        refused(f.start_with(&duplicate).await).code,
+        Code::NodeTokenMismatch
+    );
+    assert_eq!(f.launch(id).state, LaunchState::Pending);
+    let new = f.start_with(&fresh).await.unwrap();
+    assert_ne!(new.id, id);
+    assert_eq!(f.launch(id).state, LaunchState::Failed);
+    assert_eq!(f.launch(new.id).ordinal, 0);
+    assert_eq!(f.start_with(&fresh).await.unwrap().id, new.id);
+    assert_eq!(f.provider.calls_of(Call::Destroy).len(), 1);
+}

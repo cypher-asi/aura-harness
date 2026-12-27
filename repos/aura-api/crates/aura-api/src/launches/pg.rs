@@ -86,15 +86,16 @@ impl LaunchStore for PgLaunchStore {
         row.map(launch).transpose()
     }
 
-    async fn lease(
+    async fn lease_if_idle(
         &self,
         id: Uuid,
         owner: &str,
         now_ms: i64,
         until_ms: i64,
+        before_ms: Option<i64>,
     ) -> Result<Option<Launch>, StoreError> {
         let mut tx = self.tx("lease a launch").await?;
-        let row = aura_db::lease_launch(&mut tx, id, owner, now_ms, until_ms)
+        let row = aura_db::lease_launch_if_idle(&mut tx, id, owner, now_ms, until_ms, before_ms)
             .await
             .map_err(failed("lease a launch"))?;
         tx.commit().await.map_err(failed("lease a launch"))?;

@@ -276,9 +276,19 @@ fn a_real_process_group_is_read_from_proc() {
         .process_group(0)
         .spawn()
         .unwrap();
-    let group = procs::group(child.id()).unwrap();
+    // During exec, /proc can briefly report the spawning test thread's
+    // name. Wait for the fixture itself to be running before sampling it.
+    let comm = format!("/proc/{}/comm", child.id());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < deadline
+        && !std::fs::read_to_string(&comm).is_ok_and(|name| name.trim() == "sleep")
+    {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let group = procs::group(child.id());
     let _ = child.kill();
     let _ = child.wait();
+    let group = group.unwrap();
     let [sleep] = group.procs.as_slice() else {
         panic!("one process: {group:?}");
     };

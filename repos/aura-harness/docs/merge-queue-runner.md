@@ -4,86 +4,24 @@
 > a tree): [merge-queue-roadmap.md](merge-queue-roadmap.md). Why entries
 > fail and what to fix first: [merge-queue-reliability.md](merge-queue-reliability.md).
 
-The merge queue ([software-factory.md §4](../../../docs/software-factory.md#4-the-merge-queue))
-landed one entry at a time from inside the hub app on the user's machine.
-This document designs two changes and measures what they buy:
+## Current behavior
 
-1. **A queue runner**: an always-on aura node on one boxd machine per
-   repo that owns the queue (entries, landing, the queue file, a warm
-   cargo cache and its own GitHub access). The hub becomes its client.
-   It is the default for a repo on GitHub once a boxd key is set.
-2. **Batching**: several waiting entries tested as one combined merge,
-   landed together at exactly the tested commit, and split by bisection
-   when the combination fails. A repo turns it on in its config; by
-   default each entry is tested and landed on its own.
+A repository has one landing lease. The managed runner owns its queue,
+checks and GitHub writes. It can batch waiting entries, test the combined
+commit and bisect a failed batch. The default batch size is one.
 
-Neither changes the queue's guarantees. Above all, **the target only ever
-moves to a commit every check passed on**, and no entry is lost or landed
-twice.
+The desktop can request an explicit managed transfer. A cloud hub can
+follow an existing managed owner without a desktop key, previous local
+journal or new push. Both use `RunnerLink` to submit work, mirror the
+runner's page and reconcile results. Only the controller can change a
+manual hold. A cloud follower keeps local admission closed even if the
+incumbent becomes unreachable.
 
-Status:
-
-- Built: batching (`batch` in `.aura/merge-queue.toml`, default 1: one
-  entry at a time; this repo sets `batch = 4` since 2026-12-03, §7), the landing lease (`aura_exec_merge_queue::lease`), the runner
-  (`aura_exec_merge_queue::runner::QueueRunner`, served by a cloud node
-  at `/v1/queue/*`, called through `NodeClient` as a `RunnerApi`), the
-  hub's side of it (`runner::RunnerLink`: journal, mirror, fallback,
-  hand-back) and the runner machine (`aura_engine_cloud::queue_runner`:
-  provisioning, idle policy, cost), all tested against git on a bare
-  origin and the fake fleet provider.
-- The hub's wiring (`aura-app` `event_loop/factory/runner.rs`): for a
-  repo on GitHub with a boxd key set, unless `AURA_QUEUE_RUNNER=0`, the
-  hub starts the runner through its cloud hub as soon as that is up
-  (`CloudHub::start_queue_runner`: base snapshot, boxd's bot check off,
-  resize, its node started when it doesn't answer, the hub's build, a
-  claim by machine name, the clone), routes pushes through
-  `RunnerLink`, and mirrors the runner's queue with its finishes and
-  holds (`MergeQueue::mirror`). The user's machine builds, tests and
-  lands nothing while the runner is on: the hub's gate starts shut, and
-  its link has no fallback (`RunnerLink::without_fallback`), so a runner
-  that is starting, can't be reached or can't start keeps merges waiting
-  (§4). The PR scan runs on the lease holder (`QueueRunner::scan_github`
-  on the runner; the hub's scan is gated). Off, or for a repo without
-  GitHub or a boxd key, the hub runs the queue exactly as before.
-- A runner made, or woken from sleep, whose node runs another aura build
-  than the hub's cloud build gets the hub's before it starts, so it lands
-  with the merge queue the user runs. One found running may be landing,
-  so it keeps its build until no run is under way there: the app's
-  supervisor recycles it onto the hub's build at once when it is idle,
-  and drains a busy one first (`POST /v1/queue/drain`, the app's
-  `runner/update.rs`): it finishes the entry under test and starts no
-  other, and once it says it is drained the next poll recycles it. Each
-  ask holds it for 2 minutes (10 while its machine goes to sleep), so a
-  hub that goes away leaves a runner that goes on by itself. Each hub
-  build is tried once, so a hub restarted on a newer build upgrades the
-  runner at once; a build the runner still isn't on after its upgrade is
-  tried again every 6 hours. A node from before the drain call keeps its
-  build until it is idle. Just before its machine goes to sleep, the app
-  reads and mirrors the runner's queue once more
-  (`RunnerLink::mirror_last`), so the end of the run it just finished
-  reaches the hub and the agents rather than going down with the
-  machine. While that read or the hub's save fails, or a run is under
-  way there, the upgrade waits for a later poll (not counted as tried).
-  A drained runner that still shows an entry running couldn't save that
-  run's end (a full disk, 2026-12-08's q1457); no wait brings it, so it
-  is upgraded all the same and recovers the run after its restart.
-- Whether a runner is on the hub's build is unknown until the hub knows
-  its own: while the cloud build is being rebuilt, or the runner's build
-  adopted (§3, "Cloud build cache"), the file there is the one being
-  replaced, so no runner is called up to date against it. The hub logs
-  `outdated=unknown`, and the app asks again within a minute, however
-  idle the runner, until the hub's build is known.
-- The runner is a programmed agent's instance (`docs/programmed-agents.md`):
-  `merge-runner` in AGENTS, an instance per repo (`MRU1`) with its state,
-  machine, start and log. The HOST tab's MERGE QUEUE RUNNER row, named by
-  that code (state, size, the build its node runs and whether that is
-  this app's, cost per hour and today's estimated spend; §3, "Reading a
-  runner from outside"), and **Stop** on the instance (or
-  `/cloud stop-runner` for every repo): local eligibility opens immediately and
-  the choice survives restart. Release, queue import and hibernation are attempted
-  with a timeout in the background. The hub still waits for the remote lease;
-  see [cloud outages](cloud-outages.md). The QUEUE tab says
-  under the repo where merges land, or why they wait.
+See [Managed runner rollout hold](runner-handoff-hold.md) for the current
+verification rules and rollout restrictions. The [cloud orchestration
+plan](../../../docs/cloud-orchestration.md) covers disconnected operation.
+The original performance measurements, build distribution design and
+cost projections below are historical.
 
 ## 1. Where the time goes today
 
@@ -124,41 +62,28 @@ Three things stand out:
 ## 2. Design overview
 
 ```mermaid
-flowchart LR
-  subgraph Hub["Hub app (user's machine)"]
-    O[observe pushes] --> J[local journal<br/>merge-queue.json]
-    J --> C[runner client]
-    C --> T[Queue tab, agent notices]
-    J -. once stopped .-> LP[local Processor]
-  end
-  subgraph Runner["Queue runner (boxd machine)"]
-    API["/api/queue/*"] --> Q[MergeQueue + Processor]
-    Q --> W[worktree + warm CARGO_TARGET_DIR]
-  end
-  subgraph GitHub
-    M[refs/heads/main]
-    L[refs/aura-queue/lease]
-    PR[PRs]
-  end
-  C <-->|HTTPS, node token| API
-  Q -->|atomic push: main + lease| M
-  Q --> L
-  Q --> PR
-  LP -->|atomic push: main + lease| M
+flowchart TD
+  J[Hub journal] --> C[Runner client]
+  C -->|Submit branch and head| API[Managed queue relay]
+  API --> Q[Verified runner]
+  Q -->|Page and results| API
+  API -->|Mirror| J
+  J --> UI[Queue tab and notices]
+  Q --> W[Checks in a worktree]
+  W -->|Fenced atomic push| G[Git target and lease]
+  D[Explicit desktop switch] -->|After handback| LP[Desktop processor]
+  LP -->|Fenced atomic push| G
 ```
 
-The runner is the same `MergeQueue` and `Processor` the hub runs today,
-hosted in an aura node with a few queue routes. The hub keeps observing
-pushes, keeps a local copy of every entry it was given, forwards it to
-the runner, and shows the runner's state. Exactly one of them lands at a
-time: whoever holds the **lease** on the repo's remote.
+The runner hosts the same `MergeQueue` and `Processor` that an eligible
+desktop uses locally. The cloud hub has a journal and a client. The Git
+lease fences every landing, even during an explicit desktop switch.
 
 ## 3. The runner
 
-**Machine.** One boxd machine per repo, created by the existing fleet code
-from the project snapshot (a finished build and a running node). It is
-labelled `aura.role=queue-runner` so the agent idle sweep and orphan sweep
-leave it alone; its own idle policy is in §8.
+**Machine.** The production Aura API controls managed fleet provisioning.
+A hub following an enrolled runner uses the existing machine, process and
+queue. Opening a repository or losing contact never requests a new machine.
 
 **Repo and cache.** The runner works from a clone in its persistent disk
 (`/var/lib/aura/queue/<owner>/<repo>`), with the queue's work folder next
@@ -274,9 +199,8 @@ Choices made building it (I8 in `docs/cloud-isolation.md`):
   (aura-db's) no longer run in the queue; CI's
   workflows still do. A Postgres the node starts itself and hands the
   jail over a socket would bring them back.
-- **No unconfined fallback.** A jail that can't run holds the queue; the
-  upgrade probation (§3) rolls back a build whose jail fails three runs
-  in a row, and `AURA_QUEUE_JAIL=0` is the user's switch off.
+- **Jail failure.** A runner that cannot use its configured jail holds
+  the queue. The monitor neither rolls back the build nor changes confinement.
 - **One GitHub App, fenced by a status.** The runner's token and the
   agents' come from the same App, so GitHub sees one bot and a bypass
   list can't tell them apart. Only the runner's token has Commit
@@ -286,7 +210,9 @@ Choices made building it (I8 in `docs/cloud-isolation.md`):
 - **Per-owner secret names are left out**: every owner's agents get the
   same token, so separate names would change no one's reach.
 
-**API** (node routes, node token required, every call with a timeout):
+**Node API.** The routes below describe the node protocol. The managed
+relay grants a cloud follower only queue pages, log reads and entry
+submission. A node route listed here does not imply a hub grant for it.
 
 | Route | What it does |
 |---|---|
@@ -305,33 +231,21 @@ Choices made building it (I8 in `docs/cloud-isolation.md`):
 A runner's start (and the start half of a restart) ends within 60 s
 (`runner::START_LIMIT`, `QueueError::TimedOut`): the node holds the lock
 every queue route takes while it starts one, so a start stuck on a disk
-or a git that stopped answering would hang them all. The hub waits up to
-90 s for `start`, 2 minutes for `restart`, and 60 minutes for a whole
-start or recycle of the runner (`hub::queue_runner::START_TIMEOUT`: a
-base snapshot build and a cold clone), since the app awaits it in the
-loop that polls and supervises the runner.
+or a git that stopped answering would hang them all. This limit applies
+to the node's start route. The monitor reconnects to a running owner.
 
-On a runner machine the node is the systemd unit `aura-node.service`
-(`queue_runner/boot.rs`), installed and enabled by the hub before the
-machine's resize. Every boot (a reboot, a wake from hibernation) and
-every crash of the node starts it again, and it starts the runner from
-the spec it kept, with no hub: the queue resumes on its own. The unit
-restarts the node only after a failure, not after a clean stop; the
-hub's node stop and start go through `systemctl` when the unit is
-there, and through the background start on a machine without systemd.
+On installations with `aura-node.service`, the machine's own systemd
+watchdog can restart a failed node. The node can recover its saved spec
+and journal. A managed candidate still needs the matching active lease
+before it can land. A process restart invalidates the old process evidence.
+The hub never infers ownership from a VM name or a saved spec.
 
-The node is also the machine's watchdog on its runner
-(`handlers/cloud/queue_watchdog`): under systemd it pings the unit's
-watchdog every 20 s, and once a lease renewal (or claim) has waited
-6 minutes it stops the runner, keeping its spec and lease but charging
-the running entry one attempt (`QueueRunner::stop_for_trouble`), and exits
-with 75 so systemd starts it again and the runner resumes, well before
-the lease expires. A node wedged as a whole stops pinging and systemd
-kills it after 2 minutes.
-
-There is no separate event stream: the hub's mirror (§4) sees every
-entry finish in the page and its notices come from its own queue, as
-today.
+The node watchdog (`handlers/cloud/queue_watchdog`) pings systemd every
+20 s. After six minutes waiting on a lease operation it stops the runner
+through `QueueRunner::stop_for_trouble`, charges the interrupted attempt
+and exits with 75. This machine-local recovery is separate from the hub
+monitor. A page supplies queue state and finish notices even when the
+desktop has no live event stream.
 
 ### Reading a runner from outside
 
@@ -367,61 +281,24 @@ git fetch -q origin main && git rev-parse --short=12 origin/main
   (RUS362, `merge-queue-roadmap.md` §5 item 4). Both times later than
   a check began mean the check's reboot happened.
 
-None of these is secret: a public commit, a digest and two times. The
-app reads the same `/health` each time it links the hub's queue to a
-runner (a start or a recycle), logs it, and the HOST tab's MERGE QUEUE
-RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
-0cc721d3a1e4, not this app's 2e0123be9d98` while the runner is on
-another build than the hub's (the supervisor upgrades it, as Status at
-the top says); `build unknown` from a node that doesn't say.
+A build digest can help diagnose an older binary. It does not establish
+source provenance, authorize an upgrade or prove that this process owns
+the queue. Managed reconnect also verifies the repository, target, process
+and Git lease. See [the rollout hold](runner-handoff-hold.md).
 
-### Upgrade probation
+### Historical upgrade workflow
 
-An upgrade has no way back of its own: on 2026-12-08 zpay's runner took
-a build whose land step waited on GitHub suites that never report, and
-stalled 30 minutes on every entry, where the build before had landed
-q42 in 10 seconds. The app's supervisor now holds a new build to
-account (`runner/probation.rs`).
-
-- A runner is on probation from the poll that first finds its node on a
-  new build that is the hub's (an upgrade between entries, or a wake
-  that installed it), remembering the build it ran before, until a run
-  that started since lands. Probation and the build before are saved
-  with the supervisor's ladder.
-- Only the runner's runs that started on probation count (the hub's
-  record, with the runner's mirrored in), oldest first. A run in
-  trouble counts one: held because the runner can't run the checks, cut
-  off for stalling, at its time limit or for trouble on its machine, or
-  failed the same way (its reason with numbers and commits left out) as
-  a run of another branch. Trouble the runner's runs before probation
-  had too, back to their last landing, is the build before's as well and
-  starts the count again, as an entry's own failure does. Runs put back,
-  held for another reason or cut off by a restart don't count.
-- Three runs in a row in trouble, landing nothing, reject the build: the
-  supervisor logs a warning naming the rejected build and the build
-  before, writes `queue_runner_build_rejected` to the swarm journal, and
-  the runner's QUEUE tab line and MEMBERS row say so until the hub's
-  build changes. It asks the rollback (`runner/rollback.rs`,
-  `BuildRollback::roll_back`) to put the build before back on the
-  machine, and once that is done links the runner again. It doesn't
-  offer the rejected build to that runner again (no upgrade between
-  entries, not even after 6 hours) until the hub's cloud build is
-  another.
-- Every install of a build on a machine (an upgrade, or the hub's build
-  before a claim) keeps the one it replaces as
-  `/usr/local/bin/aura.previous`, unless the two are the same bytes. The
-  cloud hub's rollback (`HubRollback`, `CloudHub::roll_back_queue_runner`)
-  checks that `aura.previous` is there, isn't the build installed and
-  starts (`--help`), then stops the node, installs it over
-  `/usr/local/bin/aura` and starts the node again. Without one, the
-  runner keeps the rejected build, and the QUEUE tab line says why.
-- The hub never installs a rejected build on a runner again, put back
-  or not: a recycle or wake whose node runs another build keeps its own
-  until the hub's build is rebuilt. The hub forgets rejections when the
-  app restarts; the app tells it the one saved with the ladder again
-  when it starts polling the runner.
+On 2026-12-08 a build waited 30 minutes per entry for GitHub suites
+that never reported. The previous build had landed q42 in ten seconds.
+Older controllers counted failures after an upgrade and could drain,
+recycle or roll back machines. That supervisor and its persisted recovery
+sequence have been removed. Current monitors retain the incumbent and
+report a wait. Old recovery counters trigger no action.
 
 ### Cloud build cache
+
+This section records the original build distribution design. It grants no
+authority to install a build or change a managed runner during reconnect.
 
 A new cloud machine whose snapshot has an older aura than the hub's
 cloud build gets the hub's before its first claim. Uploaded from the
@@ -519,143 +396,76 @@ inside boxd's network, and new machines fetch theirs from it
 
 ## 4. The hub as a client
 
-With the runner on, the hub:
+The desktop controller and the cloud follower share `RunnerLink`.
+Only an explicit desktop action can change placement. An authorized
+cloud hub opens GitHub channel checkouts at startup and on channel open,
+including a checkout without a queue file or a pending push.
 
-1. **Journals every push first.** An observed push goes into the hub's
-   local `merge-queue.json` as today (status `queued`), and only then to
-   the runner. An entry the runner hasn't acknowledged is sent again on
-   the next poll. Enqueue is idempotent, so resending never makes a
-   second entry. The runner doesn't depend on it: every 30 s while it
-   holds the lease it lists the remote's `aura/*` branches and queues
-   each new head itself (`QueueRunner::intake_once`,
-   `merge-queue-roadmap.md` §2.1), so the hub's send only makes a push
-   reach it sooner.
-2. **Mirrors the runner.** It polls `page` and mirrors what it reads
-   into its local copy (`QueueState::mirror`): the runner's state wins,
-   so the entry it tests shows as testing, with its start time, marked
-   `tested_by` the runner's lease owner. The hub never recovers such a
-   run as its own; it puts it back to wait only once it lands itself.
-   One exception: a run whose head the target holds, which the runner
-   still reports as running on the next poll, the hub finishes as merged
-   itself (`MergeQueue::settle_landed_runs`), recorded with the commit
-   that brought the head onto the target and announced like any finish.
-   A runner that pushed its landing and then stopped before saving it
-   would otherwise leave the run testing on the hub for good, and every
-   entry behind it waiting (q824 on 2026-12-03). The check costs one
-   `ls-remote` per poll while a run is under test, and a fetch only when
-   the target moved.
-   A finish on the hub otherwise stays, but for the runner's word on two
-   things: a failed run of its own that it queued again, and a landing.
-   A push the runner reports merged shows merged on the hub, and is
-   announced as merged, whatever failure or cancel the hub's copy holds
-   for that head (`landed_there` in `state/mirror.rs`): it is on the
-   target. On 2026-12-08 q1444 landed on main while the hub still showed
-   it `failed, cancelled by coordinator`.
-   A branch left waiting twice keeps its newest push; the older entry
-   fails as superseded by it. The Queue tab, the agent notices and the
-   overlap warnings read that copy, so they behave the same whether the
-   runner or the hub lands, and each open entry says what it waits for
-   (`waits`): `being built and tested on the cloud runner`, `next, after
-   q15 finishes testing`, `waits behind q16 and 2 more`.
-3. **Takes the runner's names.** Only the runner hands out entry ids
-   (`merge-queue-roadmap.md` §2.2). It starts past every id main's
-   first-parent history names (merge subjects and `Aura-Queue-Entry:`
-   trailers, `runner/seed.rs`), so a runner on a fresh disk never gives
-   one twice, and every merge commit it makes names its entry in that
-   trailer. A push the hub sends takes the id the runner answers with
-   (`RunnerLink::forward`), so the agent hears the runner's number; one
-   queued while the runner was away waits under a provisional hub id,
-   and every mirror gives each entry the runner's (`QueueState::take_name`;
-   a waiting hub entry holding that id moves to a new one). So `q808` is
-   `q808` in the tab, in `queue_status`, in the runner's answers and on
-   main. Two exceptions remain, and in both the entry keeps the hub's
-   own number for good, so the two queues can number it one apart (the
-   runner's q1456 was the hub's q1457 on 2026-12-08). A hub entry that
-   finished under its provisional id before a mirror named it (cancelled
-   while the runner was away, say) is history and is never renamed
-   (`Naming::Fixed`); and a runner id that a running or finished hub
-   entry already holds isn't taken (`Naming::Clash`, logged as `A
-   mirrored entry keeps the hub's id`). The mirror and the hub's changes
-   by hand then find the entry by its branch and head, not its id.
-   Nothing is renumbered after the fact.
-4. **Doesn't land.** While the runner owns the queue the hub runs no
-   processor on it at all ([aura-in-the-cloud.md](aura-in-the-cloud.md)
-   P8): its queue is a view of the runner's. The processor starts the
-   first time the user lands merges here, and its lease is gated
-   (`RemoteLease::with_takeover_gate`), shut from the moment the queue
-   opens. The link has no fallback: a runner that misses polls, however
-   many, or can't start keeps merges waiting, its HOST row says
-   `unreachable: merges wait` or `can't start: merges wait`, and the hub
-   starts it again every 2 minutes. Only the user's stop opens the gate.
-   A lease left by an earlier run of the hub, before a restart, isn't
-   taken back while the gate is shut: a gated lease renews only one it
-   holds itself, in this process. It lets go of it instead, dated expired
-   (`lease/stale.rs`), so the runner takes it on its next poll rather
-   than waiting out the ttl and the skew (§12). The fallback that took
-   the lease after three missed polls (`FALLBACK_MISSES`) is gone (P8).
-5. **Supervises the runner** (`factory/runner/supervisor.rs`). After each
-   poll the app decides what the queue needs from facts the runner can't
-   misreport: the hub's own entries (when a run last started or ended,
-   how long entries wait), whether the node answered, and the landing
-   lease read from GitHub (once a minute, only while work waits). The
-   lease is the heartbeat: a runner that stopped renewing it stopped
-   working, whatever its polls say. Trouble is one of: the runner's lease
-   ran out; the node hasn't answered for 3 minutes; entries waited 5
-   minutes with nothing running; a run hasn't moved for 3 h 15 min (past
-   the runner's own 3-hour limit). A held queue, or one with nothing to
-   do, is never in trouble, and a node the hub can't reach is not while
-   the runner's lease is live: a runner that renews it lands, and the hub
-   links it again instead. In trouble, the app **recycles** the runner's
-   machine (`CloudHub::recycle_queue_runner`): it hibernates it, waits
-   until boxd says it sleeps, and starts it again as a woken runner,
-   which installs the hub's cloud build before the node starts. So
-   recovery never asks the stuck node for anything, and an old build is
-   replaced on the way. Each recycle gets 5 minutes to get going; after
-   two, the runner's machine is **replaced**: destroyed and made again
-   from the base snapshot under the same name
-   (`CloudHub::replace_queue_runner`), so the fresh runner is the same
-   lease owner and takes its lease back at once. A replacement needs the
-   lease read from GitHub to show the runner stopped (expired or gone),
-   and comes at most once an hour; without that proof merges wait, and
-   the ladder starts over an hour after its last recycle. The queue is
-   never handed back to this computer (P8). Any start or end of a run
-   starts the ladder over. A recycle whose machine never went to
-   sleep keeps the old link, so the hub goes on reading a runner that
-   goes on landing. While no runner is linked, the hub still settles
-   the mirrored runs the target holds. The ladder (recycles, when, the
-   last replacement) is saved next to the queue
-   (`merge-queue.runner.json`), with wall-clock times, so quitting or
-   restarting the app doesn't reset it; a ladder of a build from before
-   P8 that says the queue was handed back is read with that ignored, and
-   the queue goes back to the runner.
-   A runner on another build than the hub's is recycled onto it once per
-   hub build (and the ladder keeps which), again every 6 hours only when
-   that build didn't take. While the app recycles, the QUEUE line and the
-   runner's member row say what it found and what it does, and the IN
-   FLIGHT rows say what each waiting merge waits for.
-6. **Keeps changes by hand for a runner it can't reach.** A change to an
-   entry (cancel, requeue, prioritize, unpark) goes to the runner
-   first, found by its branch and head, and then to the hub's copy. A
-   runner that can't be reached (its machine asleep, or no runner linked
-   while it is recycled or the app starts) used to refuse the change, or,
-   with no link, see it made on the hub's copy alone. A hub-only cancel
-   was then never undone by the mirror, and the runner, waking with the
-   entry still queued, ran it (q1444 and q1448 on 2026-12-08). Now the
-   change is made on the hub's copy and kept in its queue file
-   (`unsent` in `merge-queue.json`, `state/unsent.rs`), so a restart of
-   the app keeps it too. The next poll the runner answers sends each
-   kept change, oldest first, before that poll's mirror
-   (`runner/link/unsent.rs`), and reads the runner's page again so the
-   mirror sees what it made of them. A cancel the runner refuses because
-   it already ran the entry, or started it, is undone on the hub, so the
-   hub shows what the runner did; a landing shows as merged. A hand-back
-   of the hub's whole queue carries every kept change, so the kept ones
-   are dropped then. While the hub holds the lease, a change is the hub's
-   alone, as before. A runner that wakes and starts an entry in the
-   moment before the hub's first poll still runs it: the hub then shows
-   that run, not the cancel.
+1. **Journal before submission.** A cloud agent's unpublished branch must
+   first reach `origin` through the verified placement and repository.
+   If publication fails or the placement disappears, the agent receives
+   an urgent notice and the queue receives no entry. The hub keeps a
+   published branch and head in `merge-queue.json` before sending them.
+   Each poll retries missing pushes. A refusal on one branch leaves the
+   error visible and still lets other branches through. A successful
+   page read alone cannot clear a submission error.
+2. **Mirror the runner's page.** The hub records entries, holds, claims,
+   recent runs and finishes. A run carries its runner owner in `tested_by`.
+   A duplicate branch and head cannot displace a newer waiting head.
+   If a runner starts or finishes the previous head during a disconnect,
+   its provisional queue number may also name the hub's next push.
+   `QueueState::mirror` matches the branch and head first and compares
+   push times separately from run progress. The next push survives the
+   mirror and a hub restart. If the runner reports a landing, that head
+   shows as merged even after a conflicting local cancel (q1444,
+   2026-12-08). A rerun of a previously failed runner entry also follows
+   the runner's page.
+
+   A desktop can additionally confirm a landing against the target
+   (`MergeQueue::settle_landed_runs`, introduced after q824 on
+   2026-12-03). A cloud follower learns the outcome from the verified
+   runner. It skips desktop Git scans and `gh` lookups.
+3. **Adopt the runner's entry IDs.** The runner seeds its next ID
+   from the target's first-parent history (`runner/seed.rs`). It names
+   entries in `Aura-Queue-Entry:` trailers. A hub push takes the ID in
+   the response. A disconnected hub assigns a provisional ID.
+   `QueueState::take_name` can move a waiting entry to free a name.
+   Running and finished entries keep their IDs. If the runner's number
+   is already in use, `Naming::Clash` records the discrepancy. The
+   runner's q1456, for example, appeared as q1457 on the hub on
+   2026-12-08. Reconcile these entries by branch and head.
+4. **Keep local landing closed.** A cloud hub opens
+   `MergeQueue::open_follower`. This journal cannot acquire a processor.
+   Unreachable, expired or unverified ownership leaves merges waiting.
+   A desktop's local processor requires eligible placement and a Git
+   lease. A failed poll never authorizes it to take over.
+5. **Observe or reconnect.** `factory/runner/monitor.rs` polls a linked
+   runner every 15 seconds while busy. A stalled or unreachable link
+   stays pinned to that runner. Without a link the monitor looks for
+   an incumbent on the authorized managed fleet. It retries verification
+   after two minutes even if the queue is empty. A cloud connection
+   wakes waiting monitors. An idle cloud follower also schedules its next
+   poll within two minutes to discover work submitted elsewhere. A
+   stopped queue stays stopped.
+
+   The cloud follower uses its signed grant and a repository-scoped Git
+   read token. Before installing a link it verifies the pinned repository,
+   target, running process, matching queue page and live Git lease at the
+   same epoch. A concurrent stop, target change or conflicting link blocks
+   installation. The monitor cannot stage a candidate, switch ownership,
+   drain, restart, upgrade or replace a runner.
+6. **Keep desktop controls separate.** A desktop controller can record
+   a manual change such as a cancel in `unsent` while disconnected. The
+   next successful poll sends those actions oldest first and refreshes
+   the page before mirroring. A runner that already started the entry can
+   refuse the cancel. The desktop then shows that run. A follower mirrors
+   the runner's manual pause and skips desktop actions, pause writes,
+   lease release and handback.
 
 ### Live feed and progress
+
+The live stream below is a desktop feature. A cloud follower polls pages
+and reads logs on demand. Its grant does not include the WebSocket.
 
 The QUEUE tab follows each run as it happens, the way an agent's chat
 shows its work, and shows a bar for every merge in flight.
@@ -694,9 +504,9 @@ Design choices, each one the user can revisit:
   status and count go out at most once a second.
 - **Pushed, not polled.** The runner's node serves its feed on
   `WS /v1/queue/live` (what it sent so far first, then each event; a
-  ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
-  its queue has entries waiting or running, so an idle runner can still
-  hibernate, and opens it again after 2 s, doubling to 60 s, when it
+  ping every 20 s). The desktop follows it (`RunnerLink::follow_live`)
+  while its queue has entries waiting or running. It opens the socket
+  again after 2 s, doubling to 60 s, when it
   drops. Each event goes into the hub's own feed under the hub's id (the runner's, once a mirror named it) for
   the entry. A step that begins or a run that ends wakes the hub's poll
   at once (`RunnerLink::poll_now`), so the tab's states follow within a
@@ -776,10 +586,9 @@ opening anything; and the run's whole output when that isn't enough.
   queue with a merge under test is published again every 30 s while
   nothing changes, so a run that went silent still turns stuck on
   screen.
-- **A recycled runner's feed.** The hub follows the feed of the link
-  it polls: a recycle, replacement or move links the runner anew, and
-  the feed is followed on the new link within 15 s, even while merges
-  keep the queue busy (`RunnerHook::follow_while_busy`). A feed that
+- **Following the active link.** The desktop follows the same link
+  it polls. After a switch it follows the new link within 15 s, even
+  while merges keep the queue busy (`RunnerHook::follow_while_busy`). A feed that
   can't be opened is logged as a warning once per streak. Before, the
   old link's dark feed was followed until the queue went idle, and a
   busy evening's runs all read silent (2026-12-11).
@@ -926,9 +735,8 @@ minutes (r302). Now the queue says why.
   but not this queue's to take (`standby`), the GitHub login refused, a
   drain, a step under way, nothing to start, or a failed step; with when
   it looked and since when it finds the same. It is memory only. The
-  runner sends its note on its page (`RunnerPage::claims`); a hub that
-  follows a runner shows the runner's, and its own again once it lands
-  itself (a hand-back, a fallback, a stop).
+  runner sends its note on its page (`RunnerPage::claims`); a follower
+  shows that note. The desktop shows its own note when it lands locally.
 - **What the entry next in line says.** While nothing runs, `waits`
   explains the head of the line from that note: `next in line, but the
   landing lease is held by hub:… until 10:20 UTC (since 10:02 UTC)`, `…
@@ -973,8 +781,7 @@ minutes (r302). Now the queue says why.
   entries wait or run, and the channel's coordinator gets a line in its
   chat, starting no turn, once per spell: `Merge queue: q1448 has been
   next in line for 6 min and no run started: <why>` once the line has
-  been idle 5 minutes (the supervisor recycles a runner at the same
-  time), and `Merge queue: q1447's land step went quiet: quiet 5 min,
+  been idle 5 minutes, and `Merge queue: q1447's land step went quiet: quiet 5 min,
   waiting 5 min on GitHub check cargo test on PR #889` once a run's step
   said nothing for 5 minutes, each per attempt and step.
 
@@ -1195,28 +1002,28 @@ the queue made is never merged; the agent's own head under it is
 
 ### Why no entry is lost
 
-Every entry is in the hub's journal before it reaches the runner, and in
-the runner's queue file once acknowledged. Each owner's queue file is
-replaced atomically and recovered at start (`QueueState::recover`). On a
-switch-over, the new owner starts from the union of both (§6).
+The hub saves its pushes before submission. The runner also journals
+entries that it discovers itself. Each side writes its queue atomically.
+A reconnect mirrors runner history and resends missing heads. An explicit
+transfer additionally requires the journal and ownership checks below.
 
 ## 6. Hand-off and fallback
 
 | Situation | What happens |
 |---|---|
-| Runner turned on | The hub finishes its running entry, releases the lease and calls `handoff` with its queue. The runner imports the entries it lacks, takes the lease and starts. |
-| Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
-| Runner unreachable, lease expired (4 min upgraded, 12 min legacy) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. Its supervisor recycles the runner twice, then replaces its machine (§4 item 5). Nothing lands here unless the user chooses it (P8). |
-| Runner back while the hub holds the lease (the user asked for the cloud again after landing here) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on (`LinkState::HandingBack` meanwhile). Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
-| Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. A user stop persists across app restart. Local eligibility opens before remote cleanup; a live remote lease still fences landing. See [cloud outages](cloud-outages.md). |
-| Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
-| The app recycles a runner | A start of the same spec only answers with the runner the node already runs, stuck or not, and a stuck node may not answer a restart (`POST /v1/queue/restart` is still served, but nothing relies on it). So a recycle works on the machine: hibernate, wait until asleep, wake with the hub's build installed, claim, start. The new runner takes its own lease back (same owner, kept on disk) and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. Two recycles that land nothing, with the lease run out, replace the machine with a fresh one under the same name; the queue is never handed back (P8). |
+| Desktop disconnects | The runner continues intake, checks and fenced landing while it holds the lease. An authorized cloud hub can follow it independently. |
+| Hub starts with an empty journal | It discovers the GitHub checkout and looks for the existing owner. No new push is required. |
+| Page or submission fails | The hub retains the link, reports the error and retries. Unacknowledged pushes stay in its journal. |
+| Lease expires or ownership cannot be verified | Merges wait. Expiry grants the follower no authority to claim the queue, start a VM or choose another process. |
+| Desktop requests a managed transfer | The explicit switch checks the enrolled candidate and stages the queue. It verifies the new epoch, process, page and Git lease before publishing a link. An uncertain transfer keeps local admission closed pending reconciliation. |
+| Desktop requests local placement | A linked managed runner must drain and acknowledge release. The desktop imports the final page and needs its own lease to land. A refusal leaves the managed link in place. See [cloud outages](cloud-outages.md). |
+| Runner lands before persisting the result | The runner checks the target during recovery. A desktop can independently confirm the landing. A cloud follower waits for runner evidence. |
 
-The one stale case: the runner failed an entry after the hub's last
-mirror, then became unreachable. The hub still has the entry as queued,
-so it runs it again. A real failure fails again (the agent may get a
-second notice, saying the same thing); a flaky one may now pass and land,
-tested. Nothing untested lands either way.
+Earlier controllers could recycle and replace a stalled VM, or switch to
+local landing after missed polls. Neither the old thresholds nor their
+saved counters are a recovery mechanism today. See [the rollout
+hold](runner-handoff-hold.md) for the operator checks after an uncertain
+transfer.
 
 ## 7. Batching
 
@@ -1702,7 +1509,10 @@ runner working on it has the change that added the key.** Builds since
 out, refusing only one that reads as a typo of a known key (at most two
 edits away, as `targte`), so later keys are safe to add.
 
-## 8. Cost
+## 8. Historical cost estimates
+
+These figures describe the original sizing study. They are not a current
+price quote or an idle policy.
 
 boxd bills active vCPU, memory in use and disk written, per second
 (`PriceRates::boxd_list`: €0.039 per active vCPU-hour, €0.012 per GiB-hour
@@ -1719,57 +1529,38 @@ much while testing and takes roughly twice as long cold.
 | Hibernated (disk only: repo, cache 30 to 60 GiB) | about €0.003 to €0.005 per hour, €2 to €4 a month |
 | Today's load (41 landings, an estimated 3.5 h of checks) | about €2 a day testing; batching lowers it |
 
-Idle options, for the user to choose:
-
-1. **Always awake.** About €25 to €35 a month idle on top of testing.
-   Lands at once, any time.
-2. **Hibernate after 30 minutes with nothing queued (recommended).** Only
-   the hub's cloud agents push into the queue, and they only work while
-   the hub is open, so an empty queue has nothing to do until the next
-   push. The hub wakes the runner on the next push (seconds; the cache is
-   on disk and survives). Queued entries still land after the app closes.
-   Idle cost is disk only, about €2 to €4 a month.
-3. **Suspend (memory kept) after 5 minutes idle.** Wakes faster than
-   hibernation; memory stays billed while suspended.
-
-A runner is made for a repo on GitHub the first time its queue opens
-with a boxd key set, at `AURA_QUEUE_RUNNER_SIZE` or else the largest size
-the org's quota allows, and hibernates after `AURA_QUEUE_RUNNER_IDLE_SECS`
-with nothing to do (§9). Everything is built and tested against the fake
-fleet provider (`aura_engine_cloud::fake::FakeProvider`) first.
+The original study compared always-on operation with hibernation after
+30 idle minutes and suspension after five. An earlier design would wake
+a sleeping VM on the next push. Today the monitor waits for the enrolled
+owner to answer. Verify the actual provider idle policy independently.
 
 ## 9. Config
 
-The runner's settings are environment variables, as every cloud setting
-is (`aura_config::QueueRunnerConfig`):
+A saved placement takes precedence over desktop defaults. A cloud hub
+always follows the existing managed owner, even with a saved local
+preference or a disabled desktop runner setting. The following legacy
+settings in `aura_config::QueueRunnerConfig` do not grant authority to
+provision, wake, hibernate or resize a managed runner.
 
 | Variable | Default |
 |---|---|
-| `AURA_QUEUE_RUNNER` | on, for a repo on GitHub with a boxd key set; `0` (or `false`, `off`) has the hub run the queue |
+| `AURA_QUEUE_RUNNER` | Enabled. Without a saved placement the desktop also checks for credentials. Setting `0`, `false` or `off` disables this default. |
 | `AURA_QUEUE_RUNNER_SIZE` | the largest size the org's boxd quota allows |
 | `AURA_QUEUE_RUNNER_IDLE` | `hibernate` (or `suspend`, `awake`) |
 | `AURA_QUEUE_RUNNER_IDLE_SECS` | `7200` |
 | `AURA_QUEUE_JAIL` | on: the runner's checks run in its jail (§3, "Checks in the jail"); `0` runs them as its node's user, with its GitHub token in reach, only to keep a queue landing on a machine the jail can't run on |
 
-The sizes come from boxd at runtime (`VmProvider::machine_sizes`, from
-`GetOrgMachineDefaults`): the class ladder 1x4, 2x8, 4x16, ... up to the
-org's quota ceiling, plus any sizes granted to the org.
+For a busy queue the monitor polls every 15 seconds. The idle settings
+affect desktop polling intervals. A follower still checks for new work
+within two minutes. The original fleet sizing benchmark used disposable
+machines and cold and warm runs of `bash scripts/queue-check.sh test`.
 
-**Choosing a size:** `aura cloud queue-bench [--sizes 8x32,16x64]
-[--repo owner/name]`, run on the hub, makes a fresh machine of each
-allowed size, sets it up (toolchain, a clone of main), times
-`bash scripts/queue-check.sh test` cold and then warm, destroys the
-machine (a 6-hour self-delete is the backstop), and writes the timings
-and costs to `~/.aura/queue-bench.md`, with the smallest size within 10%
-of the fastest warm run as its pick. A size boxd refuses or shrinks shows
-as such.
-
-The default grant lasts 2 minutes and renews every 30 s during a run
+The default Git lease lasts 2 minutes and renews every 30 s during a run
 (`LeaseTimes::default`).
 
-The branch the runner lands on is the project's target branch, which
-the hub writes into the runner's clone and the runner's queue follows
-when it changes ([target-branch.md](target-branch.md)).
+Reconnect checks the project's target branch against the runner.
+A cloud follower cannot retarget the runner. See
+[target-branch.md](target-branch.md) for desktop target settings.
 
 ```toml
 # .aura/merge-queue.toml (the repo's, committed on the target)
@@ -1783,23 +1574,24 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 
 | Failure | Behaviour |
 |---|---|
-| Runner crashes mid-check | On restart it recovers its queue file: running entries go back in their place (charged one attempt, as today). Its lease is still its own (same owner id, kept on disk), so it goes on. |
+| Runner crashes mid-check | On restart, recovery puts the interrupted entries back in place and charges an attempt. A managed runner needs valid ownership evidence before landing. A saved owner name alone is insufficient. |
 | Runner stopped on purpose mid-check (stop, restart, release, node SIGTERM, app quit) | The processor puts its run back uncharged before it ends (`processor/stop.rs`); git work under way (a merge or a landing) gets up to 20 s to finish first, checks are dropped at once. Only a stop that couldn't save that is charged, as a crash. |
-| Machine watchdog restarts the node (a lease call pending 6 minutes) | A recycle for trouble, not a planned stop: the runner stops through `QueueRunner::stop_for_trouble`, with the same 20 s grace for git work under way, and its running entry goes back charged one attempt, failing after three as after a crash. The spec and lease are kept, and systemd starts the node again. |
+| Machine watchdog restarts the node | The node's watchdog can charge the interrupted attempt and stop through `QueueRunner::stop_for_trouble`. A configured systemd unit can restart the node. The hub monitor performs no machine operation. |
 | Runner crashed, killed or aborted mid-git (a fetch, a merge, a landing): git's `*.lock` files stay behind | The next processor clears them before it recovers the queue (`stale_locks.rs`), at its start and after a stall cut-off, once no git process works in the clone (from `/proc`, waiting up to 20 s; else it leaves them and logs the pid). Only locks unchanged since they were listed go, never `<git dir>/aura/`. The entry is charged only the crash's attempt and lands. Before, its next fetch failed it with "cannot lock ref", and a locked lease ref kept the runner from its lease. |
 | Runner crashes mid-push | The atomic push either moved the target and lease or neither. On recovery, entries whose heads are on the target are marked merged. |
-| boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
-| boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
+| Machine reboots or changes process | The relay must verify the actual instance and process. A stale grant or matching machine name cannot authorize a different process. An existing link stays pinned and reports the failure. |
+| A proxy challenge or network error blocks the runner | The monitor reports an unreachable runner and retries. It leaves provider settings unchanged and keeps the local gate closed. |
 | Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. Since roadmap item 5 (RUS312) the fenced push doesn't hold the lease's lock while git talks to GitHub, and a renewal made during the push answers from the lease the queue holds, so a renewal never waits on a push at all (`lease/fenced.rs`, `tests/it/lease_push.rs`). |
 | A build or test hangs (a test waiting forever, a deadlock, a call that never answers) | The check is cut off once its log stays the same size for `check_silence_secs` (10 minutes; `checks/silence.rs`), well before its whole limit, `check_timeout_secs` (this repo: 40 minutes). Cargo prints a line per crate and libtest one per test, and one for a test past 60 s, so a working check is never that quiet. Its process group is killed and it fails as a timeout: a batch lands nothing and is halved until the silent entry runs alone (the others land), and an entry alone fails once, saying `check printed nothing for 10 min`, without the diagnosis rerun. Before, only the 60 minute check limit ended it, and the queue waited that long. |
 | A build or test fails on the runner (a linker error, a full disk) | The run's record keeps the end of the failed step's output in `output`: its last 30 lines, at most 4,000 characters, as the check's failure quotes them (`checks::tail`). A held run keeps what held the queue the same way. The record rides on the runner's page to the hub's copy of `merge-runs.jsonl`, and `queue_status` lists the last 1,500 characters of it under `recent_runs`. The agent whose entry failed gets the reason's first line, then the output once, fenced: the failure's excerpt, or the rest of its reason when it has none. Before, the record kept only the reason's first line (`build ... ended with exit 1:`), so the error itself stayed on the runner (q1456 on 2026-12-08, a linker failure while the runner's disk was full). |
 | A check run by an app the desktop supervisor started (the queue's checks and the pre-ship check on the hub, an agent's `cargo test`) | The check never sees the supervisor's variables (`AURA_SUPERVISED` and every `AURA_SUPERVISOR_*`; `aura_exec_traits::supervisor_env`): the check's `sh -c` (`checks/mod.rs`) and every command an agent runs, over pipes or in a terminal, start with them removed. Before, a test that reads them (aura-app's channel summaries) saw a supervisor no test set up, so it passed in CI and failed in the queue. |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
 | A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (independent of the grant; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
-| A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |
-| Runner answers but its processor is stuck | Its polls show work that never moves, and it stops renewing its lease. The app's supervisor sees the lease run out on GitHub (or entries wait 5 minutes with nothing running) and recycles the machine (§4 item 5); two recycles that land nothing hand the queue back to the hub. Nothing in this depends on the stuck node answering. |
-| Runner on an older build than the hub's | A woken runner installs the hub's build before its node starts. One found running reports its build when claimed; when it differs, the app recycles it onto the hub's once no run is under way there (once per hub build, again every 6 hours when it didn't take): an idle one at once, a busy one once drained (`POST /v1/queue/drain`, §3), so it doesn't wait for a break that may not come; right away when it is in trouble. A node from before the drain call keeps its build until it is idle. |
-| App quits or restarts while recovering | The supervisor's ladder is saved with the queue, in wall-clock times: the restarted app goes on where it left off (the next recycle, or the next replacement and when it is allowed). |
+| Verification hangs or fails | The hub keeps the journal and retries incumbent verification after two minutes, including on an empty queue. The node's own start timeout is separate (§3). |
+| The runner answers but work stalls | The hub reports the wait and retains the link. Check the last claim, holds, run progress and Git lease. Neither elapsed time nor a missed renewal authorizes a replacement or local landing. |
+| The runner uses a different build | Treat the build as diagnostic information. Verify release provenance separately under the [rollout hold](runner-handoff-hold.md). |
+| The app quits or restarts during recovery | The hub reopens its journal and looks for the verified owner. A saved stop remains effective. A pending desktop transfer follows the separate reconciliation rules in §12. |
+| The runner serves pages but refuses a pushed head | The hub retains the error and retries missing pushes, including unrelated branches. Replaying an older head cannot replace its waiting successor. |
 | Runner loses the lease mid-check | The renewal fails; it abandons the run. The atomic push would have been rejected anyway. |
 | Hub and runner both think they own the queue | Only the lease holder's atomic push can move the target; the other's is rejected and it stops. |
 | GitHub unreachable | Nobody can land or take the lease; the queue holds (`ForgeUnavailable`), as today. |
@@ -1870,9 +1662,10 @@ once per hold, urgently, to give the cause one owner and stop
 requeueing rather than ask each member to fix its own PR.
 `queue_status` shows it as `hold.kind = "systemic"`.
 
-## 11. Work plan
+## 11. Original work plan
 
-Each step is its own PR through the queue:
+The original sequence below predates the managed fleet and the removal
+of automatic fallback. Current recovery follows §§4 and 6.
 
 1. This document and `scripts/queue-speed.sh`.
 2. Batching in `aura-exec-merge-queue`: `batch` config,
@@ -1900,7 +1693,7 @@ Each step is its own PR through the queue:
   or expired past the skew is left alone, so polls don't push it again.
   It assumes no two hubs share an owner, as the lease already does: two
   hubs of one owner would each renew the other's lease.
-- **A stale lease may be released by hand; a live one never** (COO2's
+- **Historical manual release policy (see §5 for current operator rules)** (COO2's
   ask after the 2026-12-20 stall). `queue_release_lease` refuses every
   holder that renewed within 4 minutes, testing or idle, with no force:
   releasing a live idle holder gains nothing (it takes the lease back on
@@ -1922,9 +1715,9 @@ Each step is its own PR through the queue:
 
 ### Requesting a channel handoff
 
-Choose **Run on this machine** (`/runner local`) or **Run in the cloud**
+On the controlling desktop, choose **Run on this machine** (`/runner local`) or **Run in the cloud**
 (`/runner cloud`) once for the repository. A saved local choice starts the
-coordinator processor without consulting cloud credentials. A saved cloud
+desktop queue processor without consulting cloud credentials. A saved cloud
 choice reconnects rather than allocating. Neither choice replaces the Git
 lease. The legacy automatic default checks credentials only if no choice
 is saved and the runner is enabled.
@@ -1961,7 +1754,7 @@ runner page remain mandatory. After expiry or a failed attempt, check Git
 and request again only if transfer did not happen.
 
 In the channel, use `/runner status`, `/runner local`, or `/runner cloud`.
-The channel coordinator can query `queue_runner` with `{}` or request a change
+On a desktop the channel coordinator can query `queue_runner` with `{}` or request a change
 with `{"cloud": false}` or `{"cloud": true}`. Channels sharing a repository
 share its queue and runner. A status query does not start a queue.
 
@@ -1969,8 +1762,8 @@ Requested placement is not proof of ownership. The effective runner comes
 from the Git landing lease; `none` or `unknown` is not a successful takeover.
 A busy source finishes its current run. If a switch is refused, read the
 reason and retry after the run finishes or connectivity returns. A cloud
-node too old to acknowledge a drained release must be upgraded before a
-switch to local. Switching placement does not destroy the cloud machine.
+node too old to acknowledge a drained release blocks a local switch.
+Observe the [rollout hold](runner-handoff-hold.md) before any upgrade. Switching placement does not destroy the cloud machine.
 
 If a turnover hold prevents the first link after a restart, first compare
 the waiting branches and commit IDs with the remote. A desktop user's

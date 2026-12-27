@@ -123,7 +123,7 @@ pub struct LaunchSwap<'a> {
     pub now_ms: i64,
     pub phase: &'a str,
     pub state: &'a str,
-    /// Recorded when given; never cleared.
+    /// Recorded when given. A later phase can neither clear nor replace it.
     pub instance: Option<&'a str>,
     pub body: &'a str,
 }
@@ -297,6 +297,22 @@ pub async fn lease_launch(
     now_ms: i64,
     until_ms: i64,
 ) -> Result<Option<LaunchRow>, DbError> {
+    lease_launch_if_idle(tx, id, owner, now_ms, until_ms, None).await
+}
+
+/// Acquire the lease only if the last activity is still before the sweep
+/// cutoff. Releasing a lease early preserves that activity timestamp.
+///
+/// # Errors
+/// [`DbError`] when the database fails.
+pub async fn lease_launch_if_idle(
+    tx: &mut TenantTx,
+    id: Uuid,
+    owner: &str,
+    now_ms: i64,
+    until_ms: i64,
+    before_ms: Option<i64>,
+) -> Result<Option<LaunchRow>, DbError> {
     let t = tx.tenant();
     let row = sqlx::query_as::<_, LaunchTuple>(queries::LEASE_LAUNCH)
         .bind(t.org_id)
@@ -305,14 +321,15 @@ pub async fn lease_launch(
         .bind(owner)
         .bind(until_ms)
         .bind(now_ms)
+        .bind(before_ms)
         .fetch_optional(tx.conn())
         .await
         .map_err(|e| failed("lease launch", &e))?;
     Ok(row.map(LaunchRow::from))
 }
 
-/// Record a phase's result. `false`: the phase moved on or the lease was
-/// lost, and nothing was written.
+/// Record a phase's result. A phase, lease or recorded instance mismatch
+/// returns `false` with no change.
 ///
 /// # Errors
 /// [`DbError`] when the database fails.

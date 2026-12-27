@@ -30,16 +30,22 @@ pub(in crate::event_loop) async fn submit(
     agent: AgentId,
     work: Work,
 ) -> Option<Work> {
+    submit_from(state, agent, work, queue::Source::Incoming).await
+}
+
+async fn submit_from(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    work: Work,
+    source: queue::Source,
+) -> Option<Work> {
     if state.hub.inbox.is_stopped(agent) {
         return None;
     }
     if is_withdrawn(state, agent, &work).await {
         return None;
     }
-    if !super::offline::connect_for(state, agent).await {
-        return None;
-    }
-    let work = queue::after_connection(state, agent, work).await?;
+    let work = queue::after_connection(state, agent, work, source).await?;
     if let Some(root) = state.cloud.machine_root(agent) {
         let note = spawned_on_machine(state, agent, root);
         // A command ends in the terminal it was typed in.
@@ -52,32 +58,35 @@ pub(in crate::event_loop) async fn submit(
     }
     if state.cloud.is_moving(agent) {
         info!(%agent, "Agent is moving between machines; queueing work");
-        state.queued.push_back(agent, work);
-        crate::event_loop::hud::send_queued(state, agent).await;
+        source.defer(state, agent, work).await;
         return None;
     }
     if state.cloud.take_stale(agent) {
         state.idle.remove(&agent);
     }
-    if !state.cloud.is_cloud(agent) {
-        // On a cloud hub every agent is a cloud member, placed before its work.
-        if state.hub.claim_for_cloud(agent) || lock(&state.hub.cloud_members).contains(&agent) {
-            start_before(state, agent, work).await;
-            return None;
-        }
-        return restore_first(state, agent, work).await;
-    }
-    let hub = state.cloud.hub()?;
-    if let Some(refusal) = foreign_owner(state, &hub, agent) {
+    let hub = state.cloud.hub().filter(|hub| hub.is_placed(agent));
+    if let Some(refusal) = hub
+        .as_ref()
+        .and_then(|hub| foreign_owner(state, hub, agent))
+    {
         refused(state, agent, refusal).await;
         return None;
     }
+    // The provider can remove a placement before the loop hears that its
+    // turn ended. Keep later work behind that turn even without a machine.
     if state.cloud.is_running(agent) {
         info!(%agent, "Cloud agent is busy; queueing work");
-        state.queued.push_back(agent, work);
-        crate::event_loop::hud::send_queued(state, agent).await;
+        source.defer(state, agent, work).await;
         return None;
     }
+    let Some(hub) = hub else {
+        // On a cloud hub every agent is a cloud member, placed before its work.
+        if state.hub.claim_for_cloud(agent) || lock(&state.hub.cloud_members).contains(&agent) {
+            start_before(state, agent, work, source).await;
+            return None;
+        }
+        return restore_first(state, agent, work, source).await;
+    };
     run(state, hub, agent, work).await;
     None
 }
@@ -85,7 +94,12 @@ pub(in crate::event_loop) async fn submit(
 /// `work` for local `agent`, unless its member worktree is checked for a
 /// checkpoint to restore first (once each app run): then the work waits
 /// in its queue until the restore is done.
-async fn restore_first(state: &mut LoopState<'_>, agent: AgentId, work: Work) -> Option<Work> {
+async fn restore_first(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    work: Work,
+    source: queue::Source,
+) -> Option<Work> {
     use crate::event_loop::checkpoints::restore::{local_to_restore, restore_local};
     if state.hub.is_running(agent) {
         return Some(work);
@@ -96,8 +110,7 @@ async fn restore_first(state: &mut LoopState<'_>, agent: AgentId, work: Work) ->
     super::moving::hold_for_restore(state, agent, async move {
         restore_local(&root, agent).await;
     });
-    state.queued.push_back(agent, work);
-    crate::event_loop::hud::send_queued(state, agent).await;
+    source.defer(state, agent, work).await;
     None
 }
 
@@ -126,7 +139,12 @@ async fn is_withdrawn(state: &LoopState<'_>, agent: AgentId, work: &Work) -> boo
 /// computer, in a folder other agents share: its machine is started (or
 /// found again) first and the work waits for it, or, when that can't be
 /// done, the member fails and whoever assigned it work is told.
-async fn start_before(state: &mut LoopState<'_>, agent: AgentId, work: Work) {
+async fn start_before(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    work: Work,
+    source: queue::Source,
+) {
     lock(&state.hub.cloud_starts).remove(&agent);
     info!(%agent, "A cloud channel's member has no machine here; starting one before its work");
     // A message the user typed is a retry, whatever failed before.
@@ -134,9 +152,10 @@ async fn start_before(state: &mut LoopState<'_>, agent: AgentId, work: Work) {
         Work::Prompt { prompt, .. } if prompt.mentions => super::StartCause::User,
         _ => super::StartCause::Work,
     };
-    if super::start_in_cloud(state, agent, cause).await {
-        state.queued.push_back(agent, work);
-        crate::event_loop::hud::send_queued(state, agent).await;
+    if super::start_in_cloud(state, agent, cause).await
+        || state.hub.recovery.manual_start_wait(agent)
+    {
+        source.defer(state, agent, work).await;
     }
 }
 

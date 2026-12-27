@@ -236,3 +236,23 @@ async fn a_refused_sign_in_or_another_wire_version_never_gets_in() {
     );
     hub.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quitting_a_client_leaves_the_same_hub_serving_the_next_client() {
+    let _home = ServerHome::shared();
+    let data = TempDir::new().unwrap();
+    let hub = Hub::start(data.path(), true).await;
+    let first = client(&hub, "good", "first").await.unwrap();
+    first.events.send(UiEvent::Quit).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), first.events.closed())
+        .await
+        .expect("the client link ended");
+    first.task.finish().await.unwrap();
+    let second = client(&hub, "good", "second").await.unwrap();
+    let before = hub.served.drained.load(Ordering::Relaxed);
+    second.events.send(UiEvent::RefreshAgents).await.unwrap();
+    hub.until(|served| served.drained.load(Ordering::Relaxed) > before)
+        .await;
+    second.task.finish().await.unwrap();
+    hub.stop().await;
+}

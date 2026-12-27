@@ -111,6 +111,8 @@ pub struct MergeQueue {
 }
 
 struct Inner {
+    /// This journal only follows the managed runner.
+    follower: bool,
     repo: RepoPaths,
     store: QueueStore,
     /// The queue as this process last read or wrote it
@@ -145,45 +147,6 @@ struct Inner {
 }
 
 impl MergeQueue {
-    /// Open `repo`'s queue. Nothing is recovered or changed until a
-    /// [`Processor`] takes it.
-    ///
-    /// # Errors
-    /// The queue file can't be read.
-    pub async fn open(
-        repo: RepoPaths,
-        integrator: Arc<dyn Integrator>,
-        limits: Limits,
-    ) -> Result<Self, QueueError> {
-        let store = QueueStore::new(repo.queue_dir());
-        let loading = store.clone();
-        let (state, _) = blocking(move || loading.load()).await?;
-        let (events, _) = broadcast::channel(256);
-        let feed = integrator.feed().unwrap_or_default();
-        let inner = Inner {
-            repo,
-            store,
-            seen: Mutex::new(state),
-            wake: Notify::new(),
-            lease_freed: Notify::new(),
-            events,
-            integrator,
-            limits,
-            mirrored_hold: std::sync::Mutex::new(None),
-            feed,
-            landed: std::sync::Mutex::default(),
-            drain: std::sync::Mutex::default(),
-            renewals: watchdog::Watch::default(),
-            charge: std::sync::Mutex::default(),
-            mirrored_run: std::sync::Mutex::default(),
-            recording: std::sync::atomic::AtomicBool::new(false),
-            claims: claims::Claims::default(),
-        };
-        Ok(Self {
-            inner: Arc::new(inner),
-        })
-    }
-
     /// Its live feed: each run's steps and output as they happen, its
     /// own runs' or those a mirrored runner sends ([`crate::live`]).
     #[must_use]
@@ -313,8 +276,13 @@ impl MergeQueue {
     /// # Errors
     /// The queue can't be saved; the request is not queued then.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<Enqueued, QueueError> {
-        let commit_node =
-            crate::forge::GhForge::intake_commit_node(&self.repo().top, &request.push).await;
+        let commit_node = if self.inner.follower {
+            // The runner resolves this on intake. A hub has no desktop
+            // login and must never try the gh CLI's ambient credentials.
+            None
+        } else {
+            crate::forge::GhForge::intake_commit_node(&self.repo().top, &request.push).await
+        };
         self.enqueue_observed(request, None, commit_node).await
     }
 
@@ -334,11 +302,15 @@ impl MergeQueue {
         Ok(enqueued)
     }
 
-    /// Become the queue's processor, unless a live one holds it.
+    /// Become the queue's processor, unless a live one holds it or this
+    /// journal only follows a runner.
     ///
     /// # Errors
     /// The lock can't be taken for another reason.
     pub async fn processor(&self) -> Result<Option<Processor>, QueueError> {
+        if self.inner.follower {
+            return Ok(None);
+        }
         let dir = self.inner.repo.queue_dir();
         let lock = blocking(move || ProcessorLock::acquire(&dir)).await?;
         Ok(lock.map(|lock| Processor {
@@ -473,6 +445,7 @@ mod import;
 mod landed;
 mod lease;
 mod lease_release;
+mod open;
 mod outside;
 mod page;
 #[cfg(test)]

@@ -1,7 +1,8 @@
 //! Renewing the user's cloud hub's access from a device: the desktop's
 //! "Renew cloud hub access" (a channel coordinator's right-click menu,
-//! `/cloud renew-hub`), and quietly when the user connects GitHub or
-//! flips a coordinator to the cloud.
+//! `/cloud renew-hub`), and quietly when the user connects GitHub.
+//! Explicit Cloud activation also requires
+//! orchestration access, checked by [`crate::hub_switch`].
 //!
 //! The device extends the hub's grant with the user's own ZID sign-in
 //! (`POST /v1/hub/grants/{hub_id}/extend`). aura-api then gives the grant

@@ -21,6 +21,11 @@ async fn only_known_status_code_pairs_select_advice() {
     let dir = tempfile::tempdir().unwrap();
     let provider = crate::managed::tests::provider(&dir);
     for (status, code) in [
+        (403, "INSUFFICIENT_SCOPE"),
+        (401, "HUB_GRANT_NOT_LIVE"),
+        (401, "HUB_UNAUTHORIZED"),
+        (409, "CLOUD_ORG_SHARED"),
+        (409, "COORDINATOR_REFUSED"),
         (403, "FLEET_REFUSED"),
         (401, "UNAUTHORIZED"),
         (401, "FRESH_SIGN_IN_REQUIRED"),
@@ -108,15 +113,20 @@ async fn check_prepare_failure(status: u16, body: &'static str, expected: &str) 
             (axum::http::StatusCode::from_u16(status).unwrap(), body)
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let host = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let origin = crate::managed::fixture::serve(app);
     let dir = tempfile::tempdir().unwrap();
     let provider = Arc::new(runner_fixture(&dir, &origin));
-    let error = ManagedCandidate::open(&provider, "test", "o/r", 12, "main", None)
-        .await
-        .err()
-        .unwrap();
+    let error = ManagedCandidate::open(
+        &provider,
+        &Owner::from_subject("test").unwrap(),
+        "o/r",
+        12,
+        "main",
+        None,
+    )
+    .await
+    .err()
+    .unwrap();
     let trace = calls.try_recv().unwrap();
     assert!(lower_hex(&trace, 32));
     assert!(error.to_string().ends_with(&trace));
@@ -124,5 +134,4 @@ async fn check_prepare_failure(status: u16, body: &'static str, expected: &str) 
     assert!(error.to_string().contains(expected), "{error}");
     assert!(!format!("{error:?}").contains("PRIVATE"));
     assert!(calls.is_empty());
-    host.abort();
 }

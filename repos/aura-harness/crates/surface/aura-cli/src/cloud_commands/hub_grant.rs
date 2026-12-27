@@ -15,8 +15,11 @@ pub(super) const FRESH_MARGIN_SECS: i64 = 330;
 ///
 /// # Errors
 /// Signed out, no hub, a key that isn't one, or aura-api refused.
-pub(super) async fn grant_hub(key: &str) -> anyhow::Result<()> {
-    let jwk = aura_app::hub_activate::parse_hub_key(key).map_err(anyhow::Error::msg)?;
+pub(super) async fn grant_hub(key: Option<&str>, orchestrate: bool) -> anyhow::Result<()> {
+    let key = key
+        .map(aura_app::hub_activate::parse_hub_key)
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
     let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
     let zid = auth
         .zid_access_token(FRESH_MARGIN_SECS)
@@ -29,10 +32,19 @@ pub(super) async fn grant_hub(key: &str) -> anyhow::Result<()> {
         .hub(&zid)
         .await?
         .context("you have no hub registered with aura-api yet")?;
-    let grant = api.grant(&zid, &hub.hub_id, &jwk).await?;
+    let jwk = match key {
+        Some(key) => key,
+        None if orchestrate => api.granted_key(&zid, &hub.hub_id).await?,
+        None => anyhow::bail!("--key is required when creating a grant"),
+    };
+    let grant = if orchestrate {
+        api.orchestrate(&zid, &hub.hub_id, &jwk).await?
+    } else {
+        api.grant(&zid, &hub.hub_id, &jwk).await?
+    };
     let granted = serde_json::json!({
         "api": origin, "hub_id": grant.hub_id, "user": grant.user,
-        "jkt": grant.jkt, "expires_at_ms": grant.expires_at_ms,
+        "jkt": grant.jkt, "scopes": grant.scopes, "expires_at_ms": grant.expires_at_ms,
     });
     println!("{granted}");
     Ok(())

@@ -3,8 +3,8 @@
 
 use crate::support::TestDb;
 use aura_db::{
-    delete_keyed, ensure_personal_org, keyed_digests, keyed_rows, put_keyed, DbError, KeyedRow,
-    Table, Tenant, TenantTx, Uuid,
+    delete_keyed, ensure_personal_org, keyed_digests, keyed_rows, lock_keyed, put_keyed, DbError,
+    KeyedRow, Table, Tenant, TenantTx, Uuid,
 };
 use sqlx::Executor as _;
 
@@ -49,6 +49,14 @@ async fn rows_are_put_replaced_and_deleted_per_writer_and_table() {
     assert!(read(&db, tenant, one, PROJECTS).await.is_empty());
 
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    assert_eq!(
+        lock_keyed(&mut tx, one, AGENTS, b"a").await.unwrap(),
+        Some(row("a", 2).body)
+    );
+    assert!(lock_keyed(&mut tx, one, PROJECTS, b"a")
+        .await
+        .unwrap()
+        .is_none());
     delete_keyed(&mut tx, one, AGENTS, &[b"a".to_vec()])
         .await
         .unwrap();

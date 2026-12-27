@@ -4,13 +4,14 @@ use super::*;
 
 /// Holds `agent` as moving for as long as it lives: work sent to it
 /// waits in its queue, the local kernel leaves its record alone and its
-/// footer switch shows the move. Dropping it ends the move as
-/// [`Shared::end_move`] does, so the loop lets the agent go and starts
-/// what it queued. Taking and dropping it wake the HOST publisher, so the
+/// footer switch shows the move. On drop, the loop lets the agent go and
+/// starts its queue. With no listener, the mark frees the agent itself.
+/// Taking and dropping the mark wake the HOST publisher, so the
 /// switch changes as the move starts and as it ends, however it ends.
 pub(super) struct MoveMark {
     shared: Arc<Shared>,
     agent: AgentId,
+    pub(super) returned: Option<aura_core_auth::Owner>,
 }
 
 impl MoveMark {
@@ -20,13 +21,20 @@ impl MoveMark {
         Self {
             shared: Arc::clone(shared),
             agent,
+            returned: None,
         }
     }
 }
 
 impl Drop for MoveMark {
     fn drop(&mut self) {
-        self.shared.end_move(self.agent);
+        let ended = match self.returned.take() {
+            Some(owner) => Ended::Returned(self.agent, owner),
+            None => Ended::Move(self.agent),
+        };
+        if !self.shared.tell_loop(ended) {
+            self.shared.moving.lock().remove(&self.agent);
+        }
         self.shared.publish_now();
     }
 }

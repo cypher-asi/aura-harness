@@ -25,6 +25,7 @@ mod boot;
 mod claim;
 pub mod cleanup;
 mod create;
+mod lease;
 pub mod lifecycle;
 mod node;
 mod plans;
@@ -32,12 +33,14 @@ mod preflight;
 mod reserve;
 mod run;
 mod secure;
+mod start;
 pub mod sweep;
 
 pub use authorize::{Access, Caller};
 pub use lifecycle::{reclaim, sleep, wake};
 pub use preflight::{Prerequisites, SCHEMA_NEEDED};
-pub use run::{advance, cancel, enroll, mark_ready, start, view, Failed};
+pub use run::{advance, cancel, enroll, mark_ready, view, Failed};
+pub use start::start;
 pub use sweep::sweep;
 
 use crate::env::{Clock, Entropy};
@@ -53,8 +56,7 @@ use std::time::Duration;
 pub const START_WITHIN_MS: i64 = 20_000;
 /// No phase may run past this, well inside Vercel's 60 s.
 pub const HARD_LIMIT_MS: i64 = 55_000;
-/// How long an advance holds the launch, renewed before each phase: longer
-/// than any phase's worst case, so a phase never outlives its lease.
+/// One lease covers the whole bounded advance, including all its phases.
 pub const LEASE_MS: i64 = 60_000;
 /// Seconds a client waits before advancing a pending launch.
 pub const RETRY_SECS: u32 = 2;
@@ -110,7 +112,9 @@ pub(crate) fn done(mut launch: Launch, next: Phase) -> Step {
 /// budget").
 pub(crate) const fn worst_case_ms(phase: Phase) -> i64 {
     match phase {
-        Phase::Create | Phase::Cleanup => 30_000,
+        Phase::Create => 35_000,
+        Phase::Cleanup => 40_000,
+        Phase::Wake => 20_000,
         Phase::Node => 23_000,
         Phase::Secure => 20_000,
         Phase::Plans => 10_000,

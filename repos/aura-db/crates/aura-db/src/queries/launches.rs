@@ -46,16 +46,18 @@ pub(crate) const OPEN_LAUNCHES: &str = concat!(
 pub(crate) const LEASE_LAUNCH: &str = concat!(
     "UPDATE vm_launches SET lease_owner = $4, lease_until_ms = $5, updated_at = now() \
      WHERE org_id = $1 AND user_id = $2 AND id = $3 AND state NOT IN ('failed','refused') \
-     AND (lease_owner IS NULL OR lease_owner = $4 OR lease_until_ms < $6) RETURNING ",
+     AND (lease_owner IS NULL OR lease_owner = $4 OR lease_until_ms < $6) \
+     AND ($7::bigint IS NULL OR lease_until_ms IS NULL OR lease_until_ms < $7) RETURNING ",
     launch_columns!()
 );
 
 /// The one write a phase ends with: only from the phase it ran in, and
-/// only while the caller's lease holds at `$10`.
+/// only while the caller's lease holds at `$10`. The instance can be
+/// recorded or confirmed, never replaced.
 pub(crate) const SWAP_LAUNCH: &str = "UPDATE vm_launches SET phase = $6, state = $7, \
     instance = COALESCE($8, instance), body = $9, updated_at = now() \
     WHERE org_id = $1 AND user_id = $2 AND id = $3 AND phase = $4 AND lease_owner = $5 \
-    AND lease_until_ms >= $10";
+    AND lease_until_ms >= $10 AND ($8::text IS NULL OR instance IS NULL OR instance = $8)";
 
 pub(crate) const RELEASE_LAUNCH_LEASE: &str = "UPDATE vm_launches SET lease_owner = NULL, \
     updated_at = now() WHERE org_id = $1 AND user_id = $2 AND id = $3 AND lease_owner = $4";

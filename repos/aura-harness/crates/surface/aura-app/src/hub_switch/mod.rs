@@ -7,7 +7,9 @@
 //! - [`HubSwitch::make`] asks aura-api to make or refresh the hub
 //!   every [`Poll::every`] until it is ready or
 //!   failed, at most [`Poll::limit`] in all, saying each new step and
-//!   each new transient reason as a line. A sleeping hub is woken.
+//!   each new transient reason as a line. A sleeping hub is woken. The
+//!   device confirms access for agent launches and runner following before
+//!   reporting a successful activation.
 //! - [`HubSwitch::sleep`] puts the made hub to sleep.
 //!
 //! ## Invariants
@@ -69,6 +71,12 @@ pub trait CloudHubs: Send + Sync {
     /// [`StepError`]: refused, or unreachable.
     async fn make_step(&self) -> Result<CloudHubView, StepError>;
 
+    /// Enable cloud agents and runner following on this hub's current key.
+    ///
+    /// # Errors
+    /// A refused or unconfirmed grant. Never creates or replaces a key.
+    async fn orchestrate(&self, hub_id: &str) -> Result<(), String>;
+
     /// Put the user's made cloud hub to sleep
     /// (`POST /v1/hub/cloud/sleep`), and say where it stands; `None` when
     /// no cloud hub was ever asked for (aura-api's 404).
@@ -121,6 +129,15 @@ impl HubSwitch {
     pub async fn running(&self) -> Result<Option<HubRow>, String> {
         let row = self.hubs.running().await?;
         Ok(row.filter(HubRow::is_running_cloud_hub))
+    }
+
+    /// A user selecting a managed runner also connects any active cloud
+    /// hub. A standalone runner does not need a new hub or VM.
+    pub(crate) async fn orchestrate_running(&self) -> Result<(), String> {
+        if let Some(hub) = self.running().await? {
+            self.hubs.orchestrate(&hub.hub_id).await?;
+        }
+        Ok(())
     }
 
     /// Make the user's cloud hub through aura-api, or carry on

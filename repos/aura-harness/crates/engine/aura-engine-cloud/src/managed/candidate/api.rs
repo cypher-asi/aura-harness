@@ -15,7 +15,9 @@ impl ManagedCandidate {
         let epoch = self.epoch.ok_or_else(refused)?;
         // Coalesce concurrent renewals. Leave the deadline overdue on any
         // failure so the next caller retries before sending its own action.
-        {
+        // The installed guest renews independently. A following hub
+        // has no authority to rotate the runner's credentials.
+        if self.provider.grant.is_none() {
             let mut deadline = self.refresh_at.lock().await;
             if Instant::now() >= *deadline {
                 let (result, trace) = self.pinned(Action::Refresh, epoch).await?;

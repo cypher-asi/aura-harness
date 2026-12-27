@@ -48,12 +48,10 @@ fn hand_written(event: &UiEvent) -> Message {
     )
 }
 
-#[tokio::test]
-async fn a_typed_command_or_a_terminal_never_reaches_the_hubs_session() {
-    let (url, mut session) = open_door().await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(url.as_str())
-        .await
-        .unwrap();
+async fn driver(
+    url: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
     let hello = ClientFrame::Hello {
         wire: WIRE_VERSION,
         token: "t".into(),
@@ -72,6 +70,13 @@ async fn a_typed_command_or_a_terminal_never_reaches_the_hubs_session() {
         "{welcome:?}"
     );
 
+    socket
+}
+
+#[tokio::test]
+async fn a_typed_command_or_a_terminal_never_reaches_the_hubs_session() {
+    let (url, mut session) = open_door().await;
+    let mut socket = driver(&url).await;
     let run = UiEvent::RunCommand {
         agent_id: "ab12".into(),
         command: "touch /tmp/owned".into(),
@@ -100,4 +105,22 @@ async fn a_typed_command_or_a_terminal_never_reaches_the_hubs_session() {
         .expect("the door is open");
     assert!(matches!(first, UiEvent::RefreshAgents), "{first:?} got in");
     assert!(session.try_recv().is_err(), "something else got in");
+}
+
+#[tokio::test]
+async fn a_legacy_client_quit_detaches_only_that_client() {
+    let (url, mut session) = open_door().await;
+    let mut first = driver(&url).await;
+    first.send(hand_written(&UiEvent::Quit)).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), first.next())
+        .await
+        .expect("the old link closed");
+    let mut next = driver(&url).await;
+    next.send(hand_written(&UiEvent::RefreshAgents))
+        .await
+        .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(5), session.recv())
+        .await
+        .unwrap();
+    assert!(matches!(event, Some(UiEvent::RefreshAgents)));
 }

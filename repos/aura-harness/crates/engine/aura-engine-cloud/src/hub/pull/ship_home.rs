@@ -8,8 +8,7 @@
 //! admission), the hub gets the
 //! branch from the machine's node, keeps its commits in the project
 //! ([`delta::fetch_shipped`]) and pushes it to the project's `origin`
-//! with the user's own git credentials
-//! (`aura_exec_tools::git_tool::publish_branch`).
+//! using the desktop login or a cloud hub's repository-scoped member grant.
 //!
 //! # Invariants
 //!
@@ -21,8 +20,8 @@
 //!   A commit the project already holds under some other ref is still
 //!   the machine's to ship when the machine sends it.
 //! - No branch, index or working tree file of the project changes.
-//! - No credential goes to the machine, and none is read here: git
-//!   authenticates the push as it does the user's own.
+//! - No credential goes to the machine. The cloud hub can only publish
+//!   with a fresh member grant for the verified placement repository.
 
 use std::path::Path;
 use std::time::Duration;
@@ -31,7 +30,9 @@ use aura_core_protocol::cloud::{ShipHome, ShippedHome};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::{QueuedPush, RepoPaths};
-use aura_exec_tools::git_tool::{allowed_by_pin, publish_branch, PushPolicy};
+use aura_exec_tools::git_tool::{
+    allowed_by_pin, publish_branch, GithubGrant, Published, PushPolicy,
+};
 
 use super::super::node_client::NO_BUNDLE_ROUTE;
 use super::super::{CloudHub, PlacedAgent, LOCAL_GIT_TIMEOUT};
@@ -81,6 +82,10 @@ impl CloudHub {
     /// from the machine's object files ([`super::loose`]), the commit is
     /// not on the branch, or `origin` refuses the push.
     pub async fn ship_home(&self, agent: AgentId, push: &QueuedPush) -> CloudResult<QueuedPush> {
+        let _transfer = self
+            .grant_backed()
+            .then(|| self.lock_transfer(agent))
+            .transpose()?;
         let hex = agent.to_hex();
         let placed = self.placements.lock().agents.get(&hex).cloned();
         let placed = placed.ok_or_else(|| CloudError::NotFound {
@@ -88,6 +93,12 @@ impl CloudHub {
             name: hex.clone(),
         })?;
         check_is_the_agents(&placed, push)?;
+        if self.grant_backed() && !self.placed_by_current_user(&hex) {
+            return Err(refused(
+                &placed.project_dir,
+                "another operator owns this placement",
+            ));
+        }
         let node = self.awake_node(&hex, &BootReporter::none()).await?;
         let has_origin = match node.branch_bundle(&push.branch).await {
             Ok(bundle) => self.take_in(&hex, &placed, push, bundle).await?,
@@ -98,6 +109,12 @@ impl CloudHub {
             Err(err) => return Err(err),
         };
         if !has_origin {
+            if self.grant_backed() {
+                return Err(refused(
+                    &placed.project_dir,
+                    "a cloud queue requires a GitHub origin",
+                ));
+            }
             tracing::info!(agent = %hex, branch = %push.branch, head = %push.head, "kept a shipped branch in a project without origin");
             return Ok(push.clone());
         }
@@ -105,14 +122,47 @@ impl CloudHub {
         let repo = RepoPaths::of(project)
             .await
             .map_err(|err| refused(project, err.to_string()))?;
-        let how = publish_branch(&repo.top, &push.branch, &push.head, PUBLISH)
-            .await
-            .map_err(|err| refused(project, format!("could not publish {}: {err}", push.branch)))?;
+        let how = self.relay_branch(&hex, &placed, &repo.top, push).await?;
         tracing::info!(agent = %hex, branch = %push.branch, head = %push.head, ?how, "published a branch its machine shipped");
         Ok(QueuedPush {
             remote: Some(ORIGIN.to_string()),
             ..push.clone()
         })
+    }
+
+    async fn relay_branch(
+        &self,
+        hex: &str,
+        placed: &PlacedAgent,
+        top: &Path,
+        push: &QueuedPush,
+    ) -> CloudResult<Published> {
+        let publish = if self.grant_backed() {
+            let expected = placed.repo.as_ref().ok_or_else(|| {
+                refused(
+                    top,
+                    "no GitHub repository was recorded for this managed placement",
+                )
+            })?;
+            let slug = aura_exec_merge_queue::forge::origin_slug(top)
+                .await
+                .filter(|slug| slug.to_string() == expected.full_name())
+                .ok_or_else(|| refused(top, "GitHub origin changed since placement"))?;
+            let sync = self.repo_sync();
+            if sync.binding(expected).await?.is_none() {
+                sync.lease_read_token(expected).await?;
+            }
+            let token = sync.member_relay_token(expected).await?;
+            if !self.placed_by_current_user(hex) {
+                return Err(refused(top, "agent placement changed before publication"));
+            }
+            GithubGrant { repo: slug, token }
+                .publish(top, &push.branch, &push.head, PUBLISH)
+                .await
+        } else {
+            publish_branch(top, &push.branch, &push.head, PUBLISH).await
+        };
+        publish.map_err(|err| refused(top, format!("could not publish {}: {err}", push.branch)))
     }
 
     /// Keep `bundle`'s commits in `placed`'s project and check that the

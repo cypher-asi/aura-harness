@@ -151,13 +151,23 @@ fn not_cloud() -> (StatusCode, String) {
 // Managed images expose one fixed root-owned alias for atomic publication.
 // Never follow arbitrary links: private assets require a symlink-free root.
 async fn managed_root(root: std::path::PathBuf) -> std::path::PathBuf {
-    let target = std::path::Path::new("/var/lib/aura-workspaces/current");
-    if root == std::path::Path::new("/workspace")
-        && tokio::fs::read_link(&root)
-            .await
-            .is_ok_and(|link| link == target)
+    if root == std::path::Path::new("/workspace") {
+        return image_workspace(std::path::Path::new("/")).await;
+    }
+    root
+}
+
+// The published image and the original directory layout are both supported.
+// Resolve just the image's fixed alias. Keep all other links visible to the
+// caller's own path checks.
+async fn image_workspace(image: &std::path::Path) -> std::path::PathBuf {
+    let root = image.join("workspace");
+    let target = image.join("var/lib/aura-workspaces/current");
+    if tokio::fs::read_link(&root)
+        .await
+        .is_ok_and(|link| link == target)
     {
-        return target.to_owned();
+        return target;
     }
     root
 }

@@ -106,6 +106,11 @@ pub trait HubGrants: Send + Sync {
     /// Keep `grant` as its hub's.
     async fn put(&self, tenant: Tenant, grant: &Grant) -> Result<(), DbError>;
 
+    /// Replace a grant only if the checked version is still current.
+    /// A stale extension or delegation must not undo a revocation.
+    async fn replace(&self, tenant: Tenant, checked: &Grant, next: &Grant)
+        -> Result<bool, DbError>;
+
     /// Spend `jti`, to be remembered until `until_ms`: `false` when it was
     /// already spent and isn't forgotten yet at `now_ms`.
     async fn spend(
@@ -149,6 +154,24 @@ impl HubGrants for PgHubGrants {
         let mut tx = TenantTx::begin(&self.pool, tenant).await?;
         aura_db::put_keyed(&mut tx, HUB_WRITER, HUB_GRANTS, &[row]).await?;
         tx.commit().await
+    }
+
+    async fn replace(
+        &self,
+        tenant: Tenant,
+        checked: &Grant,
+        next: &Grant,
+    ) -> Result<bool, DbError> {
+        let row = json_row(next.hub_id.as_bytes().to_vec(), next, "hub_grants")?;
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        let stored = aura_db::lock_keyed(&mut tx, HUB_WRITER, HUB_GRANTS, &row.key).await?;
+        let current = stored.and_then(|body| serde_json::from_slice::<Grant>(&body).ok());
+        if current.as_ref() != Some(checked) || checked.hub_id != next.hub_id {
+            return Ok(false);
+        }
+        aura_db::put_keyed(&mut tx, HUB_WRITER, HUB_GRANTS, &[row]).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     async fn spend(

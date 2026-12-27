@@ -2,6 +2,8 @@
 //! exchanges an assertion for a DPoP-bound token, and the token opens only
 //! the hub's own routes while the grant lives.
 
+mod orchestration;
+
 use crate::support::{
     app_with_hubs, token_for, FakeAccounts, HubParts, StubZauth, HUB_ORIGIN, USER,
 };

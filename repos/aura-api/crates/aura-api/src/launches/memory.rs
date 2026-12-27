@@ -108,20 +108,19 @@ impl LaunchStore for MakingsLaunchStore {
         Ok(self.mine().into_iter().find(|l| l.id == id))
     }
 
-    async fn lease(
+    async fn lease_if_idle(
         &self,
         id: Uuid,
         owner: &str,
         now_ms: i64,
         until_ms: i64,
+        before_ms: Option<i64>,
     ) -> Result<Option<Launch>, StoreError> {
         let mut records = self.records();
         let Some((tenant, launch)) = records.get_mut(&id) else {
             return Ok(None);
         };
-        let free = launch.lease.as_ref().is_none_or(|lease| {
-            lease.owner.is_empty() || lease.owner == owner || lease.until_ms < now_ms
-        });
+        let free = launch.lease_available(owner, now_ms, before_ms);
         if *tenant != self.tenant || launch.state.is_terminal() || !free {
             return Ok(None);
         }
@@ -143,21 +142,7 @@ impl LaunchStore for MakingsLaunchStore {
         let Some((tenant, launch)) = records.get_mut(&next.id) else {
             return Ok(false);
         };
-        let holds = launch
-            .lease
-            .as_ref()
-            .is_some_and(|lease| lease.owner == owner && lease.until_ms >= now_ms);
-        if *tenant != self.tenant || launch.phase != expected || !holds {
-            return Ok(false);
-        }
-        let instance = next.instance.clone().or_else(|| launch.instance.clone());
-        let lease = launch.lease.clone();
-        *launch = Launch {
-            instance,
-            lease,
-            ..next.clone()
-        };
-        Ok(true)
+        Ok(*tenant == self.tenant && launch.swap_phase(expected, owner, now_ms, next))
     }
 
     async fn release_lease(&self, id: Uuid, owner: &str) -> Result<(), StoreError> {

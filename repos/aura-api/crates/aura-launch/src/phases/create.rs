@@ -6,7 +6,7 @@
 //! created, so a lost create reply never makes a second machine.
 
 use super::{done, provider_failure, retry_or_fail, timed, vm_ident, Env, Inputs, Step};
-use crate::provider::{VmSpec, GENERATION};
+use crate::provider::VmSpec;
 use crate::record::Launch;
 use crate::wire::messages::{self, ProviderOp};
 use crate::wire::{LaunchFailure, Phase};
@@ -28,7 +28,7 @@ pub(crate) async fn create(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch)
         Err(error) => {
             return retry_or_fail(launch, error, |e| provider_failure(Phase::Create, e, &vm))
         }
-        Ok(Some(found)) if found.is_generation(&launch.generation) => {
+        Ok(Some(found)) if launch.assigned(&found) => {
             launch.instance = Some(found.instance);
             launch.body.labels = found.labels;
             return done(launch, Phase::Boot);
@@ -47,11 +47,12 @@ pub(crate) async fn create(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch)
     )
     .await
     {
-        Ok(made) => {
+        Ok(made) if launch.assigned(&made) => {
             launch.instance = Some(made.instance);
             launch.body.labels = made.labels;
             done(launch, Phase::Boot)
         }
+        Ok(_) => Step::Fail(launch, messages::slot_conflict(Phase::Create, &vm)),
         // An unanswered create is looked up by name on the next advance.
         Err(error) => retry_or_fail(launch, error, |e| provider_failure(Phase::Create, e, &vm)),
     }
@@ -61,21 +62,11 @@ pub(crate) async fn create(env: Env<'_>, inputs: Inputs<'_>, mut launch: Launch)
 /// sees, wakes and destroys what a launch makes.
 fn spec(env: Env<'_>, inputs: Inputs<'_>, launch: &Launch) -> Result<VmSpec, LaunchFailure> {
     let body = &launch.body;
-    let mut labels = BTreeMap::from([
-        ("aura.user", body.user.as_str()),
-        ("aura.role", "agent"),
-        ("aura.managed", "image-v1"),
-        ("aura.owner", body.owner.as_str()),
-        ("aura.install", launch.install.as_str()),
-        ("aura.agent", launch.member.as_str()),
-        ("aura.release", body.release.sha256.as_str()),
-        ("aura.build", body.release.build.as_str()),
-        ("aura.commit", body.release.commit.as_str()),
-        (GENERATION, launch.generation.as_str()),
-    ])
-    .into_iter()
-    .map(|(key, value)| (key.to_owned(), value.to_owned()))
-    .collect::<BTreeMap<_, _>>();
+    let mut labels = launch
+        .fixed_labels()
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect::<BTreeMap<_, _>>();
     labels.extend(
         env.provider
             .recovery_labels(&launch.generation, &launch.member),

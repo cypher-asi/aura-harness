@@ -7,6 +7,7 @@
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
 //! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]); the heartbeat takes a hub token too. |
+//! | `/v1/hub/cloud/runner` | owner cloud hub (`hub:runner-follow`) | Follow an enrolled writer and submit pushed work. |
 //! | `/v1/cloud/launches` and account agent actions on `/v1/cloud/vms` | bearer or marked owner cloud hub (`hub:agent-launch`) | Agent launches, claims and account VM operations. Launch capabilities are public. |
 //! | `/v1/hub/cloud` | bearer | The caller's cloud hub, made in Aura's boxd account ([`cloud_hub`]). |
 //! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
@@ -43,6 +44,7 @@ mod account;
 mod agent_caller;
 pub mod cloud_hub;
 mod coordinator;
+mod delegation;
 pub mod devices;
 mod fleet;
 pub mod github;
@@ -207,8 +209,10 @@ fn hub_routes() -> Router<AppState> {
         .route("/v1/hub/cloud/sleep", post(cloud_hub::sleep))
         .route("/v1/cloud/fleet", post(fleet::handle))
         .nest("/v1/cloud/fleet/runner", fleet::runner::routes())
+        .route("/v1/hub/cloud/runner", post(fleet::managed::follow))
         .route("/v1/hub/cloud/coordinator", post(coordinator::reserve))
         .route("/v1/hub/grants", post(hub_grants::create))
+        .route("/v1/hub/grants/orchestrate", post(hub_grants::orchestrate))
         .route(
             "/v1/hub/grants/{hub_id}",
             get(hub_grants::get).delete(hub_grants::revoke),

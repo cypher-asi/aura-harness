@@ -3,6 +3,7 @@
 //! | Route | Auth | What |
 //! |---|---|---|
 //! | `POST /v1/hub/grants` | user, fresh sign-in | Grant the caller's hub's key: `{"hub_id","public_key":{JWK}}`. Set `agent_launch:true` only for an existing cloud key to delegate account agent VM access. |
+//! | `POST /v1/hub/grants/orchestrate` | fresh device | Opt the same live cloud key into agent launch and runner follow. |
 //! | `GET /v1/hub/grants/{hub_id}` | user | The grant, live or not, or 404. |
 //! | `POST /v1/hub/grants/{hub_id}/extend` | user | Extend a live grant within 30 days of its end to 90 days from now, and add any scope a new grant gets that it lacks (`hub:github`). |
 //! | `DELETE /v1/hub/grants/{hub_id}` | user | Revoke it (204, there or not). |
@@ -48,67 +49,123 @@ pub(super) async fn create(
     caller: Caller,
     body: Bytes,
 ) -> Result<Response, HubError> {
+    issue(&state, &caller, &body, false).await
+}
+
+/// A separate endpoint so old servers fail closed instead of ignoring an
+/// unknown field and replacing the grant with a default one.
+pub(super) async fn orchestrate(
+    State(state): State<AppState>,
+    caller: Caller,
+    body: Bytes,
+) -> Result<Response, HubError> {
+    issue(&state, &caller, &body, true).await
+}
+
+async fn issue(
+    state: &AppState,
+    caller: &Caller,
+    body: &Bytes,
+    orchestration: bool,
+) -> Result<Response, HubError> {
     if !caller.is_fresh() {
         return Err(crate::hubs::Refusal::NotFresh.into());
     }
-    let asked: NewGrant = parse(&body)?;
+    let asked: NewGrant = parse(body)?;
     let jkt = asked
         .public_key
         .thumbprint()
         .map_err(|_| HubError::Invalid("public_key is not an Ed25519 JWK".to_string()))?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
-    let hub = state.hubs.get(tenant).await?;
-    if !hub.is_some_and(|hub| {
-        hub.hub_id == asked.hub_id && hub.registration.state != HubState::Retired
-    }) {
-        return Err(ApiError::NotFound("no such hub of yours").into());
-    }
+    let hub = state
+        .hubs
+        .get(tenant)
+        .await?
+        .filter(|h| h.hub_id == asked.hub_id && h.registration.state != HubState::Retired)
+        .ok_or(ApiError::NotFound("no such hub of yours"))?;
+    let checked = if asked.agent_launch || orchestration {
+        Some(cloud_grant(state, tenant, &hub, &jkt, caller).await?)
+    } else {
+        None
+    };
     let now = now_ms();
-    let mut granted: Vec<_> = scopes::GRANTED.iter().map(ToString::to_string).collect();
-    if asked.agent_launch {
-        grant_agents(&state, tenant, asked.hub_id, &jkt, &caller).await?;
-        granted.push(scopes::AGENT_LAUNCH.to_owned());
-    }
     let grant = Grant {
         hub_id: asked.hub_id,
         user: caller.user.to_string(),
         public_key: asked.public_key,
         jkt,
-        scopes: granted,
+        scopes: granted_scopes(checked.as_ref(), orchestration),
         session_id: caller.session_id.clone(),
         created_at_ms: now,
         expires_at_ms: now + GRANT_MS,
         revoked_at_ms: None,
     };
-    state.grants.put(tenant, &grant).await?;
-    state.hub_auth.forget(grant.hub_id);
-    audit(&state, tenant, "grant.created", &grant, &caller).await?;
+    if let Some(previous) = checked {
+        replace(state, tenant, &previous, &grant).await?;
+    } else {
+        state.grants.put(tenant, &grant).await?;
+        state.hub_auth.forget(grant.hub_id);
+    }
+    audit(state, tenant, "grant.created", &grant, caller).await?;
     Ok(private(json!({ "grant": grant })))
 }
 
 /// Opting in cannot replace the key, resurrect a grant or delegate to a desktop.
 /// Each agent request also verifies the running private machine and binding.
-async fn grant_agents(
+async fn cloud_grant(
     state: &AppState,
     tenant: Tenant,
-    id: Uuid,
+    hub: &HubRecord,
     jkt: &str,
     caller: &Caller,
-) -> Result<(), HubError> {
-    let hub = state.hubs.get(tenant).await?;
-    let grant = state.grants.get(tenant, id).await?;
-    if hub.is_some_and(|h| {
-        h.hub_id == id
-            && h.registration.kind == crate::hubs::HubKind::Cloud
-            && h.registration.state != HubState::Retired
-    }) && grant.is_some_and(|g| {
-        g.hub_id == id && g.jkt == jkt && g.user == caller.user.as_str() && g.is_live(now_ms())
-    }) {
-        return Ok(());
+) -> Result<Grant, HubError> {
+    state
+        .grants
+        .get(tenant, hub.hub_id)
+        .await?
+        .filter(|g| {
+            hub.registration.kind == crate::hubs::HubKind::Cloud
+                && g.hub_id == hub.hub_id
+                && g.jkt == jkt
+                && g.user == caller.user.as_str()
+                && g.is_live(now_ms())
+        })
+        .ok_or_else(|| {
+            HubError::Invalid(
+                "Agent launches need the current cloud hub key and a live grant".into(),
+            )
+        })
+}
+
+fn granted_scopes(previous: Option<&Grant>, orchestration: bool) -> Vec<String> {
+    let mut granted: Vec<_> = scopes::GRANTED.iter().map(ToString::to_string).collect();
+    if let Some(current) = previous {
+        // Preserve an existing operator-enabled coordinator reservation.
+        // Opting into orchestration cannot create that permission.
+        if current.scopes.iter().any(|s| s == scopes::COORDINATOR) {
+            granted.push(scopes::COORDINATOR.into());
+        }
+        granted.push(scopes::AGENT_LAUNCH.into());
+        if orchestration {
+            granted.push(scopes::RUNNER_FOLLOW.into());
+        }
     }
-    Err(HubError::Invalid(
-        "Agent launches need the current cloud hub key and a live grant".into(),
-    ))
+    granted
+}
+
+async fn replace(
+    state: &AppState,
+    tenant: Tenant,
+    previous: &Grant,
+    grant: &Grant,
+) -> Result<(), HubError> {
+    if !state.grants.replace(tenant, previous, grant).await? {
+        return Err(HubError::Taken(
+            "The hub grant changed. Check the current grant before retrying.".into(),
+        ));
+    }
+    state.hub_auth.forget(grant.hub_id);
+    Ok(())
 }
 
 /// The grant of one of the caller's hubs.
@@ -134,13 +191,14 @@ pub(super) async fn extend(
             "the grant is revoked or expired; grant the hub again".to_string(),
         ));
     }
+    let previous = grant.clone();
     let widened = widen_scopes(&mut grant.scopes);
     let extended = grant.may_extend(now);
     if extended {
         grant.expires_at_ms = now + GRANT_MS;
     }
     if extended || widened {
-        state.grants.put(tenant, &grant).await?;
+        replace(&state, tenant, &previous, &grant).await?;
         let event = if extended {
             "grant.extended"
         } else {

@@ -33,14 +33,11 @@ pub(super) struct Shown {
     build: Option<RunnerBuild>,
     /// When its machine last came up, Unix milliseconds
     started_ms: Option<u64>,
-    /// What became of a build of its that failed probation, until the
-    /// hub's build changes
-    rejected: Option<String>,
 }
 
 /// The build a runner's node runs: the commit its `/health` names, and
 /// whether the hub's claim found it on another build than the hub's
-/// cloud build (`StartedRunner::outdated`, which the supervisor upgrades).
+/// cloud build (`StartedRunner::outdated`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct RunnerBuild {
     /// The commit it was built from, when its node says
@@ -86,21 +83,12 @@ impl Shown {
             trouble: None,
             build: None,
             started_ms: None,
-            rejected: None,
         }
     }
 
     /// Its node runs `build`; kept until the next link reads it again.
     pub(super) fn built(&mut self, build: RunnerBuild) {
         self.build = Some(build);
-    }
-
-    /// The hub's cloud build changed since it was linked: its node runs
-    /// another now.
-    pub(super) fn fell_behind(&mut self) {
-        if let Some(build) = &mut self.build {
-            build.outdated = true;
-        }
     }
 
     /// When a poll last reached it, Unix seconds.
@@ -132,6 +120,7 @@ impl Shown {
 
     /// Its start failed because of `why`.
     pub(super) fn failed_start(&mut self, why: &str) {
+        self.error = Some(why.into());
         self.journal("queue_runner_start_failed", Some(why));
         self.start_failed();
     }
@@ -206,18 +195,6 @@ impl Shown {
         }
     }
 
-    /// A build of its failed probation, and `note` says what became of
-    /// it; or (`None`) the hub's build changed since.
-    pub(super) fn rejected(&mut self, note: Option<String>) {
-        if note == self.rejected {
-            return;
-        }
-        if note.is_some() {
-            self.journal("queue_runner_build_rejected", note.as_deref());
-        }
-        self.rejected = note;
-    }
-
     /// Whether it is there to start runs, as its polls found it
     /// ([`super::super::stall`]).
     pub(super) fn liveness(&self) -> RunnerLiveness {
@@ -283,18 +260,8 @@ impl Shown {
     }
 
     /// What the QUEUE tab says of it: where merges are tested and land,
-    /// or why they wait and how to land them here instead, then what
-    /// became of a build of its that failed probation.
+    /// or why they wait.
     pub(super) fn line(&self) -> String {
-        let line = self.state_line();
-        match &self.rejected {
-            Some(note) if !self.is_stopped() => format!("{line} {note}"),
-            _ => line,
-        }
-    }
-
-    /// [`Self::line`] but for a rejected build.
-    fn state_line(&self) -> String {
         let machine = self.machine.as_deref().unwrap_or_default();
         let here =
             "Stop its merge-runner in AGENTS (/cloud stop-runner) to land them on this computer.";
@@ -343,20 +310,8 @@ impl Shown {
     }
 
     /// What its member row in MEMBERS says: where merges land, or in red
-    /// why they wait, else a build of its that failed probation.
+    /// why they wait.
     pub(super) fn says(&self) -> RunnerSays {
-        let says = self.state_says();
-        match &self.rejected {
-            Some(note) if says.error.is_none() && !self.is_stopped() => RunnerSays {
-                error: Some(note.clone()),
-                ..says
-            },
-            _ => says,
-        }
-    }
-
-    /// [`Self::says`] but for a rejected build.
-    fn state_says(&self) -> RunnerSays {
         let machine = self.machine.as_deref().unwrap_or("its machine");
         let here = |what: String| RunnerSays {
             title: what,
@@ -369,11 +324,7 @@ impl Shown {
             busy: false,
         };
         if let (Some(trouble), false) = (&self.trouble, self.is_stopped()) {
-            return RunnerSays {
-                title: format!("Starting {machine} afresh"),
-                error: Some(trouble.clone()),
-                busy: true,
-            };
+            return waits(trouble.clone());
         }
         match self.state {
             RunnerState::Starting => RunnerSays {

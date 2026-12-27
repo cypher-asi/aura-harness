@@ -12,7 +12,7 @@ pub trait AgentGrant: Send + Sync {
     fn origin(&self) -> &str;
     /// The grant subject, not a local vault identity.
     fn owner(&self) -> Owner;
-    /// Sign a request to an agent route on the pinned origin.
+    /// Sign a request to an agent or runner follow route on the pinned origin.
     ///
     /// # Errors
     /// Refuses other routes and failed token exchanges.
@@ -27,6 +27,10 @@ impl ManagedProvider {
         self.endpoint = format!("{}/v1/cloud/fleet", grant.origin());
         self.grant = Some(grant);
         Ok(self)
+    }
+
+    pub(crate) fn grant_backed(&self) -> bool {
+        self.grant.is_some()
     }
 
     pub(super) fn owner(&self) -> Owner {

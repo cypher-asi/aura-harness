@@ -276,7 +276,7 @@ fn take(hub: &AgentHub, part: Option<LoopPart>) -> Option<(u64, Snapshot)> {
         }
         None => lock(&keeper.loop_part).clone(),
     };
-    let snapshot = snapshot::build(&hub.inbox, &part);
+    let snapshot = snapshot::build(hub, &part);
     if last.as_ref() == Some(&snapshot) {
         return None;
     }

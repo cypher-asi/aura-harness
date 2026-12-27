@@ -1,5 +1,5 @@
 //! Status metadata is advisory only. Never log guest streams or command data.
-use super::{json, process_id, validate_reply, Duration, Error, Reason, Selection, Value};
+use super::{json, process_id, validate_reply, Error, Reason, Selection, Value};
 
 // Check the option without reading stdin or retrying a mutating request.
 const CALL: &str = "fail=-f; if curl -q --fail-with-body --version >/dev/null 2>&1; then \
@@ -83,12 +83,7 @@ impl Selection<'_> {
         command: Value,
         pin: Option<&str>,
     ) -> Result<Value, Error> {
-        let stdin = Some(command.to_string().into_bytes());
-        let out = self
-            .hubs
-            .boxd
-            .exec(id, CALL, stdin, Duration::from_secs(42))
-            .await;
+        let out = self.call_node(id, CALL, &command.to_string(), pin).await;
         let metadata = out.as_ref().ok();
         let refuse = |failure: &'static str, reason: Reason| {
             let status = metadata.and_then(|o| http_status(&o.stderr));

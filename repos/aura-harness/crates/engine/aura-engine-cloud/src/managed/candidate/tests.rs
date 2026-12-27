@@ -40,13 +40,21 @@ struct Stub {
 }
 
 impl Stub {
-    async fn new() -> Self {
+    fn new() -> Self {
+        Self::with_authority(false)
+    }
+
+    fn with_authority(granted: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (send, calls) = unbounded_channel();
         let (replies, answers) = unbounded_channel::<Value>();
         let answers = Arc::new(Mutex::new(answers));
         let app = Router::new().route(
-            "/v1/cloud/fleet/runner/managed",
+            if granted {
+                "/v1/hub/cloud/runner"
+            } else {
+                "/v1/cloud/fleet/runner/managed"
+            },
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
                     send.send((
@@ -65,10 +73,14 @@ impl Stub {
                 },
             ),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
-        let provider = Arc::new(runner_fixture(&dir, &origin));
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let origin = crate::managed::fixture::serve(app);
+        let provider = Arc::new(if granted {
+            crate::managed::tests::provider(&dir)
+                .with_grant(Arc::new(Grant(origin)))
+                .unwrap()
+        } else {
+            runner_fixture(&dir, &origin)
+        });
         Self {
             _dir: dir,
             provider,
@@ -78,7 +90,15 @@ impl Stub {
     }
 
     async fn open(&self, lease: Option<&LeaseRecord>) -> CloudResult<ManagedCandidate> {
-        ManagedCandidate::open(&self.provider, "test", "o/r", 12, "main", lease).await
+        ManagedCandidate::open(
+            &self.provider,
+            &Owner::from_subject("test").unwrap(),
+            "o/r",
+            12,
+            "main",
+            lease,
+        )
+        .await
     }
 
     fn next(&mut self, action: &str, epoch: Option<u64>, body: Option<Value>) -> String {
@@ -148,7 +168,7 @@ fn ack_requires_exact_pending_order_status_head_and_manual_pause() {
 
 #[tokio::test]
 async fn rejected_stage_acknowledgements_use_the_stage_trace_without_secrets() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     api.replies.send(reply(None, Value::Null)).unwrap();
     let mut candidate = api.open(None).await.unwrap();
     api.next("prepare", None, None);
@@ -182,7 +202,7 @@ async fn rejected_stage_acknowledgements_use_the_stage_trace_without_secrets() {
 
 #[tokio::test]
 async fn only_a_verified_stage_enables_the_successor_epoch() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     api.replies.send(reply(None, Value::Null)).unwrap();
     let mut candidate = api.open(None).await.unwrap();
     assert_eq!(candidate.name, name());
@@ -223,7 +243,7 @@ async fn only_a_verified_stage_enables_the_successor_epoch() {
 
 #[tokio::test]
 async fn probe_is_read_only_and_requires_the_exact_live_record() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     let record = lease();
     let mut changed = record.clone();
     changed.expires_at += chrono::Duration::seconds(5);
@@ -245,7 +265,7 @@ async fn probe_is_read_only_and_requires_the_exact_live_record() {
 
 #[tokio::test]
 async fn failed_refresh_blocks_the_action_and_is_retried_before_it() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     let record = lease();
     api.replies.send(reply(Some(&record), page())).unwrap();
     let candidate = api.open(Some(&record)).await.unwrap();
@@ -268,7 +288,7 @@ async fn failed_refresh_blocks_the_action_and_is_retried_before_it() {
 
 #[tokio::test]
 async fn normal_actions_keep_their_regular_wire_bodies() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     let record = lease();
     api.replies.send(reply(Some(&record), page())).unwrap();
     let candidate = api.open(Some(&record)).await.unwrap();
@@ -317,7 +337,7 @@ async fn normal_actions_keep_their_regular_wire_bodies() {
 
 #[tokio::test]
 async fn incomplete_or_inconsistent_preparation_is_refused() {
-    let api = Stub::new().await;
+    let api = Stub::new();
     let mut missing = reply(None, Value::Null);
     missing.as_object_mut().unwrap().remove("lease");
     api.replies.send(missing).unwrap();
@@ -342,7 +362,7 @@ async fn incomplete_or_inconsistent_preparation_is_refused() {
 
 #[tokio::test]
 async fn changed_pins_or_lease_are_refused() {
-    let api = Stub::new().await;
+    let api = Stub::new();
     let record = lease();
     api.replies.send(reply(Some(&record), page())).unwrap();
     let candidate = api.open(Some(&record)).await.unwrap();
@@ -372,7 +392,7 @@ mod diagnostics;
 
 #[tokio::test]
 async fn forbidden_stage_at_desktop_epoch_77_does_not_enable_cloud() {
-    let mut api = Stub::new().await;
+    let mut api = Stub::new();
     api.replies.send(reply(None, Value::Null)).unwrap();
     let mut candidate = api.open(None).await.unwrap();
     api.next("prepare", None, None);
@@ -387,5 +407,52 @@ async fn forbidden_stage_at_desktop_epoch_77_does_not_enable_cloud() {
     assert_eq!(request["action"], "stage");
     assert_eq!(request["epoch"], 77);
     assert!(candidate.page(0).await.is_err());
+    assert!(api.calls.is_empty());
+}
+
+struct Grant(String);
+
+#[async_trait::async_trait]
+impl crate::AgentGrant for Grant {
+    fn origin(&self) -> &str {
+        &self.0
+    }
+
+    fn owner(&self) -> aura_core_auth::Owner {
+        aura_core_auth::Owner::Zid {
+            user_id: "test".into(),
+        }
+    }
+
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+    ) -> CloudResult<reqwest::RequestBuilder> {
+        assert_eq!(path, "/v1/hub/cloud/runner");
+        assert_eq!(method, reqwest::Method::POST);
+        Ok(reqwest::Client::new()
+            .post(format!("{}{path}", self.0))
+            .header("authorization", "DPoP fixture"))
+    }
+}
+
+#[tokio::test]
+async fn hub_without_desktop_follows_the_pinned_process_but_cannot_administer_it() {
+    let mut api = Stub::with_authority(true);
+    assert!(api.open(None).await.is_err());
+    let record = lease();
+    api.replies.send(reply(Some(&record), page())).unwrap();
+    let peer = api.open(Some(&record)).await.unwrap();
+    assert_eq!(api.next("probe", None, None), "DPoP fixture");
+    *peer.refresh_at.lock().await = Instant::now();
+    api.replies.send(reply(Some(&record), page())).unwrap();
+    peer.page(3).await.unwrap();
+    assert_eq!(
+        api.next("page", Some(record.epoch), Some(json!({"finished":3}))),
+        "DPoP fixture"
+    );
+    assert!(peer.release_if_drained().await.is_err());
+    assert!(peer.drain(Duration::from_secs(30)).await.is_err());
     assert!(api.calls.is_empty());
 }

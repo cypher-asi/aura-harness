@@ -25,6 +25,7 @@ const OWNER: &str = "runner:r1";
 struct Fixture {
     state: Mutex<QueueState>,
     down: AtomicBool,
+    reject_a: AtomicBool,
 }
 
 impl Fixture {
@@ -68,6 +69,9 @@ impl RunnerApi for Fixture {
     }
     async fn enqueue(&self, request: &EnqueueRequest) -> Result<EnqueueAnswer, RunnerError> {
         self.up()?;
+        if self.reject_a.load(Ordering::SeqCst) && request.request.push.branch == "aura/a" {
+            return Err(RunnerError("submission unavailable".into()));
+        }
         let mut state = self.state.lock().unwrap();
         let enqueued = state.enqueue(request.request.clone(), Utc::now());
         Ok(EnqueueAnswer::from(&enqueued))
@@ -214,4 +218,79 @@ async fn an_unreachable_runner_keeps_merges_waiting_and_never_opens_the_gate() {
     assert_eq!(view.runner.branches(), ["aura/a"]);
     assert!(view.link.last_error().is_none());
     assert!(!view.gate.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_restarted_follower_resends_its_new_head_even_if_the_runner_reused_its_id() {
+    for finished in [false, true] {
+        let view = view().await;
+        view.link.forward(push("aura/a", "a1")).await.unwrap();
+        view.runner.down.store(true, Ordering::SeqCst);
+        // The hub still sees q1 waiting. The runner can start or even
+        // finish q1 while the hub updates its own q1 to the next head.
+        view.link.forward(push("aura/a", "a2")).await.unwrap();
+        {
+            let mut state = view.runner.state.lock().unwrap();
+            let run = state.claim_next(Utc::now()).unwrap();
+            assert_eq!(run.head, "a1");
+        }
+        if finished {
+            view.runner.finish("aura/a", MergeStatus::Merged);
+        }
+        let hub =
+            MergeQueue::open_follower(view.hub.repo().clone(), Arc::new(Never), Limits::default())
+                .await
+                .unwrap();
+        let link = RunnerLink::new(
+            view.runner.clone(),
+            hub.clone(),
+            view.link.lease().clone(),
+            view.gate.clone(),
+        );
+        view.runner.down.store(false, Ordering::SeqCst);
+        for _ in 0..2 {
+            assert_eq!(link.poll_follower(10).await.state, LinkState::Runner);
+            assert!(!view.gate.load(Ordering::SeqCst));
+            let entries = view.runner.state.lock().unwrap().entries.clone();
+            assert_eq!(entries.len(), 2, "{entries:?}");
+            assert_eq!(entries[0].head, "a1");
+            assert_eq!(entries[1].head, "a2");
+            assert_eq!(entries[1].status, MergeStatus::Queued);
+        }
+        let entries = hub.entries().await;
+        assert_eq!(entries.len(), 2);
+        assert_ne!(entries[0].id, entries[1].id);
+        assert!(entries
+            .iter()
+            .any(|e| e.head == "a2" && e.status == MergeStatus::Queued));
+    }
+}
+
+#[tokio::test]
+async fn healthy_pages_do_not_hide_failed_submissions() {
+    let view = view().await;
+    view.runner.reject_a.store(true, Ordering::SeqCst);
+    view.link.forward(push("aura/a", "a1")).await.unwrap();
+    // A different push is only in the hub journal when it reconnects.
+    // The refused entry must not starve that independent branch.
+    view.hub.enqueue(push("aura/b", "b1")).await.unwrap();
+    for misses in 1..=3 {
+        assert_eq!(
+            view.link.poll_follower(10).await.state,
+            LinkState::Unreachable { misses }
+        );
+        assert!(view
+            .link
+            .last_error()
+            .unwrap()
+            .contains("submission unavailable"));
+        assert!(!view.gate.load(Ordering::SeqCst));
+        assert_eq!(view.runner.branches(), ["aura/b"]);
+    }
+    view.runner.reject_a.store(false, Ordering::SeqCst);
+    for _ in 0..2 {
+        assert_eq!(view.link.poll_follower(10).await.state, LinkState::Runner);
+        assert_eq!(view.runner.branches(), ["aura/b", "aura/a"]);
+        assert!(view.link.last_error().is_none());
+    }
 }

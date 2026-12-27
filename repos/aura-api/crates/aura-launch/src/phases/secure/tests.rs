@@ -4,6 +4,32 @@ use crate::wire::messages::ProviderStatus;
 use crate::wire::{Code, LaunchState, Phase};
 
 #[tokio::test]
+async fn an_explicit_enrollment_must_still_match_the_pinned_release() {
+    use crate::phases::{enroll, tests::refused};
+    use crate::wire::EnrollRequest;
+
+    let f = Fixture::new();
+    let (id, _) = f.launched().await;
+    let machine = f.launch(id).machine;
+    let request = EnrollRequest {
+        protocol: 1,
+        node_token: f.token.clone(),
+    };
+    f.provider
+        .state()
+        .vms
+        .get_mut(&machine)
+        .unwrap()
+        .labels
+        .remove("aura.build");
+    let failure = refused(enroll(f.env(), id, &request, &f.owner()).await);
+    assert_eq!(failure.code, Code::SlotConflict);
+    assert_eq!((failure.phase, failure.launch), (Phase::Secure, Some(id)));
+    assert_eq!(f.provider.calls_of(Call::Enroll).len(), 1);
+    assert_eq!(f.launch(id).state, LaunchState::ReadyServer);
+}
+
+#[tokio::test]
 async fn each_sub_step_that_fails_is_named() {
     let table = [
         (Call::PinPort, "pinning the proxy port"),

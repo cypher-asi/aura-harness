@@ -46,18 +46,18 @@ fn an_ended_cloud_turn_frees_its_agent_through_the_loop() {
 fn an_ended_move_lets_its_agent_take_work_only_through_the_loop() {
     let cloud = CloudState::default();
     let agent = AgentId::generate();
-    cloud.shared.moving.lock().insert(agent);
-    cloud.shared.end_move(agent);
+    let mark = MoveMark::take(&cloud.shared, agent);
+    drop(mark);
     assert!(!cloud.is_moving(agent), "no loop listens: let go at once");
 
     let mut ended = cloud.take_ended();
-    cloud.shared.moving.lock().insert(agent);
+    let mark = MoveMark::take(&cloud.shared, agent);
     cloud
         .shared
         .running
         .lock()
         .insert(agent, CancellationToken::new());
-    cloud.shared.end_move(agent);
+    drop(mark);
     assert!(
         cloud.is_moving(agent),
         "work still queues until the loop hears"

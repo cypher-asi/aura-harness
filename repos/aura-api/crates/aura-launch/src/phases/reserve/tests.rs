@@ -262,3 +262,34 @@ async fn a_legacy_primary_of_unknown_owner_blocks_placement() {
     );
     assert!(f.provider.calls_of(Call::Create).is_empty());
 }
+
+#[tokio::test]
+async fn start_never_adopts_another_intent_or_discloses_its_launch() {
+    use crate::wire::{NodeToken, PlanChoice};
+    let f = Fixture::new();
+    let (id, _) = f.launched().await;
+    let before = f.launch(id);
+    let mut install = f.request("key-1", 'a');
+    install.install = "other".into();
+    let mut plan = f.request("key-1", 'a');
+    plan.plan = Some(PlanChoice::Claude);
+    for request in [install, plan, f.request("key-1", 'b')] {
+        let failure = refused(f.start_with(&request).await);
+        assert_eq!(failure.code, Code::RequestInvalid);
+        assert_eq!(failure.launch, None);
+    }
+    for key in ["key-1", "fresh"] {
+        let mut request = f.request(key, 'a');
+        request.node_token_hash = NodeToken::from_bytes([0; 32]).hash();
+        let failure = refused(f.start_with(&request).await);
+        let expected = if key == "key-1" {
+            Code::NodeTokenMismatch
+        } else {
+            Code::MemberAlreadyPlaced
+        };
+        assert_eq!(failure.code, expected);
+        assert_eq!(failure.launch, None);
+    }
+    assert_eq!(f.launch(id), before);
+    assert_eq!(f.leftovers(), (1, 1));
+}

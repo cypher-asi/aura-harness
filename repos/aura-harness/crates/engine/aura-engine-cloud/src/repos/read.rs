@@ -24,6 +24,7 @@ use parking_lot::Mutex;
 
 use super::{RepoBinding, RepoSync};
 use crate::github::{GithubError, RepoRef, RepoToken, RepoTokens};
+use aura_exec_merge_queue::credentials::GitToken;
 
 /// What a [`RepoSync`]'s tokens may do.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -40,6 +41,53 @@ pub enum RepoAccess {
 }
 
 impl RepoSync {
+    /// A private Git lease read never provisions a secret or a VM.
+    /// Verify the first token's repository identity before persisting a pin.
+    /// Every later read must still match the pin, even after a restart.
+    pub(crate) async fn lease_read_token(&self, repo: &RepoRef) -> crate::CloudResult<GitToken> {
+        self.scoped_token(repo, RepoAccess::Read).await
+    }
+
+    /// Only a previously pinned repository can receive an agent branch.
+    /// No VM, secret or credential file participates in this relay.
+    pub(crate) async fn member_relay_token(&self, repo: &RepoRef) -> crate::CloudResult<GitToken> {
+        self.scoped_token(repo, RepoAccess::Write).await
+    }
+
+    async fn scoped_token(
+        &self,
+        repo: &RepoRef,
+        access: RepoAccess,
+    ) -> crate::CloudResult<GitToken> {
+        use super::binding::refused;
+        let gate = self.gate(repo);
+        let _one = gate.lock().await;
+        let pinned = self.binding(repo).await?;
+        let tokens = self
+            .tokens
+            .as_deref()
+            .ok_or_else(|| refused(&"missing GitHub broker"))?;
+        let grant = match (access, pinned.as_ref()) {
+            (RepoAccess::Read, pin) => tokens.mint_read(repo, pin.map(|binding| binding.id)).await,
+            (RepoAccess::Write, Some(pin)) => tokens.mint_id(repo, pin.id).await,
+            _ => return Err(refused(&"a member push requires a verified repository pin")),
+        }
+        .map_err(|_| refused(&"cloud GitHub grant unavailable"))?;
+        if grant.repository_id == 0
+            || !grant
+                .canonical
+                .full_name()
+                .eq_ignore_ascii_case(&repo.full_name())
+            || grant.expires_at_ms <= super::now_ms()
+        {
+            return Err(refused(&"invalid cloud GitHub grant"));
+        }
+        let token =
+            GitToken::new(&grant.token).ok_or_else(|| refused(&"invalid Git credential"))?;
+        self.pin_grant(repo, pinned.as_ref(), &grant).await?;
+        Ok(token)
+    }
+
     /// What this sync's tokens may do.
     #[must_use]
     pub fn access(&self) -> RepoAccess {

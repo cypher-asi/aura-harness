@@ -452,3 +452,11 @@ fn hub_cloud_setup_takes_each_step() {
     }
     assert!(setup("rm").is_err());
 }
+
+#[test]
+fn only_an_explicit_orchestration_opt_in_can_reuse_the_registered_key() {
+    assert!(parse(&["cloud", "grant-hub"]).is_err());
+    assert!(parse(&["cloud", "grant-hub", "--key", "jwk"]).is_ok());
+    assert!(parse(&["cloud", "grant-hub", "--orchestrate"]).is_ok());
+    assert!(parse(&["cloud", "grant-hub", "--key", "jwk", "--orchestrate"]).is_ok());
+}

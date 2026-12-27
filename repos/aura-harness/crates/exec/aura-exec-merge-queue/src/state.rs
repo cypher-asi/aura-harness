@@ -174,19 +174,28 @@ impl QueueState {
     ) -> Enqueued {
         let waits = self.throttle_note(&request.push.branch, now);
         let push = &request.push;
+        // A retry of an earlier run can arrive after the branch was
+        // pushed again. Check its exact identity before updating a waiter.
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .rev()
+            .find(|entry| entry.branch == push.branch && entry.head == push.head)
+        {
+            // Intake may have found the queued head before its author.
+            if entry.status == MergeStatus::Queued
+                && entry.origin.agent.is_none()
+                && request.origin.agent.is_some()
+            {
+                entry.origin = request.origin;
+            }
+            return Enqueued::Duplicate(entry.id.clone());
+        }
         if let Some(entry) = self
             .entries
             .iter_mut()
             .find(|entry| entry.branch == push.branch && entry.status == MergeStatus::Queued)
         {
-            if entry.head == push.head {
-                // Found on the remote first, the push names no agent yet:
-                // the agent's own push tool says who it is.
-                if entry.origin.agent.is_none() && request.origin.agent.is_some() {
-                    entry.origin = request.origin;
-                }
-                return Enqueued::Duplicate(entry.id.clone());
-            }
             entry.pushed_at = Some(now);
             entry.updated_at = Some(now);
             entry.head.clone_from(&push.head);
@@ -199,18 +208,6 @@ impl QueueState {
                 entry.detail = waits;
             }
             return Enqueued::Updated(entry.id.clone());
-        }
-        // A head seen before, in any state, is never queued again: a
-        // merged one is on the target, and a failed or cancelled one
-        // fails the same way. Only a new head, or a requeue by hand
-        // ([`QueueAction::Requeue`]), runs it again.
-        if let Some(entry) = self
-            .entries
-            .iter()
-            .rev()
-            .find(|entry| entry.branch == push.branch && entry.head == push.head)
-        {
-            return Enqueued::Duplicate(entry.id.clone());
         }
         let id = EntryId::from_seq(self.next_seq);
         self.next_seq += 1;

@@ -242,12 +242,8 @@ async fn reply<T: DeserializeOwned>(
             fail("node request failed; check connectivity")
         }
     };
-    let response = match request
-        .bearer_auth(token.expose())
-        .timeout(CALL_LIMIT)
-        .send()
-        .await
-    {
+    let request = request.bearer_auth(token.expose()).timeout(CALL_LIMIT);
+    let response = match crate::managed::send(request).await {
         Ok(response) => response,
         Err(error) => return Err(fail(&super::node_reach::describe(&error).await)),
     };

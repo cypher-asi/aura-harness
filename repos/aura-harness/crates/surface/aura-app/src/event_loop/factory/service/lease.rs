@@ -114,6 +114,9 @@ pub(crate) async fn channel_release_lease(
     let Some(runner) = repo_queue.runner.as_ref() else {
         return Err("this channel's queue lands without a landing lease".to_string());
     };
+    if service.hub.is_cloud_hub() {
+        return Err("A cloud hub cannot release or take a landing lease.".into());
+    }
     let lease = runner.lease();
     let done = match force_revision {
         Some(revision) => repo_queue
