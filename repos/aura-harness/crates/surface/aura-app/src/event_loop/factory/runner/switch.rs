@@ -182,15 +182,26 @@ impl RunnerHook {
                     .await
                     .map(|()| None)
             };
-            let result = self.verify_placement(&mut view, result).await;
-            let result = view.finish(job.queue.repo(), result).await;
-            self.publish_placement(&view);
-            self.wake.notify_one();
-            return result;
+            return self.finish_switch(job, view, result).await;
         }
         view.effective = self.effective(&self.lease.seen().await);
         self.publish_placement(&view);
         Ok(view.line())
+    }
+
+    // Deferred and immediate requests publish exactly the same Git-backed
+    // outcome. Only a verified placement changes the restart preference.
+    async fn finish_switch(
+        &self,
+        job: &PollJob,
+        mut view: Placement,
+        result: Result<Option<LeaseSeen>, String>,
+    ) -> Result<String, String> {
+        let result = self.verify_placement(&mut view, result).await;
+        let result = view.finish(job.queue.repo(), result).await;
+        self.publish_placement(&view);
+        self.wake.notify_one();
+        result
     }
 
     async fn verify_placement(
@@ -330,14 +341,9 @@ impl RunnerHook {
         let result = self
             .move_managed(cloud, job, generation, slot, Some(intent))
             .await;
-        view.effective = match &result {
-            Ok(seen) => self.owner_label(seen),
-            Err(_) => self.effective(&self.lease.seen().await),
-        };
-        let answer = view.finish(job.queue.repo(), result.map(|_| ())).await;
-        self.publish_placement(&view);
-        self.wake.notify_one();
-        answer.map(|_| ())
+        self.finish_switch(job, view, result.map(Some))
+            .await
+            .map(|_| ())
     }
 
     async fn legacy_handoff(

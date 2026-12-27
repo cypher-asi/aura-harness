@@ -163,17 +163,20 @@ impl RunnerHook {
             .queue
             .reserve_drained()
             .ok_or("local queue is not drained")?;
+        self.check_switch(job, &attempt)?;
+        let account = cloud
+            .runner_account()
+            .ok_or("no signed-in managed account")?;
         if let Some(intent) = pending {
-            self.check_switch(job, &attempt)?;
-            let account = cloud
-                .runner_account()
-                .ok_or("no signed-in managed account")?;
             if !intent.matches(&account, attempt.repo, attempt.target, chrono::Utc::now()) {
                 return Err("desktop handoff expired or destination changed".into());
             }
             slot.clear().await?;
         }
         let peer = self.stage_candidate(cloud, job, &attempt, local).await?;
+        if cloud.runner_account().as_ref() != Some(&account) {
+            return Err("managed account changed during staging; lease not transferred".into());
+        }
         attempt.epoch = self.transfer(local, &peer.name).await?;
         self.publish_candidate(cloud, job, peer, &attempt, Attach::Switch)
             .await
@@ -204,7 +207,7 @@ impl RunnerHook {
         self.check_switch(job, attempt)?;
         peer.stage(local, &journal)
             .await
-            .map_err(|e| format!("cannot stage queue: {e}"))?;
+            .map_err(|e| format!("lease not transferred; {e}"))?;
         if tokio::fs::read(&path)
             .await
             .map_err(|e| format!("cannot recheck queue before transfer: {e}"))?
