@@ -211,10 +211,19 @@ fn only_exact_final_http_metadata_counts() {
     }
 }
 
+fn expected_reason(status: u16, code: &str) -> &'static str {
+    match (status, code) {
+        (403, _) => "node_access",
+        (409, "process_changed") => "receipt",
+        (409, "already_staged") => "stage_occupied",
+        (409, _) => "node_conflict",
+        _ => "dispatch",
+    }
+}
+
 async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
     let logs = LogBuffer::default();
-    let subscriber = logs.subscriber();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = tracing::subscriber::set_default(logs.subscriber());
     for (status, body, code) in [
         (403, "no staged runner", "unknown"),
         (200, "private-body", "unknown"),
@@ -224,10 +233,9 @@ async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
         (409, "", "unknown"),
     ] {
         let pin = (status != 403).then_some("private-pin");
-        let phase = if pin.is_some() {
-            "pinned"
-        } else {
-            "initial_probe"
+        let phase = match pin {
+            Some(_) => "pinned",
+            None => "initial_probe",
         };
         let (exit_code, failure) = if status == 200 {
             (0, "json")
@@ -242,7 +250,10 @@ async fn check_diagnostics(boxd: &FakeBoxd, selection: &Selection<'_>) {
                 pin,
             )
             .await;
-        assert!(matches!(result, Err(Error::Managed(Reason::Dispatch))));
+        let Err(Error::Managed(reason)) = result else {
+            panic!("expected fleet refusal")
+        };
+        assert_eq!(reason.code(), expected_reason(status, code));
         let text = String::from_utf8(std::mem::take(&mut *logs.0.lock().unwrap())).unwrap();
         for field in [
             "operation=\"prepare\"".to_owned(),

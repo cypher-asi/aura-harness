@@ -31,6 +31,9 @@ pub(in crate::gateway) struct ManagedRunner {
     build: String,
     #[serde(skip_deserializing)]
     process_id: String,
+    // Process-local proof only. A different node must not adopt a checkout.
+    #[serde(skip)]
+    staged: std::sync::OnceLock<blake3::Hash>,
 }
 
 impl ManagedMode {
@@ -136,18 +139,14 @@ pub(in crate::gateway) async fn queue_managed_handler(
     let (lease, result) = match request.action.as_str() {
         "probe" => match slot.as_ref() {
             None => (None, Value::Null),
-            Some(runner) => {
-                let page = runner.page(0).await;
-                (
-                    runner.confirmed_lease().await.map_err(internal)?,
-                    encode(page)?,
-                )
-            }
+            Some(runner) => match runner.confirmed_lease().await.map_err(internal)? {
+                Some(lease) => (Some(lease), encode(runner.page(0).await)?),
+                // A standby is not an incumbent. A repeated prepare can only
+                // recover its exact stage under the live predecessor lease.
+                None => (None, Value::Null),
+            },
         },
         "stage" => {
-            if slot.is_some() {
-                return Err(conflict("runner already staged"));
-            }
             let epoch = request.epoch.ok_or_else(|| bad("missing lease epoch"))?;
             let page = stage::stage(slot, identity, epoch, decode(request.body)?).await?;
             (None, encode(page)?)

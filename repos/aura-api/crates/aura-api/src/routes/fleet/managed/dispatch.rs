@@ -57,6 +57,24 @@ fn rejection_code(exit: i32, status: Option<u16>, body: &[u8]) -> &'static str {
     }
 }
 
+// Guest metadata can explain a refusal, never authorize a result. Unknown
+// bodies stay opaque even if they contain a recognizable substring.
+fn exit_reason(exit: i32, status: Option<u16>, code: &str) -> Reason {
+    match (exit, status, code) {
+        (22, Some(401 | 403), _) => Reason::NodeAccess,
+        (22, Some(409), "process_changed") => Reason::Receipt,
+        (22, Some(409), "hub_lease_not_held" | "runner_lease_not_held") => Reason::Lease,
+        (22, Some(409), "already_staged" | "fresh_clone_required") => Reason::StageOccupied,
+        (22, Some(409), "journal_running" | "pending_not_pushed") => Reason::StageJournal,
+        (22, Some(409), "wrong_repository" | "wrong_clone_or_target") => Reason::StageDestination,
+        (22, Some(409), _) => Reason::NodeConflict,
+        (22, Some(413), _) | (63, _, _) => Reason::NodeLimit,
+        (22, Some(500..=599), _) => Reason::NodeFailure,
+        (7 | 28 | 52 | 56, _, _) => Reason::NodeTransport,
+        _ => Reason::Dispatch,
+    }
+}
+
 impl Selection<'_> {
     // A pinned prepare also sends action=probe, so use the actual pin, not the action.
     pub(super) async fn dispatch(
@@ -82,21 +100,24 @@ impl Selection<'_> {
                 failure, vm_exit = metadata.map(|o| o.exit_code),
                 http_status = status, operation = operation(&self.request.action), rejection_code = code,
                 "managed runner dispatch failed");
-            Error::Managed(reason)
+            Error::Managed(match (failure, metadata) {
+                ("exit", Some(out)) => exit_reason(out.exit_code, status, code),
+                _ => reason,
+            })
         };
-        let out = metadata.ok_or_else(|| refuse("transport", Reason::Dispatch))?;
+        let out = metadata.ok_or_else(|| refuse("transport", Reason::NodeTransport))?;
         if !out.success() {
             return Err(refuse("exit", Reason::Dispatch));
         }
         if out.stdout.len() > 4 * 1024 * 1024 {
-            return Err(refuse("size", Reason::Dispatch));
+            return Err(refuse("size", Reason::NodeLimit));
         }
         let reply = self
             .decode(id, &out.stdout)
             .map_err(|category| refuse(category, Reason::Dispatch))?;
         if let Some(process) = pin {
             if reply["process_id"] != process {
-                return Err(refuse("process_pin", Reason::Dispatch));
+                return Err(refuse("process_pin", Reason::Receipt));
             }
             validate_reply(&self.request, &self.slot.name, &reply, (self.hubs.clock)()).map_err(
                 |error| match error {

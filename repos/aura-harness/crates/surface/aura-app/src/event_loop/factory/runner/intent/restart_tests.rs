@@ -81,13 +81,7 @@ async fn desktop_child() {
     };
     eprintln!("{phase} pid={}", std::process::id());
     if phase == "request" {
-        assert!(matches!(hook.lease.claim().await, Ownership::HeldBy { .. }));
-        let slot = hook.replace_intent().await.unwrap();
-        let pending = hook
-            .defer(&slot, Some("account".into()), repo, "main".into())
-            .await
-            .unwrap_err();
-        assert!(pending.contains("pending"));
+        request_during_skew(hook, repo).await;
     } else {
         assert_eq!(phase, "restart");
         let queue = MergeQueue::open(
@@ -98,6 +92,7 @@ async fn desktop_child() {
         .await
         .unwrap();
         assert_eq!(hook.lease.claim().await, Ownership::Owned);
+        refuse_first(&hook, &queue, &repo).await;
         hook.reconcile_with(
             &queue,
             &tokio_util::sync::CancellationToken::new(),
@@ -117,6 +112,47 @@ async fn desktop_child() {
         assert!(!fs::try_exists(hook.intent_path().unwrap()).await.unwrap());
     }
     fs::write(top.join(phase), b"done").await.unwrap();
+}
+
+async fn request_during_skew(mut hook: RunnerHook, repo: RepoRef) {
+    // Use a fixed clock inside the predecessor's skew window. The
+    // restarted process uses real time, after that window has passed.
+    let expiry = hook.lease.peek().await.unwrap().unwrap().expires_at;
+    let now = expiry + chrono::Duration::seconds(1);
+    let lease = Arc::try_unwrap(hook.lease).ok().unwrap();
+    hook.lease = Arc::new(lease.with_clock(Arc::new(move || now)));
+    assert!(matches!(hook.lease.claim().await, Ownership::HeldBy { .. }));
+    let slot = hook.replace_intent().await.unwrap();
+    let pending = hook
+        .defer(&slot, Some("account".into()), repo, "main".into())
+        .await
+        .unwrap_err();
+    assert!(pending.contains("pending"));
+}
+
+async fn refuse_first(hook: &super::super::RunnerHook, queue: &MergeQueue, repo: &RepoRef) {
+    let before = hook.lease.peek().await.unwrap();
+    let refusal = hook
+        .reconcile_with(
+            queue,
+            &tokio_util::sync::CancellationToken::new(),
+            async || Some(((), "account".into(), repo.clone(), "main".into())),
+            async |(), _, slot, _| {
+                let _reservation = queue.reserve_drained().unwrap();
+                slot.clear().await?;
+                Err("stage refused".into())
+            },
+        )
+        .await;
+    assert_eq!(refusal.unwrap_err(), "stage refused");
+    assert_eq!(hook.lease.peek().await.unwrap(), before);
+    assert!(hook.gate.load(Ordering::SeqCst));
+    // No automatic replay. Model an explicit second user request.
+    assert!(!fs::try_exists(hook.intent_path().unwrap()).await.unwrap());
+    let slot = hook.replace_intent().await.unwrap();
+    hook.defer(&slot, Some("account".into()), repo.clone(), "main".into())
+        .await
+        .unwrap_err();
 }
 
 async fn refs(root: &Path) -> String {
@@ -210,14 +246,12 @@ async fn restart_through_fenced_landing() {
     let root = dir.path();
     setup(root).await;
     let old = root.join("old");
-    let lease = || RemoteLease::new(old.clone(), "origin", "hub:previous", LeaseTimes::default());
-    let stale = lease();
+    let times = LeaseTimes::default();
+    let past = Utc::now() - times.ttl - times.skew - chrono::Duration::seconds(1);
+    let stale = RemoteLease::new(old.clone(), "origin", "hub:previous", times)
+        .with_clock(Arc::new(move || past));
     assert_eq!(stale.claim().await, Ownership::Owned);
     desktop(root, "request").await;
-    // A second instance releases while the original still caches its live SHA.
-    let previous = lease();
-    assert_eq!(previous.claim().await, Ownership::Owned);
-    previous.release().await.unwrap();
     desktop(root, "restart").await;
     timeout(Duration::from_secs(75), land(root, &stale))
         .await

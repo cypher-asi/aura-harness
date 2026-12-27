@@ -10,12 +10,12 @@ use aura_exec_merge_queue::{
     describe_target, MergeEntry, MergeStatus, Paused, QueueState, QueueStore, RepoPaths,
 };
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::OwnedMutexGuard;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Journal {
     owner: String,
@@ -65,6 +65,24 @@ impl Journal {
         Ok(())
     }
 
+    fn state(self) -> QueueState {
+        QueueState {
+            entries: self.entries,
+            paused: self.paused,
+            next_seq: self.next_seq,
+            ..QueueState::default()
+        }
+    }
+
+    async fn verify_saved(self, dir: PathBuf) -> ApiResult<()> {
+        let path = dir.join(aura_exec_merge_queue::QUEUE_FILE);
+        let bytes = tokio::fs::read(path).await.map_err(internal)?;
+        if serde_json::from_slice::<QueueState>(&bytes).map_err(internal)? != self.state() {
+            return Err(conflict("runner requires a fresh clone"));
+        }
+        Ok(())
+    }
+
     fn install(self, dir: PathBuf) -> ApiResult<()> {
         let mut ids = std::collections::HashSet::new();
         // History may have been cleared, so the visible IDs alone aren't
@@ -92,14 +110,7 @@ impl Journal {
             std::io::ErrorKind::AlreadyExists => conflict("runner requires a fresh clone"),
             _ => internal(e),
         })?;
-        QueueStore::new(dir)
-            .save(&QueueState {
-                entries: self.entries,
-                paused: self.paused,
-                next_seq,
-                ..QueueState::default()
-            })
-            .map_err(internal)
+        QueueStore::new(dir).save(&self.state()).map_err(internal)
     }
 }
 
@@ -114,16 +125,7 @@ fn require_live(record: Option<LeaseRecord>, owner: &str, epoch: u64) -> ApiResu
     Ok(())
 }
 
-pub(super) async fn stage(
-    mut slot: OwnedMutexGuard<Option<Arc<QueueRunner>>>,
-    identity: &ManagedRunner,
-    epoch: u64,
-    journal: Journal,
-) -> ApiResult<RunnerPage> {
-    journal.validate()?;
-    let next = epoch
-        .checked_add(1)
-        .ok_or_else(|| bad("lease epoch overflow"))?;
+async fn destination(identity: &ManagedRunner) -> ApiResult<(RunnerSpec, RepoPaths, GhForge)> {
     let spec = identity.spec();
     let repo = RepoPaths::of(&spec.repo).await.map_err(internal)?;
     if repo.top != spec.repo
@@ -141,13 +143,54 @@ pub(super) async fn stage(
         spec.remote.clone(),
         identity.repository_id,
     );
+    Ok((spec, repo, forge))
+}
+
+impl Journal {
+    fn receipt(&self, epoch: u64) -> ApiResult<blake3::Hash> {
+        let bytes = serde_json::to_vec(&(epoch, self)).map_err(internal)?;
+        Ok(blake3::hash(&bytes))
+    }
+}
+
+pub(super) async fn stage(
+    mut slot: OwnedMutexGuard<Option<Arc<QueueRunner>>>,
+    identity: &ManagedRunner,
+    epoch: u64,
+    journal: Journal,
+) -> ApiResult<RunnerPage> {
+    journal.validate()?;
+    let next = epoch
+        .checked_add(1)
+        .ok_or_else(|| bad("lease epoch overflow"))?;
+    let (spec, repo, forge) = destination(identity).await?;
     let times = LeaseTimes::default();
     let lease = RemoteLease::new(spec.repo.clone(), &spec.remote, &spec.owner, times);
     let owner = journal.owner.clone();
     verify_hub(&lease, &owner, epoch).await?;
-    tokio::task::spawn_blocking(move || journal.install(repo.queue_dir()))
-        .await
-        .map_err(internal)??;
+    let receipt = journal.receipt(epoch)?;
+    if let Some(previous) = identity.staged.get() {
+        if previous != &receipt {
+            return Err(conflict("runner already staged"));
+        }
+        if let Some(runner) = slot.as_ref() {
+            return Ok(runner.page(0).await);
+        }
+        // A failed start may have left files. Refuse even a matching
+        // request unless the saved state is still exactly our input.
+        journal.verify_saved(repo.queue_dir()).await?;
+    } else {
+        if slot.is_some() {
+            return Err(conflict("runner already staged"));
+        }
+        tokio::task::spawn_blocking(move || journal.install(repo.queue_dir()))
+            .await
+            .map_err(internal)??;
+        identity
+            .staged
+            .set(receipt)
+            .map_err(|_| conflict("runner already staged"))?;
+    }
     // Standby also verifies the immutable GitHub repository ID. It can
     // renew only after the hub explicitly transfers the successor epoch.
     let started = QueueRunner::standby(spec, Some(Arc::new(forge)), times, next)
@@ -184,6 +227,27 @@ mod tests {
         assert!(require_live(Some(lease.clone()), "hub:a", 7).is_ok());
         lease.expires_at = Utc::now() - chrono::Duration::seconds(1);
         assert!(require_live(Some(lease), "hub:a", 7).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_the_same_epoch_owner_and_unchanged_journal_can_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("aura");
+        let journal = |owner: &str| Journal {
+            owner: owner.into(),
+            next_seq: 42,
+            entries: vec![],
+            paused: None,
+        };
+        let key = journal("hub:a").receipt(80).unwrap();
+        assert_ne!(key, journal("hub:b").receipt(80).unwrap());
+        assert_ne!(key, journal("hub:a").receipt(81).unwrap());
+        journal("hub:a").install(path.clone()).unwrap();
+        journal("hub:a").verify_saved(path.clone()).await.unwrap();
+        let mut changed = journal("hub:a");
+        changed.next_seq += 1;
+        assert!(changed.verify_saved(path.clone()).await.is_err());
+        assert_eq!(QueueStore::new(path).load().unwrap().0.next_seq, 42);
     }
 
     #[test]
