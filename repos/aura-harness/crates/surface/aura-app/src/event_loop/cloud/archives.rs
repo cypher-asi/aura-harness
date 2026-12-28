@@ -15,15 +15,20 @@ pub(super) fn paused(agents: &AgentHub) -> bool {
     }
 }
 
-/// Rechecked by managed recalls before sealing and again before teardown.
+/// An archive after the user requests a move cancels that move even
+/// when an automatic recall would be unsafe. Read the record as-is.
+pub(super) fn recorded_generation(agents: &AgentHub, agent: AgentId) -> Option<i64> {
+    let registry = lock(&agents.registry);
+    let row = registry
+        .find(agent)
+        .filter(|row| row.archived && !row.removed)?;
+    Some(row.archived_at.map_or(0, |at| at.timestamp_millis()))
+}
+
+/// Only generations eligible for automatic recall are returned here.
+/// Rechecked before sealing and again before teardown.
 pub(super) fn generation(agents: &AgentHub, agent: AgentId) -> Option<i64> {
-    let generation = {
-        let registry = lock(&agents.registry);
-        let row = registry
-            .find(agent)
-            .filter(|row| row.archived && !row.removed)?;
-        row.archived_at.map_or(0, |at| at.timestamp_millis())
-    };
+    let generation = recorded_generation(agents, agent)?;
     // The coordinator can still own a live channel despite an archived
     // registry entry. Read its channel without holding the registry lock.
     (!paused(agents) && !placement::live_channel(agents, agent)).then_some(generation)

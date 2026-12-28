@@ -25,7 +25,7 @@ impl PendingMove {
         activation: Option<HubSwitch>,
     ) {
         let owner = owners::current(state);
-        let archive_at_click = archives::generation(&state.hub, agent);
+        let archive_at_click = archives::recorded_generation(&state.hub, agent);
         let (boot, updates) = console.listen().await;
         let step = boot.step(BootStage::Connect);
         step.waiting("Reconnecting cloud machines", None);
@@ -81,7 +81,7 @@ impl PendingMove {
                     );
                 }
                 // A later archive supersedes the click, even for a coordinator.
-                if archives::generation(&state.hub, agent)
+                if archives::recorded_generation(&state.hub, agent)
                     .is_some_and(|at| Some(at) != self.archive_at_click)
                 {
                     return Err("The agent was archived while reconnecting. Move cancelled.".into());
