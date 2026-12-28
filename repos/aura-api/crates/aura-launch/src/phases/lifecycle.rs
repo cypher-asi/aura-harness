@@ -21,7 +21,7 @@ use uuid::Uuid;
 /// How long a woken machine may take for its node to answer.
 pub const WAKE_DEADLINE_SECS: u32 = 180;
 const CALL_SECS: u32 = 10;
-/// Wait for systemd using only read-only probes. Never retry a claim:
+/// Wait for the node using only read-only probes. Never retry a claim:
 /// even a missing receipt may mean the node already rotated its token.
 const CLAIM_WAIT: Duration = Duration::from_secs(15);
 const CLAIM_POLL: Duration = Duration::from_secs(1);
@@ -374,7 +374,7 @@ async fn healthy(
     match timed(
         ProviderOp::Exec,
         CALL_SECS,
-        env.provider.node_health(&machine.instance),
+        env.provider.claim_ready(&machine.instance),
     )
     .await
     {

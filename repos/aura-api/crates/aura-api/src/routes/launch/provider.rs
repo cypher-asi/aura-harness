@@ -171,6 +171,10 @@ impl Provider for BoxdProvider {
         node::health(&*self.hubs.boxd, instance).await
     }
 
+    async fn claim_ready(&self, instance: &str) -> Result<bool, ProviderError> {
+        node::claim_ready(&*self.hubs.boxd, instance).await
+    }
+
     async fn start_node(&self, instance: &str, sha256: &str) -> Result<NodeStart, ProviderError> {
         node::start(&*self.hubs.boxd, instance, sha256).await
     }

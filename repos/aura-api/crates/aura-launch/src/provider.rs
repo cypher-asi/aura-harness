@@ -152,6 +152,11 @@ pub trait Provider: Send + Sync {
     async fn create(&self, spec: &VmSpec) -> Result<Vm, ProviderError>;
     /// Whether the node answers `/health` on the machine.
     async fn node_health(&self, instance: &str) -> Result<bool, ProviderError>;
+    /// An existing launch may predate service supervision. Require its
+    /// working node and claim socket, without starting or upgrading it.
+    async fn claim_ready(&self, instance: &str) -> Result<bool, ProviderError> {
+        self.node_health(instance).await
+    }
     /// Start the node, checking its binary is `sha256`.
     async fn start_node(&self, instance: &str, sha256: &str) -> Result<NodeStart, ProviderError>;
     /// The labels binding `plan` to `generation`, or `None` when the plan's

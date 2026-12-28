@@ -24,6 +24,12 @@ const CLAIM_LIFE_SECS: u64 = 24 * 60 * 60;
 
 const CLAIM: &str = "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin";
 
+// Older running guests have the same claim socket and HTTP listener but
+// no aura-node.service. Requiring systemd here strands their existing work.
+// New launches still use NODE_HEALTH and install the supervised service.
+const CLAIM_READY: &str = "test -S /var/lib/aura/node.sock && \
+    curl -q -fsS --noproxy '*' --max-time 1 http://127.0.0.1:8080/health >/dev/null";
+
 async fn exec(
     boxd: &dyn Boxd,
     instance: &str,
@@ -38,6 +44,10 @@ async fn exec(
 
 pub(super) async fn health(boxd: &dyn Boxd, instance: &str) -> Result<bool, ProviderError> {
     Ok(exec(boxd, instance, NODE_HEALTH, None, 3).await?.success())
+}
+
+pub(super) async fn claim_ready(boxd: &dyn Boxd, instance: &str) -> Result<bool, ProviderError> {
+    Ok(exec(boxd, instance, CLAIM_READY, None, 3).await?.success())
 }
 
 pub(super) async fn start(
@@ -147,6 +157,21 @@ fn decode_claim(out: &ExecOut) -> Result<NodeAnswer, ReceiptError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn existing_nodes_can_answer_without_a_systemd_unit() {
+        let boxd = crate::cloud_hubs::fake::FakeBoxd::new();
+        let _ = claim_ready(&boxd, "fake:1").await;
+        let calls = boxd.calls();
+        let [probe] = calls.as_slice() else {
+            panic!("expected a single probe")
+        };
+        assert!(probe.contains("test -S /var/lib/aura/node.sock &&"));
+        assert!(probe.contains("http://127.0.0.1:8080/health"));
+        assert!(!probe.contains("systemctl"));
+        assert!(!probe.contains("--stdin"));
+        assert!(NODE_HEALTH.contains("systemctl is-active"));
+    }
 
     #[test]
     fn claim_stdout_is_one_complete_node_receipt() {
