@@ -89,7 +89,10 @@ fn workspace_layout_refuses_data_then_allows_replacing_empty_target() {
 async fn stage_never_captures_after_failed_digest() {
     let boxd = FakeBoxd::new();
     boxd.state().digest_failure = true;
-    assert!(matches!(image().stage(&boxd).await, Err(Error::NoRelease)));
+    let response = image().stage(&boxd).await.err().unwrap().into_response();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()["x-aura-image-stage"], "install");
+    assert_eq!(response.headers()["x-aura-image-reason"], "failed");
     assert!(boxd.calls().last().unwrap().contains("sha256sum -c"));
     assert!(boxd.state().captures.is_empty());
 }
@@ -203,4 +206,57 @@ fn git_step_installs_from_apt_and_fails_closed_without_git() {
         calls[1],
         "-n env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git"
     );
+}
+
+#[tokio::test]
+async fn publisher_reports_only_safe_categories_and_preserves_retry_status() {
+    use crate::cloud_hubs::BoxdError;
+    for (operation, why, stage, reason, status, code) in [
+        (
+            "BuildMachine",
+            "quota: private-detail",
+            "allocate",
+            "capacity",
+            503,
+            "HUB_RELEASE_UNAVAILABLE",
+        ),
+        (
+            "BuildMachine",
+            "did not confirm a private machine: private-detail",
+            "allocate",
+            "receipt",
+            403,
+            "FLEET_REFUSED",
+        ),
+        (
+            "CreateSnapshot",
+            "private-detail",
+            "capture",
+            "failed",
+            503,
+            "HUB_RELEASE_UNAVAILABLE",
+        ),
+    ] {
+        let boxd = FakeBoxd::new();
+        boxd.fail_next(
+            operation,
+            BoxdError::Failed {
+                op: operation,
+                why: why.into(),
+            },
+        );
+        let response = image().stage(&boxd).await.err().unwrap().into_response();
+        assert_eq!(response.status().as_u16(), status);
+        let headers = response.headers();
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["x-aura-image-stage"], stage);
+        assert_eq!(headers["x-aura-image-reason"], reason);
+        assert!(!format!("{headers:?}").contains("private-detail"));
+        let body = axum::body::to_bytes(response.into_body(), 2048)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"]["code"], code);
+        assert!(!json.to_string().contains("private-detail"));
+    }
 }
