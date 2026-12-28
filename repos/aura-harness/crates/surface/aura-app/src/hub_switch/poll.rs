@@ -2,6 +2,7 @@
 //! is ready or failed, a line for each new step and transient reason.
 
 use std::collections::HashSet;
+use tokio::time::Instant;
 
 use super::{CloudHubView, CloudHubs, Poll, StepError};
 
@@ -94,17 +95,23 @@ pub async fn make_hub(
 ) -> Result<Made, String> {
     // Include in-flight requests and the final access grant. A deadline
     // checked only between polls cannot stop a request with no reply.
-    tokio::time::timeout(poll.limit, poll_hub(hubs, poll, on_line))
+    let deadline = Instant::now() + poll.limit;
+    tokio::time::timeout_at(deadline, poll_hub(hubs, poll, deadline, on_line))
         .await
-        .map_err(|_| format!(
-            "it wasn't ready within {} minutes; aura-api carries on where it stopped the next time you ask",
-            poll.limit.as_secs() / 60
-        ))?
+        .map_err(|_| timed_out(poll))?
+}
+
+fn timed_out(poll: Poll) -> String {
+    format!(
+        "The cloud hub wasn't ready within {} minutes. Aura can resume setup on your next request.",
+        poll.limit.as_secs() / 60
+    )
 }
 
 async fn poll_hub(
     hubs: &dyn CloudHubs,
     poll: Poll,
+    deadline: Instant,
     on_line: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Made, String> {
     let mut said = Said::default();
@@ -115,6 +122,9 @@ async fn poll_hub(
                 unreachable = 0;
                 let ready = view.is_ready();
                 if ready {
+                    if Instant::now() >= deadline {
+                        return Err(timed_out(poll));
+                    }
                     confirm_access(hubs, &view).await?;
                 }
                 said.news(&view).into_iter().for_each(on_line);
@@ -142,5 +152,10 @@ async fn poll_hub(
             }
         }
         tokio::time::sleep(poll.every).await;
+        // The sleep and outer timeout can both be ready on the same tick.
+        // Check before issuing another POST even if Tokio polls us first.
+        if Instant::now() >= deadline {
+            return Err(timed_out(poll));
+        }
     }
 }

@@ -31,7 +31,15 @@ pub(super) fn provider(root: PathBuf, base: String) -> Arc<dyn VmProvider> {
         ssh_port: 0,
         isolated: true,
         shared: false,
-        labels: BTreeMap::new(),
+        // Both desktop processes must see the same managed allocation.
+        labels: BTreeMap::from([
+            ("aura.owner".into(), "restart-owner".into()),
+            (
+                "aura.agent".into(),
+                std::fs::read_to_string(root.join("agent")).expect("seeded agent"),
+            ),
+            ("aura.generation".into(), "c".repeat(64)),
+        ]),
         source: None,
         created_ms: 0,
         boot_ms: 0,
@@ -154,9 +162,10 @@ impl ManagedBootstrap for Fleet {
     async fn reclaim(
         &self,
         machine: &MachineInfo,
-        _agent: &str,
+        agent: &str,
     ) -> CloudResult<(BoxdToken, NodeClaimed)> {
         assert_eq!(machine.name, MACHINE);
+        assert_eq!(machine.labels["aura.agent"], agent);
         self.log("claim").await;
         let claim = NodeClaim {
             node_id: MACHINE.into(),

@@ -251,6 +251,20 @@ async fn the_overall_limit_ends_a_make_that_never_finishes() {
 }
 
 #[tokio::test]
+async fn a_ready_reply_at_the_deadline_cannot_start_an_access_grant() {
+    let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
+    let poll = Poll {
+        limit: Duration::ZERO,
+        ..quick()
+    };
+    let (result, lines) = made(&hubs, poll).await;
+    assert!(result.is_err());
+    assert!(lines.is_empty());
+    assert_eq!(hubs.makes(), 1);
+    assert!(hubs.enabled.lock().is_empty());
+}
+
+#[tokio::test]
 async fn running_reads_only_a_running_cloud_hub() {
     let hubs = Scripted::answering(Vec::new());
     let switch = hubs.switch();
