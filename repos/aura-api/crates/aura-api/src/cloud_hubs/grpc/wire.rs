@@ -273,16 +273,18 @@ const CREATE_HINTS: &[(&str, &[&str])] = &[
     (
         "credits",
         &[
-            "credit balance",
             "insufficient credit",
+            "insufficient funds",
+            "not enough credit",
             "out of credits",
-            "funds",
-            "top up",
-            "top-up",
-            "no credit",
+            "no credits",
+            "credits exhausted",
+            "balance is too low",
             "low balance",
         ],
     ),
+    ("top_up", &["top up", "top-up"]),
+    ("balance_check", &["credit balance", "funds", "no credit"]),
     (
         "payment_method",
         &["payment method", "credit card", "debit card"],

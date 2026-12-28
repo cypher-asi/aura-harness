@@ -20,6 +20,7 @@
 //! [`CREATE_TIMEOUT`]: super::boxd::CREATE_TIMEOUT
 
 mod allocation;
+mod billing;
 mod call;
 mod calls;
 mod exec;

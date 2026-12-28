@@ -143,6 +143,8 @@ fn statuses_map_to_errors_without_metadata() {
 fn create_refusals_use_only_fixed_operator_categories() {
     for (message, expected) in [
         ("Insufficient CREDITS for org [redacted]", "credits"),
+        ("unable to read credit balance", "balance_check"),
+        ("Top up to allocate", "top_up"),
         ("Payment method required", "payment_method"),
         ("machine limit reached", "limit"),
         ("snapshot not ready", "image"),
