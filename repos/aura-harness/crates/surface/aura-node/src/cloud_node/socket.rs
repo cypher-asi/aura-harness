@@ -64,6 +64,47 @@ pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> any
     }
 }
 
+/// Waking a VM can expose a missing socket or a stale socket inode
+/// before the service binds. Wait only for the initial connection, within
+/// the API's five-second exec budget. Once connected, never replay a claim.
+#[cfg(unix)]
+async fn connect_claim<T, F>(mut connect: impl FnMut() -> F) -> std::io::Result<T>
+where
+    F: std::future::Future<Output = std::io::Result<T>>,
+{
+    use std::io::ErrorKind;
+    use std::time::Duration;
+    use tokio::time::{sleep, timeout, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match connect().await {
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    let delay = Duration::from_millis(100);
+                    if Instant::now() + delay >= deadline {
+                        return Err(err);
+                    }
+                    sleep(delay).await;
+                }
+                connected => return connected,
+            }
+        }
+    })
+    .await
+    .map_err(|_| {
+        std::io::Error::new(
+            ErrorKind::TimedOut,
+            "timed out connecting to the claim socket",
+        )
+    })?
+}
+
 /// Send `claim` (JSON) to the node listening on `path` and return its
 /// answer. Used by `aura node claim --stdin`.
 ///
@@ -74,12 +115,7 @@ pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> any
 pub async fn send_claim(path: &Path, claim: &[u8]) -> anyhow::Result<Vec<u8>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let mut stream = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        tokio::net::UnixStream::connect(path),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("timed out connecting to {}", path.display()))??;
+    let mut stream = connect_claim(|| tokio::net::UnixStream::connect(path)).await?;
     stream.write_all(claim).await?;
     stream.shutdown().await?;
     let mut answer = Vec::new();
@@ -113,4 +149,35 @@ async fn bind_claims(path: &Path) -> anyhow::Result<tokio::net::UnixListener> {
     let listener = tokio::net::UnixListener::bind(path)?;
     tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await?;
     Ok(listener)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::connect_claim;
+    use std::future::ready;
+    use std::io::{Error, ErrorKind};
+
+    #[tokio::test]
+    async fn a_waking_node_can_bind_after_the_claim_starts() {
+        let mut attempts = [
+            Err(Error::from(ErrorKind::NotFound)),
+            Err(Error::from(ErrorKind::ConnectionRefused)),
+            Ok("connected"),
+        ]
+        .into_iter();
+        let result = connect_claim(|| ready(attempts.next().expect("already connected"))).await;
+        assert_eq!(result.unwrap(), "connected");
+    }
+
+    #[tokio::test]
+    async fn a_permanent_claim_connection_failure_returns_immediately() {
+        let mut attempts = 0;
+        let result = connect_claim(|| {
+            attempts += 1;
+            ready(Err::<(), _>(Error::from(ErrorKind::PermissionDenied)))
+        })
+        .await;
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(attempts, 1);
+    }
 }

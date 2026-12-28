@@ -21,6 +21,12 @@ pub enum CloudError {
     /// Exchanging the API key for a token failed.
     #[error("boxd sign-in failed: {0}")]
     Auth(String),
+    /// Local guidance for a managed VM whose model could not be authorized.
+    #[error("Managed model access paused. {0}")]
+    ManagedModel(String),
+    /// The model API rejected the revision before touching the route.
+    #[error("Cloud VM model refused (403). {0}")]
+    StaleModelRevision(String),
     /// Every plan account a managed machine could be given is out of
     /// its usage limit: nothing was asked of the fleet. The text says
     /// which plan and when it resets.

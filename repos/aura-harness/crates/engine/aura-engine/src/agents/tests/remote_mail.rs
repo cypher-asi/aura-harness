@@ -138,6 +138,107 @@ async fn a_cloud_member_mails_a_channel_peer_by_its_code() {
 }
 
 #[tokio::test]
+async fn remote_delegation_by_id_code_or_name_starts_a_new_task_thread() {
+    let h = harness(AgentHostConfig::default());
+    let peer = AgentId::generate();
+    let name = "RUS198 (rust-engineer #198)";
+    let router = ChannelRouter::new(vec![(peer, name)]);
+    h.host.set_remote_router(router.clone());
+    let id = peer.to_hex();
+    let context = serde_json::json!({"file": "parser.rs"});
+    for target in [id.as_str(), "@rus198", name] {
+        h.hooks
+            .delegate_task(target, None, None, "Review parser", Some(&context), None)
+            .await
+            .unwrap_or_else(|e| panic!("{target}: {e}"));
+    }
+
+    let sent = router.sent.lock();
+    assert_eq!(sent.len(), 3);
+    for mail in sent.iter() {
+        assert_eq!(mail.from, h.root);
+        assert_eq!(mail.to, peer);
+        assert_eq!(mail.kind, MessageKind::Request);
+        assert_eq!(mail.subject, "Review parser");
+        assert_eq!(
+            mail.text,
+            "Review parser\n\nContext:\n{\n  \"file\": \"parser.rs\"\n}"
+        );
+        assert!(mail.attachments.is_none());
+    }
+    assert!(sent.windows(2).all(|pair| pair[0].thread != pair[1].thread));
+}
+
+#[tokio::test]
+async fn delegation_rejects_ambiguous_unknown_and_self_targets() {
+    let h = harness(AgentHostConfig::default());
+    let router = ChannelRouter::new(vec![
+        (AgentId::generate(), "DUP1 (rust-engineer #1)"),
+        (AgentId::generate(), "DUP1 (reviewer #1)"),
+    ]);
+    h.host.set_remote_router(router.clone());
+    let caller = h.root.to_hex();
+    for (target, reason) in [
+        ("dup1", "matches several agents"),
+        ("RUS999", "unknown agent 'RUS999'"),
+        (caller.as_str(), "cannot message itself"),
+    ] {
+        let err = h
+            .hooks
+            .delegate_task(target, None, None, "Review parser", None, None)
+            .await
+            .expect_err("invalid target");
+        assert!(err.contains(reason), "{err}");
+    }
+    assert!(router.sent.lock().is_empty());
+}
+
+struct RefusingRouter(AgentId);
+
+impl RemoteRouter for RefusingRouter {
+    fn name_of(&self, agent: AgentId) -> Option<String> {
+        (agent == self.0).then(|| "reviewer".to_string())
+    }
+
+    fn route(&self, _mail: RemoteMail) -> Result<(), String> {
+        Err("route refused".into())
+    }
+}
+
+#[tokio::test]
+async fn only_unresolved_delegations_fall_back_to_remote_control() {
+    let peer = AgentId::generate();
+    let fallback = harness(AgentHostConfig::default());
+    let router = ChannelRouter::new(vec![(peer, "reviewer")]);
+    fallback.host.set_remote_router(router.clone());
+    let h = harness_with_hooks(
+        AgentHostConfig::default(),
+        None,
+        Some(Arc::new(fallback.hooks.clone())),
+    );
+    h.host.set_remote_router(Arc::new(RefusingRouter(peer)));
+    let mut mail = observe_mail(&h.host);
+    let err = h
+        .hooks
+        .delegate_task(&peer.to_hex(), None, None, "Review parser", None, None)
+        .await
+        .expect_err("the known peer's router refused");
+    assert_eq!(err, "route refused");
+    assert!(router.sent.lock().is_empty());
+    assert_no_mail(&mut mail);
+
+    // The primary router recognizes only the id. The fallback knows the name.
+    h.hooks
+        .delegate_task("reviewer", None, None, "Review lexer", None, None)
+        .await
+        .expect("resolved by remote control");
+    let sent = router.sent.lock();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, peer);
+    assert_eq!(sent[0].text, "Review lexer");
+}
+
+#[tokio::test]
 async fn an_unknown_code_lists_the_agents_a_cloud_member_reaches() {
     let h = harness(AgentHostConfig::default());
     let router = ChannelRouter::new(vec![

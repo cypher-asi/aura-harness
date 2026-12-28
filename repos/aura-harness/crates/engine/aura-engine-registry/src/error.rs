@@ -11,6 +11,10 @@ pub enum AgentRegistryError {
     #[error("no such agent")]
     NoSuchAgent { agent_id: AgentId },
 
+    /// Only a coordinator in an existing project can be restored by a cloud move.
+    #[error("the coordinator or its project is no longer available")]
+    CoordinatorUnavailable { agent_id: AgentId },
+
     /// Archiving `agent_id` would leave no agent listed.
     #[error("it is the last agent in the list; create another project first")]
     LastAgent { agent_id: AgentId },

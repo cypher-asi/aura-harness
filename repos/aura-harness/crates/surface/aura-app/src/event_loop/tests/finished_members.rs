@@ -393,6 +393,66 @@ async fn restart_rechecks_a_member_without_reusing_a_ticket_or_losing_work() {
     assert!(lock(&hub.registry).find(member).unwrap().archived);
 }
 
+fn allow_claim(fake: &aura_engine_cloud::FakeProvider) {
+    use aura_core_protocol::cloud::{NodeClaim, NODE_PROTOCOL};
+    use aura_engine_cloud::ExecOutput;
+    fake.on_exec(Arc::new(|_, command, stdin| {
+        assert_eq!(command, aura_engine_cloud::fleet::CLAIM_COMMAND);
+        let claim: NodeClaim = serde_json::from_slice(stdin.unwrap()).unwrap();
+        ExecOutput {
+            stdout: serde_json::to_vec(&serde_json::json!({
+                "node_id": claim.node_id, "port": 8080, "sealed": 0,
+                "protocol": NODE_PROTOCOL, "tools": ["git_ship"],
+            }))
+            .unwrap(),
+            ..ExecOutput::default()
+        }
+    }));
+}
+
+#[tokio::test]
+async fn restored_completion_waits_for_a_normal_wake_and_claim_without_polling_the_node() {
+    use crate::event_loop::{agents::retry_finished, checkpoints};
+    use aura_engine_cloud::MachineStatus;
+
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let dir = tempfile::tempdir().unwrap();
+    let asleep = Some(MachineStatus::Hibernated);
+    let (cloud, fake) = super::cancelled_starts::placed_fixture(member, dir.path(), asleep).await;
+    let hub = &fixture.hub;
+    checkpoints::attach_cloud(hub, &cloud);
+    hub.factory_flows.restore_finished(member);
+    let calls = fake.calls();
+    for _ in 0..3 {
+        retry_finished(&mut state).await;
+        assert_eq!(hub.factory_flows.pending_finished(), [member]);
+    }
+    assert_eq!(fake.calls(), calls);
+    assert!(!lock(&hub.registry).find(member).unwrap().archived);
+    assert!(checkpoints::work_json(hub, member).is_none());
+
+    let hex = member.to_hex();
+    let machine = cloud.fleet().view(&hex).unwrap().machine.name;
+    fake.set_status(&machine, MachineStatus::Running);
+    assert_eq!(cloud.fleet().poll().await, std::slice::from_ref(&hex));
+    retry_finished(&mut state).await;
+    tokio::task::yield_now().await;
+    assert!(checkpoints::work_json(hub, member).is_some());
+    retry_finished(&mut state).await;
+    assert_eq!(hub.factory_flows.pending_finished(), [member]);
+    assert!(fake.calls_matching("Exec(").is_empty());
+    allow_claim(&fake);
+    cloud.fleet().ensure_awake(&hex).await.unwrap();
+    retry_finished(&mut state).await;
+    assert!(hub.factory_flows.pending_finished().is_empty(), "checking");
+    assert_eq!(hub.factory_flows.archive_intents(), [hex]);
+    assert!(!lock(&hub.registry).find(member).unwrap().archived);
+}
+
 #[tokio::test]
 async fn older_desktop_recovers_only_a_finished_assignment_with_no_newer_work() {
     use crate::event_loop::agents::retry_finished;

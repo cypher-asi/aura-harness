@@ -128,6 +128,14 @@ impl AgentHub {
         if let Some(channel) = crate::event_loop::channels::channel_prompt(self, agent) {
             prompt.push_str("\n\n");
             prompt.push_str(&channel);
+            if crate::event_loop::channels::runs_members(definition) {
+                prompt.push_str(
+                    "\n\nOn this VM, use `assign` with the role in `agent` and `cloud` in `placement` to start a new \
+                     cloud member. Use `to` alone for an existing member. Use `manage_members` for \
+                     retries and moves. Machine replacement and runner placement changes require \
+                     the controlling desktop. A current lease alone does not establish queue activity.",
+                );
+            }
             prompt.push_str(MACHINE_PEERS);
         }
         let prompt = prompt.trim();

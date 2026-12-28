@@ -61,6 +61,11 @@ pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId, subtree: &[
     if members.is_empty() {
         return false;
     }
+    // Leave a sleeping member's intent deferred until a normal wake.
+    // Don't start a new job (or re-save siblings) on every retry tick.
+    if members.iter().any(|&id| waiting_for_node(&state.hub, id)) {
+        return true;
+    }
     let job = Job {
         hub: Arc::clone(&state.hub),
         commands: state.commands.clone(),
@@ -71,6 +76,36 @@ pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId, subtree: &[
     };
     tokio::spawn(job.verify_then_archive(ticket, members));
     true
+}
+
+fn waiting_for_node(hub: &AgentHub, member: AgentId) -> bool {
+    use aura_engine_cloud::fleet::VmState;
+    let Some(cloud) = super::cloud_of(hub).filter(|cloud| cloud.is_placed(member)) else {
+        return false;
+    };
+    let hex = member.to_hex();
+    if cloud.fleet().view(&hex).is_some_and(|view| {
+        view.state.is_asleep() || matches!(view.state, VmState::Provisioning | VmState::Waking)
+    }) {
+        return true;
+    }
+    // Startup claims in the background. A managed checkpoint can repair a
+    // missing claim after a normal wake or a transient API failure. Back
+    // off between failures, but a token arriving meanwhile unblocks it.
+    let checks = &hub.coordinated.checkpoints;
+    cloud.managed_fleet()
+        && cloud.fleet().node_token(&hex).is_none()
+        && lock(&checks.finish_notices).contains_key(&member)
+        && (!cloud.can_reconnect_checkpoint(member)
+            || checks
+                .book
+                .entry(member)
+                .is_some_and(|entry| claim_backoff(&entry, aura_core_types::time::now_ms())))
+}
+
+fn claim_backoff(entry: &super::book::WorkEntry, now: u64) -> bool {
+    let minutes = (1_u64 << entry.failures.saturating_sub(1).min(5)).min(30);
+    now.saturating_sub(entry.tried_at) < minutes * 60_000
 }
 
 pub(crate) fn checkable(hub: &AgentHub, subtree: &[AgentId]) -> Vec<AgentId> {
@@ -107,7 +142,13 @@ impl Job {
 
     async fn verify_then_archive(self, ticket: u64, members: Vec<AgentId>) {
         for member in members {
-            let result = checkpoint_member(&self.hub, member, Why::Finished, true).await;
+            let result = checkpoint_member(&self.hub, member, Why::Finished, false).await;
+            // The machine may have gone to sleep while waiting for the
+            // checkpoint gate. A deliberate skip is neither clean nor lost.
+            if result.is_none() && waiting_for_node(&self.hub, member) {
+                let _ = self.hub.factory_flows.end_check(self.agent, ticket, true);
+                return;
+            }
             match self
                 .hub
                 .coordinated
@@ -291,6 +332,20 @@ fn is_working_plan(path: &str) -> bool {
 mod tests {
     use super::*;
     use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Saved};
+
+    #[test]
+    fn a_lost_claim_can_be_tried_again_without_polling_on_every_event() {
+        let mut entry = super::super::book::WorkEntry {
+            tried_at: 10_000,
+            failures: 1,
+            ..Default::default()
+        };
+        assert!(claim_backoff(&entry, 69_999));
+        assert!(!claim_backoff(&entry, 70_000));
+        entry.failures = u32::MAX;
+        assert!(claim_backoff(&entry, 70_000));
+        assert!(!claim_backoff(&entry, 10_000 + 30 * 60_000));
+    }
 
     #[test]
     fn eng75_push_does_not_clear_untracked_work() {

@@ -7,6 +7,50 @@ const ROOT: &str = "AURA_TEST_ARCHIVE_COPY_ROOT";
 const DIRTY: &[u8] = b"uncommitted\0\xff\n";
 
 #[tokio::test]
+async fn a_reused_slot_cannot_reactivate_a_saved_placement() {
+    let (saved, provider, dir) = hub();
+    let agent = AgentId::new([1; 32]);
+    let hex = agent.to_hex();
+    let mut original = local_machine("aura-test", "https://aura-test.invalid");
+    test_support::bind_managed_slot(&saved, agent, &mut original);
+    adopt_machine_info(
+        &saved,
+        &provider,
+        (agent, dir.path(), None),
+        original.clone(),
+    )
+    .await;
+    saved.save_placements();
+    let mut recycled = original.clone();
+    recycled
+        .labels
+        .insert("aura.generation".into(), "b".repeat(64));
+    let fake = FakeProvider::new();
+    let hub =
+        test_support::managed_work_hub(dir.path(), Arc::clone(&saved.store), fake.clone()).unwrap();
+    let boot = BootReporter::none();
+    fake.insert_machine(recycled);
+    assert!(hub.verify_saved_placement(agent, &boot).await.is_err());
+    assert!(hub.is_placed(agent));
+    assert!(hub.placement_identity(agent).is_none());
+    assert!(!hub.fleet.has(&hex));
+    assert!(hub.directory.holder(&hex).is_none());
+    fake.insert_machine(original);
+    hub.verify_saved_placement(agent, &boot).await.unwrap();
+    assert_eq!(
+        hub.placement_identity(agent),
+        saved.placement_identity(agent)
+    );
+    let attempt = hub.reserve_archive(agent, 1, 0, false).unwrap().unwrap();
+    hub.mark_verified(&attempt, || Ok(())).unwrap();
+    assert!(hub.archive_sealed(agent));
+    assert!(hub.verify_saved_placement(agent, &boot).await.is_err());
+    assert!(hub.placement_identity(agent).is_none());
+    assert!(fake.calls_matching("Destroy(").is_empty());
+    assert!(fake.calls_matching("CancelGeneration(").is_empty());
+}
+
+#[tokio::test]
 async fn archive_copy_survives_process_restart() {
     if let Some(root) = std::env::var_os(ROOT) {
         return copy_without_ack(Path::new(&root)).await;

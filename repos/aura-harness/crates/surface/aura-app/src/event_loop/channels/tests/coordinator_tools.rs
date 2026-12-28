@@ -83,6 +83,7 @@ async fn cloud_coordinator_can_look_up_answers_but_not_change_or_run_code() {
         "don't create todos",
         "Delegate deep analysis",
         "`plan_only`",
+        "to start a new cloud member",
     ] {
         assert!(prompt.contains(rule), "{rule}: {prompt}");
     }

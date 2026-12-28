@@ -143,6 +143,26 @@ fn wake_steps(events: &[RemoteEvent]) -> usize {
 }
 
 #[tokio::test]
+async fn repeated_placement_resumes_instead_of_reprovisioning() {
+    let (hub, fake, dir) = hub();
+    let request = request_in(dir.path());
+    let agent = request.agent;
+    let mut machine = local_machine("aura-saved", "http://127.0.0.1:9");
+    machine.status = MachineStatus::Standby;
+    adopt_machine_info(&hub, &fake, (agent, dir.path(), None), machine).await;
+    let claims = answer_claims(&fake, false);
+    let identity = hub.placement_identity(agent).unwrap();
+    let view = hub.place(request, &BootReporter::none()).await.unwrap();
+    assert!(view.state.is_awake());
+    assert_eq!(hub.ready_placement_identity(agent), Some(identity));
+    assert_eq!(claims.load(Ordering::SeqCst), 1);
+    assert_eq!(fake.calls_matching("Wake("), ["Wake(aura-saved)"]);
+    assert!(fake.calls_matching("Create(").is_empty());
+    assert!(fake.calls_matching("Destroy(").is_empty());
+    hub.shutdown();
+}
+
+#[tokio::test]
 async fn a_restart_with_turns_running_reconnects_each_without_a_wake() {
     let (hub, fake, _dir) = hub();
     let claims = answer_claims(&fake, false);

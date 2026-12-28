@@ -9,9 +9,12 @@
 //! on its first turn, wake or reconnect, and is let go then.
 
 use aura_core_types::AgentId;
+use std::sync::Arc;
 
 use super::{CloudHub, PlacedAgent};
+use crate::fleet::MachineView;
 use crate::github::BotIdentity;
+use crate::provider::MachineStatus;
 use crate::repos::RepoSync;
 use crate::{boxd, BootReporter, BootStage, CloudError, CloudResult};
 
@@ -31,7 +34,167 @@ pub(super) fn refused_for_good(err: &CloudError) -> bool {
         || matches!(err, CloudError::Rpc { code, .. } if code == "Unimplemented")
 }
 
+fn changed() -> CloudError {
+    CloudError::InvalidResponse {
+        op: "reconnect",
+        message: "the saved cloud machine is no longer available to this agent".into(),
+    }
+}
+
 impl CloudHub {
+    /// A verified archive can be waiting for confirmation of teardown.
+    /// Its VM cannot accept new work even if the placement still exists.
+    #[must_use]
+    pub fn archive_sealed(&self, agent: AgentId) -> bool {
+        self.placements
+            .lock()
+            .archives
+            .get(&agent.to_hex())
+            .is_some_and(|attempt| attempt.verified)
+    }
+
+    /// The adopted machine ID and allocation generation. Managed machine IDs
+    /// are reusable slot names, so a successful hub activation must still
+    /// belong to the same allocation as when it started.
+    #[must_use]
+    pub fn placement_identity(&self, agent: AgentId) -> Option<(String, Option<String>)> {
+        let view = self.fleet.view(&agent.to_hex())?;
+        self.identity_of(agent, &view)
+    }
+
+    fn identity_of(&self, agent: AgentId, view: &MachineView) -> Option<(String, Option<String>)> {
+        use crate::fleet::VmState;
+        let hex = agent.to_hex();
+        let placed = self.placed_agent(agent)?;
+        if matches!(view.state, VmState::Destroying | VmState::Error(_))
+            || self.archive_sealed(agent)
+            || view.machine.name != placed.machine
+            || view.project != placed.project
+            || !self.current_owner().manages(&placed.owner())
+            || (self.managed_fleet() && !self.matches_managed_placement(&hex, &view.machine, false))
+        {
+            return None;
+        }
+        let generation = view.machine.labels.get("aura.generation").cloned();
+        Some((view.machine.id.clone(), generation))
+    }
+
+    /// The active, authenticated allocation, including while the coordinator
+    /// works. A saved placement alone cannot confirm a successful move.
+    #[must_use]
+    pub fn ready_placement_identity(&self, agent: AgentId) -> Option<(String, Option<String>)> {
+        let hex = agent.to_hex();
+        let view = self.fleet.view(&hex)?;
+        let (claimed, _) = self.fleet.claimed_machine(&hex)?;
+        if !view.state.is_awake()
+            || claimed.status != MachineStatus::Running
+            || view.machine != claimed
+            || self.stop.is_cancelled()
+        {
+            return None;
+        }
+        self.identity_of(agent, &view)
+    }
+
+    /// An explicit request to run on the saved machine. Unlike passive
+    /// verification, this wakes the same allocation and joins its claim.
+    ///
+    /// # Errors
+    /// Fails if the placement changed, the wake failed or the node is unclaimed.
+    pub async fn resume_saved_placement(
+        self: &Arc<Self>,
+        agent: AgentId,
+        boot: &BootReporter,
+    ) -> CloudResult<MachineView> {
+        let _transfer = self.begin_transfer(agent)?;
+        self.resume_placement_locked(agent, boot).await
+    }
+
+    /// The caller holds the placement transfer lock through the wake.
+    pub(super) async fn resume_placement_locked(
+        self: &Arc<Self>,
+        agent: AgentId,
+        boot: &BootReporter,
+    ) -> CloudResult<MachineView> {
+        let hex = agent.to_hex();
+        let saved = self.saved_machine(agent, boot).await?;
+        let unavailable = || CloudError::InvalidResponse {
+            op: "reconnect",
+            message: "the saved machine changed or its node is not ready".into(),
+        };
+        let identity = self.identity_of(agent, &saved).ok_or_else(unavailable)?;
+        let view = self
+            .fleet
+            .ensure_awake_pinned(&hex, &saved.machine, boot)
+            .await?;
+        if self.ready_placement_identity(agent) != Some(identity) {
+            return Err(unavailable());
+        }
+        self.ensure_link(&hex);
+        Ok(view)
+    }
+
+    /// Reconnect a saved placement that startup skipped while the agent
+    /// was archived. Never provision a second VM or wake an idle one.
+    ///
+    /// # Errors
+    /// Fails if the saved placement is missing, sealed or cannot be verified.
+    pub async fn verify_saved_placement(
+        &self,
+        agent: AgentId,
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        let _transfer = self.begin_transfer(agent)?;
+        let hex = agent.to_hex();
+        let view = self.saved_machine(agent, boot).await?;
+        // Adoption installs no credentials. Join a running node's startup
+        // claim without waking an idle machine for a passive check.
+        if !view.state.is_asleep() && self.fleet.provider().managed_bootstrap().is_some() {
+            self.fleet
+                .claim_running_managed(&hex, |target| {
+                    crate::fleet::VmFleet::same_claim_target(&view.machine, target)
+                        && self.matches_managed_placement(&hex, target, false)
+                })
+                .await?;
+            self.managed_node(&hex, &view.machine.name)
+                .map_err(|_| changed())?;
+        }
+        Ok(())
+    }
+
+    async fn saved_machine(&self, agent: AgentId, boot: &BootReporter) -> CloudResult<MachineView> {
+        let hex = agent.to_hex();
+        if self.archive_sealed(agent) || !self.placed_by_current_user(&hex) {
+            return Err(changed());
+        }
+        let cold = !self.fleet.has(&hex);
+        match self.existing_machine(&hex, boot).await {
+            Ok(Some(view)) if self.identity_of(agent, &view).is_some() => Ok(view),
+            Ok(Some(view)) => {
+                // Do not leave a newly discovered namesake in the routing
+                // table or cache. Preserve the original saved placement.
+                if cold {
+                    self.fleet.detach(&hex);
+                    self.clear_runtime_placement(&hex, &view.project);
+                }
+                Err(changed())
+            }
+            Ok(None) => {
+                // Only a confirmed absence (including the original region)
+                // lets the app release the placement. Outages keep it.
+                let err = changed();
+                self.let_go_refused(&hex, &err);
+                Err(err)
+            }
+            Err(err) => {
+                if refused_for_good(&err) {
+                    self.let_go_refused(&hex, &err);
+                }
+                Err(err)
+            }
+        }
+    }
+
     /// The agents let go of since the last call, at start or when a
     /// turn, wake or reconnect found their machine refused.
     pub fn take_brought_home(&self) -> Vec<BroughtHome> {

@@ -156,7 +156,7 @@ impl CloudHub {
 
     async fn carry(&self, agent: AgentId, machine: &str, max_mb: u64) -> CheckpointResult {
         let hex = agent.to_hex();
-        let node = self.managed_node(&hex, machine)?;
+        let node = self.checkpoint_node(&hex, machine).await?;
         let project = self.placements.lock().agents.get(&hex).cloned();
         let project = project
             .map(|placed| placed.project_dir)

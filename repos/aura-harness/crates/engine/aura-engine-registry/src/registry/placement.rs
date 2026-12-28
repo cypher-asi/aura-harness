@@ -18,6 +18,43 @@ impl AgentRegistry {
         self.channel_members.extend(members);
     }
 
+    /// Reactivate just the coordinator of a live channel on an explicit
+    /// cloud move. The caller checks the channel. Commit the row durably
+    /// before allowing a placement to outlive this process. On restart a
+    /// stale archive flag would immediately queue the new VM for recall.
+    ///
+    /// # Errors
+    /// Refuses unrelated agents and removed projects. If the write fails
+    /// the coordinator stays archived in memory as well.
+    pub fn restore_for_cloud(&mut self, agent_id: AgentId) -> Result<(), AgentRegistryError> {
+        let (index, mut agent) = self.registered(agent_id)?;
+        if agent.removed
+            || agent.definition.as_deref() != Some(crate::definitions::COORDINATOR_DEFINITION)
+            || self.project_of(agent_id).is_none_or(|p| p.removed)
+        {
+            return Err(AgentRegistryError::CoordinatorUnavailable { agent_id });
+        }
+        if !agent.archived {
+            return Ok(());
+        }
+        agent.archived = false;
+        agent.archived_at = None;
+        let data_dir = self.data_dir.clone();
+        self.write_changed(vec![(index, agent)], |store, rows| {
+            store
+                .apply_durable(&aura_store_db::agents::RegistryDiff {
+                    agents_put: rows,
+                    ..Default::default()
+                })
+                .map_err(|source| AgentRegistryError::Save {
+                    data_dir,
+                    agents: 1,
+                    projects: 0,
+                    source,
+                })
+        })
+    }
+
     /// Whether `agent_id` should get a chat title: an agent that
     /// [`RegisteredAgent::needs_title`], or a member at the top of a
     /// channel, its coordinator aside, that has none yet. A member is an

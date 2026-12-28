@@ -4,6 +4,8 @@
 //! ([`PostToChannelTool`]); one on a cloud machine through its hub, as
 //! the app's own hub tool ([`ChannelHubTools`]).
 
+mod coordinator;
+
 use super::post::{may_post, post_now};
 use super::{screen, PostKind, Refusal, MAX_CHARS};
 use crate::event_loop::inbox::{member_channel, reach_of, HubLink};
@@ -401,6 +403,7 @@ impl HubIntegrations for ChannelHubTools {
         let mut tools = Vec::new();
         if placed.is_some() {
             tools.extend(model_tools::hub_tools());
+            tools.extend(coordinator::tools_for(&hub, agent));
             tools.extend(crate::event_loop::uploads::media::hub_tools(&hub));
         }
         tools.extend(note_hub_tools(&hub, agent));
@@ -442,7 +445,11 @@ impl HubIntegrations for ChannelHubTools {
                 .await;
         }
         if tool != POST_TO_CHANNEL_TOOL_NAME {
-            return Err(format!("the app runs no tool {tool} for cloud agents"));
+            let cloud = self.cloud.upgrade().ok_or("the cloud hub is unavailable")?;
+            if cloud.placed_agent(member).is_none() {
+                return Err("this agent is no longer placed in the cloud".into());
+            }
+            return coordinator::call(&hub, member, tool, args).await;
         }
         let args: PostArgs = serde_json::from_value(args)
             .map_err(|e| format!("{POST_TO_CHANNEL_TOOL_NAME}: {e}"))?;

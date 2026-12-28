@@ -31,6 +31,23 @@ pub fn insert_placement(hub: &CloudHub, hex: String, agent: PlacedAgent) {
     hub.save_placements();
 }
 
+/// Record the identity returned with a managed test slot before adopting it.
+pub fn bind_managed_slot(hub: &CloudHub, agent: AgentId, machine: &mut crate::MachineInfo) {
+    use crate::names::{
+        owner_tag, LABEL_AGENT, LABEL_INSTALL, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT,
+    };
+    let mut file = hub.placements.lock();
+    let generation = "a".repeat(64);
+    file.allocations.insert(agent.to_hex(), generation.clone());
+    machine.labels.extend([
+        (LABEL_AGENT.into(), agent.to_hex()),
+        (LABEL_INSTALL.into(), file.install.clone()),
+        (LABEL_OWNER.into(), owner_tag(&hub.current_owner())),
+        (LABEL_ROLE.into(), ROLE_AGENT.into()),
+        ("aura.generation".into(), generation),
+    ]);
+}
+
 /// Hand the machine's node the local record, as a placement does.
 pub async fn import_record(
     hub: &CloudHub,

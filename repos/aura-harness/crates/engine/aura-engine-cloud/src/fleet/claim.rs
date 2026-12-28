@@ -14,6 +14,7 @@ use aura_core_types::{VmEvent, VmPayload};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use super::model_revision::WakeRevision;
 use super::{
     random_token, Entry, MachineView, VmFleet, VmState, AUTO_SUSPEND_SECS, CLAIM_COMMAND,
     CLAIM_TIMEOUT, NODE_TOKEN_LIFE,
@@ -81,6 +82,16 @@ impl VmFleet {
     /// When the command fails or answers something unreadable, or the API
     /// refuses the claim.
     pub async fn claim(&self, agent: &str, seal: &[String]) -> CloudResult<NodeClaimed> {
+        self.claim_with_revision(agent, seal)
+            .await
+            .map(|(node, _)| node)
+    }
+
+    async fn claim_with_revision(
+        &self,
+        agent: &str,
+        seal: &[String],
+    ) -> CloudResult<(NodeClaimed, Option<WakeRevision>)> {
         let target = self.claim_target(agent)?;
         if let Some(api) = self.provider.managed_bootstrap() {
             return self.claim_managed(api, agent, &target, seal).await;
@@ -90,7 +101,9 @@ impl VmFleet {
         let node_token = random_token();
         let claim = self.node_claim(&target, &node_token, seal);
         let claimed = self.send_claim(&target.machine, &claim).await?;
-        self.mark_claimed(agent, node_token, &claimed);
+        if let Some(entry) = self.machines.lock().get_mut(agent) {
+            Self::mark_claimed(entry, node_token, &claimed);
+        }
         self.note_plans_sent(agent, &claim.plans);
         self.ensure_run_alone(agent, &target.machine.name).await;
         self.row(
@@ -100,7 +113,7 @@ impl VmFleet {
                 ..Self::base_row(VmEvent::Claimed, &target.machine)
             },
         );
-        Ok(claimed)
+        Ok((claimed, None))
     }
 
     /// [`Self::claim`] of `agent`'s machine `machine` as the
@@ -113,7 +126,7 @@ impl VmFleet {
         seal: &[String],
         accept: Accept,
         boot: &BootReporter,
-    ) -> CloudResult<NodeClaimed> {
+    ) -> CloudResult<Option<WakeRevision>> {
         self.claim_reported_as(BootStage::Claim, (agent, machine), seal, accept, boot)
             .await
     }
@@ -127,25 +140,25 @@ impl VmFleet {
         seal: &[String],
         accept: Accept,
         boot: &BootReporter,
-    ) -> CloudResult<NodeClaimed> {
-        let claimed = boot
+    ) -> CloudResult<Option<WakeRevision>> {
+        let (claimed, revision) = boot
             .run(stage, async {
-                let claimed = boot
+                let (claimed, revision) = boot
                     .wait(
                         stage,
                         claim_waits_on(machine),
                         Some(CLAIM_TIMEOUT),
-                        self.claim(agent, seal),
+                        self.claim_with_revision(agent, seal),
                     )
                     .await?;
                 if accept == Accept::Current {
                     check_protocol(machine, claimed.protocol)?;
                 }
-                Ok::<_, CloudError>(claimed)
+                Ok::<_, CloudError>((claimed, revision))
             })
             .await?;
         claim_facts(boot, &claimed);
-        Ok(claimed)
+        Ok(revision)
     }
 
     /// [`CloudError::OutdatedNode`] when `agent`'s node, as last claimed,
@@ -297,21 +310,19 @@ impl VmFleet {
         }
     }
 
-    /// `agent`'s node holds `node_token` now and answered `claimed`: its
+    /// This entry's node holds `node_token` now and answered `claimed`: its
     /// machine is up and ready for work.
-    pub(super) fn mark_claimed(&self, agent: &str, node_token: BoxdToken, claimed: &NodeClaimed) {
-        let mut machines = self.machines.lock();
-        if let Some(entry) = machines.get_mut(agent) {
-            entry.node_token = Some(node_token);
-            entry.claimed_at = Some(Instant::now());
-            entry.node_protocol = claimed.protocol;
-            entry.node_tools.clone_from(&claimed.tools);
-            entry.node_features.clone_from(&claimed.features);
-            entry.node_build.clone_from(&claimed.build);
-            entry.state = VmState::Ready;
-            entry.machine.status = MachineStatus::Running;
-            entry.idle_since = Instant::now();
-        }
+    pub(super) fn mark_claimed(entry: &mut Entry, node_token: BoxdToken, claimed: &NodeClaimed) {
+        entry.awaiting_wake_claim = false;
+        entry.node_token = Some(node_token);
+        entry.claimed_at = Some(Instant::now());
+        entry.node_protocol = claimed.protocol;
+        entry.node_tools.clone_from(&claimed.tools);
+        entry.node_features.clone_from(&claimed.features);
+        entry.node_build.clone_from(&claimed.build);
+        entry.state = VmState::Ready;
+        entry.machine.status = MachineStatus::Running;
+        entry.idle_since = Instant::now();
     }
 
     /// Take over a machine that already exists for `agent` (after a hub
@@ -385,6 +396,7 @@ impl VmFleet {
                 state,
                 busy: 0,
                 idle_since: Instant::now(),
+                awaiting_wake_claim: false,
                 node_token: None,
                 claimed_at: None,
                 node_protocol: 0,

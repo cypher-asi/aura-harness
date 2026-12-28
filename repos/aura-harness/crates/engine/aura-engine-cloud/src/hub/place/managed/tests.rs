@@ -1,3 +1,6 @@
+mod reconcile;
+mod wake;
+
 use super::*;
 use crate::hub::tests::{project_repo, request_in, test_commit, test_git};
 use crate::{snapshots::AuraBinary, FakeProvider, VmProvider};
@@ -5,13 +8,41 @@ use axum::{routing::post, Json, Router};
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-async fn managed_hub() -> (
+#[test]
+fn model_denial_stays_separate_from_boxd_sign_in_and_keeps_recovery_guidance() {
+    let denied = CloudError::VmRefused {
+        action: "model",
+        reason: "The VM is not running. VM_MODEL_DENIED / MODEL_ACCESS.".into(),
+    };
+    let selected = selection_failed(&denied).to_string();
+    assert!(selected.contains("The VM is not running."));
+    assert!(selected.contains("VM_MODEL_DENIED / MODEL_ACCESS"));
+    for error in [
+        selection_failed(&denied),
+        selection_failed(&CloudError::Auth("PRIVATE".into())),
+        selection_failed(&CloudError::InvalidResponse {
+            op: "model",
+            message: "PRIVATE".into(),
+        }),
+        stale(),
+    ] {
+        let shown = error.to_string();
+        assert!(shown.starts_with("Managed model access paused."));
+        assert!(shown.contains("file recovery"));
+        assert!(!shown.contains("boxd sign-in failed"));
+        assert!(!shown.contains(".."));
+        assert!(!format!("{error:?} {shown}").contains("PRIVATE"));
+    }
+}
+
+type ManagedFixture = (
     Arc<CloudHub>,
     UnboundedReceiver<(serde_json::Value, Option<crate::MachineStatus>)>,
-    tokio::task::JoinHandle<()>,
     FakeProvider,
     tempfile::TempDir,
-) {
+);
+
+fn managed_hub() -> ManagedFixture {
     let fake = FakeProvider::new();
     crate::hub::tests::answer_claims(&fake, false);
     let observed = fake.clone();
@@ -32,9 +63,7 @@ async fn managed_hub() -> (
             Json(json!({"revision":expected + 1,"token":"only.gateway.grant","expires_in":600}))
         }),
     );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let origin = crate::managed::fixture::serve(app);
     let dir = tempfile::tempdir().unwrap();
     let store = aura_store_db::RocksStore::open(dir.path().join("db"), false).unwrap();
     let mut hub = CloudHub::new(
@@ -47,7 +76,7 @@ async fn managed_hub() -> (
     .unwrap();
     let provider = crate::managed::runner_fixture(&dir, &origin);
     Arc::get_mut(&mut hub).unwrap().managed = Some(Arc::new(provider));
-    (hub, calls, server, fake, dir)
+    (hub, calls, fake, dir)
 }
 
 async fn adopt_sleeping(
@@ -78,7 +107,7 @@ async fn adopt_sleeping(
 
 #[tokio::test]
 async fn active_transfer_blocks_wake_and_model_grant() {
-    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let (hub, calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let transfer = hub.begin_transfer(agent).unwrap();
@@ -92,12 +121,11 @@ async fn active_transfer_blocks_wake_and_model_grant() {
     assert!(hub.lock_transfer(agent).is_err());
     drop(transfer);
     assert!(hub.lock_transfer(agent).is_ok());
-    server.abort();
 }
 
 #[tokio::test]
 async fn failed_wake_prevents_a_model_grant() {
-    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let (hub, calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     fake.destroy("aura-re36-3f9c").await.unwrap();
@@ -107,12 +135,11 @@ async fn failed_wake_prevents_a_model_grant() {
         .is_err());
     assert_eq!(fake.calls_matching("Wake(").len(), 1);
     assert!(calls.is_empty());
-    server.abort();
 }
 
 #[tokio::test]
 async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() {
-    let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+    let (hub, mut calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     let other = AgentId::new([2; 32]);
     let gateway = "aura-claude-opus-4-7";
@@ -142,12 +169,11 @@ async fn managed_grant_requires_the_bound_agent_and_an_explicit_gateway_route() 
     assert_eq!(revision(&current.machine).unwrap(), 2);
     assert!(hub.fleet.record_model_revision(&current, 3));
     assert!(!hub.fleet.record_model_revision(&current, 2));
-    server.abort();
 }
 
 #[tokio::test]
 async fn stale_selection_refreshes_for_next_turn_without_retrying() {
-    let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+    let (hub, mut calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let name = hub.fleet.view(&agent.to_hex()).unwrap().machine.name;
@@ -163,12 +189,11 @@ async fn stale_selection_refreshes_for_next_turn_without_retrying() {
     assert!(token.is_some());
     assert_eq!(authorized, 5);
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 4);
-    server.abort();
 }
 
 #[tokio::test]
 async fn interrupted_revision_read_recovers_before_next_explicit_selection() {
-    let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+    let (hub, mut calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
@@ -188,12 +213,11 @@ async fn interrupted_revision_read_recovers_before_next_explicit_selection() {
     assert_eq!(calls.try_recv().unwrap().0["route"]["revision"], 4);
     assert_eq!(next.unwrap().1, 5);
     assert!(calls.is_empty());
-    server.abort();
 }
 
 #[tokio::test]
 async fn revision_read_stops_after_one_retry_and_never_retries_denial() {
-    let (hub, calls, server, fake, _dir) = managed_hub().await;
+    let (hub, calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
@@ -207,12 +231,11 @@ async fn revision_read_stops_after_one_retry_and_never_retries_denial() {
     hub.fleet.refresh_model_revision(&awake).await;
     assert_eq!(reads(), start + 3);
     assert!(calls.is_empty());
-    server.abort();
 }
 
 #[tokio::test]
 async fn revision_retry_cannot_adopt_a_replacement_or_overwrite_local_progress() {
-    let (hub, _calls, server, fake, _dir) = managed_hub().await;
+    let (hub, _calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
@@ -231,12 +254,11 @@ async fn revision_retry_cannot_adopt_a_replacement_or_overwrite_local_progress()
         hub.fleet.refresh_model_revision(&awake).await;
         assert_eq!(current(), expected);
     }
-    server.abort();
 }
 
 #[tokio::test]
 async fn plan_selection_always_sends_access_even_at_same_revision() {
-    let (hub, mut calls, server, fake, _dir) = managed_hub().await;
+    let (hub, mut calls, fake, _dir) = managed_hub();
     let agent = AgentId::new([1; 32]);
     adopt_sleeping(&hub, &fake, agent, [agent]).await;
     let awake = hub.fleet.ensure_awake(&agent.to_hex()).await.unwrap();
@@ -244,7 +266,7 @@ async fn plan_selection_always_sends_access_even_at_same_revision() {
     let plan = json!({"provider":"chatgpt","access_token":"access","account_id":"id"});
     for _ in 0..2 {
         let (next, token) = provider
-            .select_model(&awake.machine, 0, Some(plan.clone()))
+            .select_model(&awake.machine, 0, Some(&plan))
             .await
             .unwrap();
         assert_eq!(next, 0);
@@ -254,7 +276,6 @@ async fn plan_selection_always_sends_access_even_at_same_revision() {
             json!({"kind":"select","revision":0,"plan":plan})
         );
     }
-    server.abort();
 }
 
 #[tokio::test]

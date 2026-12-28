@@ -4,7 +4,9 @@ use super::*;
 use crate::hub_switch::HubSwitch;
 use aura_engine_cloud::hub::StartClaim;
 
+mod eligibility;
 mod pending;
+pub(super) use eligibility::live_channel;
 pub(super) use pending::PendingMove;
 
 /// The footer switch, `/cloud` and `/local`.
@@ -67,7 +69,7 @@ pub(in crate::event_loop) async fn handle_set_placement(
     move_agent(state, agent, placement, activation).await;
 }
 
-/// A coordinator already in the cloud can retry just its hub.
+/// A repeat move resumes the saved machine before activating a coordinator's hub.
 async fn move_agent(
     state: &mut LoopState<'_>,
     agent: AgentId,
@@ -122,13 +124,21 @@ async fn move_to_cloud(
     mark: MoveMark,
     activation: Option<HubSwitch>,
 ) {
+    if let Err(why) = eligibility::prepare(state, &hub, agent).await {
+        console.end(false, why).await;
+        return;
+    }
     if hub.is_placed(agent) {
-        let mut note = "This agent already runs in the cloud.".to_string();
-        if let Err(why) = remember_destination(&state.hub, agent, PlacementView::Cloud) {
-            note.push_str(&format!(" {why}"));
-        }
+        let agents = Arc::clone(&state.hub);
         tokio::spawn(async move {
-            hub_switch::finish(activation, &console, note, mark).await;
+            if !eligibility::reconnect(&hub, &console, agent).await {
+                return;
+            }
+            let mut note = "This agent already runs in the cloud.".to_string();
+            if let Err(why) = remember_destination(&agents, agent, PlacementView::Cloud) {
+                note.push_str(&format!(" {why}"));
+            }
+            hub_switch::finish(activation, &console, note, mark, &agents).await;
         });
         return;
     }
@@ -303,7 +313,7 @@ pub(super) fn place(
             note
         };
         if ok {
-            hub_switch::finish(activation, &console, note, mark).await;
+            hub_switch::finish(activation, &console, note, mark, &agents).await;
         } else {
             console.end(false, note).await;
         }

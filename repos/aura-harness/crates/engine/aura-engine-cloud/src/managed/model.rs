@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+mod denial;
+
 pub(super) fn reference(error: &Value) -> String {
     match error["request_id"].as_str() {
         Some(id)
@@ -43,7 +45,13 @@ pub(super) fn refusal(action: &'static str, code: &str, error: &Value) -> CloudE
         ("bootstrap", "VM_START_FAILED" | "VM_PLAN_SETUP" | "VM_PLAN_ATTACHMENT" | "VM_PLAN_CLAIM") => "VM removed.",
         ("bootstrap", "VM_PLAN_INVALID") => "Reconnect the selected plan.",
         ("bootstrap", "VM_REQUEST_INVALID" | "VM_STATUS_UNAVAILABLE" | "VM_RELEASE_CHANGED") => "Check the selected VM release and status.",
-        ("model", "VM_MODEL_DENIED") => "Check the VM is running and the selected plan or Gateway is available.",
+        ("model", "VM_MODEL_DENIED") => {
+            let reason = format!("{} {}.", denial::advice(error), origin(code));
+            if error["model_reason"] == "revision_changed" && error["launch_code"] == "MODEL_ACCESS" {
+                return CloudError::StaleModelRevision(reason);
+            }
+            return CloudError::VmRefused { action, reason: reason.into() };
+        }
         (_, "VM_ACCESS_DENIED" | "VM_ACCESS_UNAVAILABLE") => "Check account authorization for cloud VMs.",
         (_, "FLEET_REFUSED") if launch.is_some() || !reference(error).is_empty() => "Check VM status before another launch.",
         _ => return CloudError::FleetDenied(action),
@@ -66,7 +74,7 @@ pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
         Some(("chatgpt", id)) if valid(id) => Ok(Some(ProviderKind::Chatgpt)),
         Some(("claude", id)) if valid(id) => Ok(Some(ProviderKind::Claude)),
         None if model != "gate" && valid(model) => Ok(None),
-        _ => Err(CloudError::Auth(
+        _ => Err(CloudError::ManagedModel(
             "Choose a ChatGPT, Claude, or Aura Gateway model for this managed VM.".into(),
         )),
     }
@@ -170,7 +178,7 @@ impl ManagedProvider {
             || view.owner != hash[..8]
             || view.machine.labels.get(crate::names::LABEL_OWNER) != Some(&view.owner)
         {
-            return Err(CloudError::Auth(
+            return Err(CloudError::ManagedModel(
                 "Managed VM owner mismatch. Check your ZID account.".into(),
             ));
         }
@@ -195,7 +203,7 @@ impl ManagedProvider {
     pub(crate) async fn owner_plan(&self, owner: Owner, ask: PlanAsk<'_>) -> CloudResult<Value> {
         let kind = ask.kind;
         let unavailable = || {
-            CloudError::Auth(format!(
+            CloudError::ManagedModel(format!(
                 "No usable {} plan for this VM. Sign in with /login {} or select a Gateway model.",
                 kind.label(),
                 kind.id()
@@ -239,7 +247,7 @@ impl ManagedProvider {
         &self,
         machine: &MachineInfo,
         expected: u64,
-        plan: Option<Value>,
+        plan: Option<&Value>,
     ) -> CloudResult<(u64, Option<BoxdToken>)> {
         let mut body = binding(machine)?;
         let on_plan = plan.is_some();

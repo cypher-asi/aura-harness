@@ -27,6 +27,15 @@ pub(crate) fn serve(router: Router) -> String {
     url
 }
 
+/// A provider signed in to the in-process launch API.
+pub(crate) fn launch_provider(dir: &tempfile::TempDir, app: Router) -> super::ManagedProvider {
+    let origin = serve(app);
+    let mut fleet = super::tests::provider(dir);
+    super::tests::sign_in(&fleet, aura_launch::fake::TOKEN);
+    fleet.endpoint = format!("{origin}/v1/cloud/fleet");
+    fleet
+}
+
 pub(crate) async fn send(builder: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
     let (client, request) = builder.build_split();
     let request = request?;

@@ -43,9 +43,8 @@ impl CloudHub {
         boot.fact("agent", request.name.clone());
         if self.is_placed(request.agent) {
             boot.plan(&[BootStage::Connect]);
-            return boot
-                .run(BootStage::Connect, self.ensure_adopted(&hex, boot))
-                .await;
+            let resume = self.resume_placement_locked(request.agent, boot);
+            return boot.run(BootStage::Connect, resume).await;
         }
         self.check_placement_reported(&request, &hex, boot).await?;
         let owner_tag = names::owner_tag(&request.owner);
@@ -60,15 +59,12 @@ impl CloudHub {
             .await?;
         report_env(&view, boot);
         warn_if_not_chosen(&view, prepared.version);
-        let seed = self.seed_start(&request, &view, &prepared, boot).await;
-        if let Err(err) = seed {
+        if let Err(err) = self.seed_start(&request, &view, &prepared, boot).await {
             tracing::warn!(agent = %hex, error = %err, "could not move the agent to its machine; destroying it");
             self.rollback_start(&view, "placement failed").await;
             return Err(err);
         }
-        // A rename refreshed while this machine was made missed it: the
-        // refresh only reaches placements it saw. Catch it up under the
-        // refresh's lock, and register it there, so none is missed.
+        // Catch up and register under the same lock to avoid missing a rename.
         let _refresh = self.repository_refresh.lock().await;
         if let Err(err) = self.catch_up_rename(&view, &prepared.github).await {
             self.rollback_start(&view, "placement failed").await;

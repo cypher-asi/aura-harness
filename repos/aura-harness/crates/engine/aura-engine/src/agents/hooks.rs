@@ -13,7 +13,7 @@ use aura_exec_tools::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::host::{AgentEnv, HostInner, LifecycleAction};
+use super::host::{AgentEnv, HostInner, LifecycleAction, ThreadChoice};
 use super::inbox::MessageKind;
 use super::peer_names;
 
@@ -213,7 +213,7 @@ impl AgentControlHook for AgentHooks {
                 self.caller,
                 target,
                 message.content.to_string(),
-                subject,
+                ThreadChoice::Resolve(subject),
                 message.attachments,
             );
         }
@@ -267,15 +267,18 @@ impl AgentControlHook for AgentHooks {
         model: Option<&str>,
     ) -> Result<(), String> {
         let host = self.host()?;
+        let text = || match context {
+            Some(context) => format!(
+                "{task}\n\nContext:\n{}",
+                serde_json::to_string_pretty(context).unwrap_or_default()
+            ),
+            None => task.to_string(),
+        };
         if let Some(target) = self.local_target(&host, target_agent_id)? {
-            let text = match context {
-                Some(context) => format!(
-                    "{task}\n\nContext:\n{}",
-                    serde_json::to_string_pretty(context).unwrap_or_default()
-                ),
-                None => task.to_string(),
-            };
-            return host.deliver_in_new_thread(self.caller, target, text);
+            return host.deliver_in_new_thread(self.caller, target, text());
+        }
+        if let Some(target) = self.remote_target(&host, target_agent_id)? {
+            return host.send_remote_request(self.caller, target, text(), ThreadChoice::New, None);
         }
         match self.env().and_then(|env| env.remote_control) {
             Some(remote) => {

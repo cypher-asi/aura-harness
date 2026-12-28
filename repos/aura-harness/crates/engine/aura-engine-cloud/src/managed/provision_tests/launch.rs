@@ -2,6 +2,8 @@
 //! probes and publishes a launched machine and records it ready; a failed
 //! probe cancels the launch, which cleans the machine and its reservation.
 
+mod wake;
+
 use super::*;
 use aura_launch::fake::{FakeBackend, BASE, TOKEN};
 use aura_launch::wire::LaunchState;
@@ -139,13 +141,21 @@ fn fleet_get(machine: &crate::MachineInfo) -> Router {
         "name": machine.name, "labels": machine.labels, "domain": machine.domain,
         "region": "test", "status": "running",
     }]});
-    Router::new().route(
-        "/v1/cloud/vms",
-        post(move || {
-            let slot = slot.clone();
-            async move { Json(slot) }
-        }),
-    )
+    Router::new()
+        .route(
+            "/v1/cloud/vms",
+            post(move || {
+                let slot = slot.clone();
+                async move { Json(slot) }
+            }),
+        )
+        .route(
+            "/health",
+            get(|headers: HeaderMap| async move {
+                assert!(!headers.contains_key("authorization"));
+                Json(json!({"status":"ok"}))
+            }),
+        )
 }
 
 /// A managed slot gives the hub no shell (`exec` is refused), so a hub

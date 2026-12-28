@@ -84,16 +84,10 @@ impl HostInner {
         from: AgentId,
         to: AgentId,
         text: String,
-        subject: Option<&str>,
+        choice: ThreadChoice<'_>,
         attachments: Option<serde_json::Value>,
     ) -> Result<(), String> {
-        let envelope = self.envelope(
-            Some(from),
-            to,
-            MessageKind::Request,
-            text,
-            ThreadChoice::Resolve(subject),
-        );
+        let envelope = self.envelope(Some(from), to, MessageKind::Request, text, choice);
         self.route_remote(to, envelope, attachments)
     }
 

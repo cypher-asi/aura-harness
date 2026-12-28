@@ -11,16 +11,63 @@ use tracing::Instrument;
 use aura_config::MachineSize;
 use aura_core_types::VmEvent;
 
+use super::model_revision::WakeRevision;
 use super::provision::machine_facts;
 use super::unkept::Unkept;
-use super::{MachineView, ProvisionRequest, VmFleet, VmState};
+use super::{Entry, MachineView, ProvisionRequest, VmFleet, VmState};
 use crate::boot::{BootReporter, BootStage};
 use crate::error::{CloudError, CloudResult};
 use crate::names;
-use crate::provider::{BootstrappedAgent, MachineOrigin, ManagedBootstrap};
+use crate::provider::{
+    BootstrappedAgent, MachineInfo, MachineOrigin, MachineStatus, ManagedBootstrap,
+};
 use aura_core_protocol::cloud::NodeClaimed;
 
 impl VmFleet {
+    // Polling may change usage or last_connected_ms during a claim. Only
+    // the binding to the particular machine and its endpoint must be stable.
+    pub(crate) fn same_claim_target(current: &MachineInfo, next: &MachineInfo) -> bool {
+        current.domain == next.domain
+            && crate::managed::model::same_allocation(current, next)
+            && [
+                names::LABEL_INSTALL,
+                names::LABEL_ROLE,
+                "aura.user",
+                "aura.managed",
+                "aura.release",
+                "aura.build",
+                "aura.commit",
+            ]
+            .iter()
+            .all(|&label| current.labels.get(label) == next.labels.get(label))
+    }
+
+    /// A slot name may be reused. A poll cannot transfer the previous
+    /// occupant's bearer or capabilities to another machine or domain.
+    /// Managed "hibernated" includes stopped guests. A new process at the
+    /// same address no longer has the in-memory claim.
+    pub(super) fn check_polled_claim(entry: &mut Entry, next: &MachineInfo) {
+        if !matches!(
+            next.status,
+            MachineStatus::Hibernated | MachineStatus::Stopped
+        ) && Self::same_claim_target(&entry.machine, next)
+        {
+            return;
+        }
+        Self::forget_managed_claim(entry);
+    }
+
+    pub(super) fn forget_managed_claim(entry: &mut Entry) {
+        entry.awaiting_wake_claim = false;
+        entry.node_token = None;
+        entry.claimed_at = None;
+        entry.node_build = None;
+        entry.node_protocol = 0;
+        entry.node_tools.clear();
+        entry.node_features.clear();
+        entry.plans_sent = false;
+    }
+
     fn check_managed_request(&self, request: &ProvisionRequest) -> CloudResult<()> {
         if request.origin != MachineOrigin::Fresh
             || !request.seal.is_empty()
@@ -213,6 +260,80 @@ impl VmFleet {
         view
     }
 
+    /// Startup may still be taking back a running node, or a machine adopted
+    /// asleep may have woken elsewhere. Share the wake/claim gate and only
+    /// replace a missing token for the pinned, already running allocation.
+    /// Never fall through to a direct provider's shell or wake a sleeper.
+    pub(crate) async fn claim_running_managed(
+        &self,
+        agent: &str,
+        pinned: impl FnOnce(&MachineInfo) -> bool,
+    ) -> CloudResult<()> {
+        let Some(api) = self.provider.managed_bootstrap() else {
+            return Ok(());
+        };
+        let gate = self.claim_gate(agent);
+        let _guard = gate.lock().await;
+        if self.node_token(agent).is_some() {
+            return Ok(());
+        }
+        let target = self.claim_target(agent)?;
+        if target.machine.status == MachineStatus::Running
+            && self.view(agent).is_some_and(|view| {
+                matches!(view.state, VmState::Claiming | VmState::Ready)
+                    && view.machine.status == MachineStatus::Running
+                    && Self::same_claim_target(&view.machine, &target.machine)
+            })
+            && pinned(&target.machine)
+        {
+            self.claim_managed(api, agent, &target, &[]).await?;
+        }
+        Ok(())
+    }
+
+    /// A power-up can complete while we are checking readiness. Sleep,
+    /// teardown or a replacement must invalidate the outstanding claim.
+    fn still_claimable(entry: &Entry, expected: &MachineInfo) -> bool {
+        let current = &entry.machine;
+        entry.state != VmState::Destroying
+            && !entry.state.is_asleep()
+            && (current.status == MachineStatus::Running
+                || (current.status == MachineStatus::Creating
+                    && expected.status == MachineStatus::Creating))
+            && Self::same_claim_target(current, expected)
+    }
+
+    /// Return whether a pending wake or adoption needs fresh inventory.
+    async fn await_claim_target(
+        &self,
+        api: &dyn ManagedBootstrap,
+        agent: &str,
+        machine: &MachineInfo,
+    ) -> CloudResult<bool> {
+        if !matches!(
+            machine.status,
+            MachineStatus::Running | MachineStatus::Creating
+        ) {
+            return Err(CloudError::BadState {
+                machine: machine.name.clone(),
+                state: "not running".into(),
+                op: "claim",
+            });
+        }
+        api.wait_for_node(machine).await?;
+        // A poll might have replaced this slot while its node was booting.
+        let machines = self.machines.lock();
+        let entry = machines
+            .get(agent)
+            .filter(|entry| Self::still_claimable(entry, machine))
+            .ok_or_else(|| {
+                CloudError::UnconfirmedBootstrap(
+                    "the managed machine changed while waiting for its node".into(),
+                )
+            })?;
+        Ok(entry.state == VmState::Claiming)
+    }
+
     /// [`Self::claim`] on a managed slot: the Aura API, which claimed the
     /// node at launch, claims it again with a token this hub draws. The
     /// API sends the owner and plan routes it recorded for the launch, so
@@ -223,7 +344,7 @@ impl VmFleet {
         agent: &str,
         target: &super::claim::ClaimTarget,
         seal: &[String],
-    ) -> CloudResult<NodeClaimed> {
+    ) -> CloudResult<(NodeClaimed, Option<WakeRevision>)> {
         if !seal.is_empty() {
             return Err(CloudError::BadState {
                 machine: target.machine.name.clone(),
@@ -231,15 +352,35 @@ impl VmFleet {
                 op: "claim",
             });
         }
+        let waking = self.await_claim_target(api, agent, &target.machine).await?;
         let (node_token, claimed) = api.reclaim(&target.machine, agent).await?;
-        self.mark_claimed(agent, node_token, &claimed);
-        if let Some(entry) = self.machines.lock().get_mut(agent) {
+        let observed = if waking {
+            self.wake_revision(&target.machine).await?
+        } else {
+            None
+        };
+        let revision = {
+            // A poll or teardown can change the allocation during the RPC.
+            // Publish the bearer only to the exact target the API verified.
+            let mut machines = self.machines.lock();
+            let entry = machines
+                .get_mut(agent)
+                .filter(|entry| {
+                    entry.owner == target.owner && Self::still_claimable(entry, &target.machine)
+                })
+                .ok_or_else(|| {
+                    CloudError::UnconfirmedBootstrap(
+                        "the managed machine changed during its claim".into(),
+                    )
+                })?;
+            Self::mark_claimed(entry, node_token, &claimed);
             entry.plans_sent = true;
-        }
+            observed.filter(|update| update.apply(entry))
+        };
         self.row(
             &target.ledger,
             &Self::base_row(VmEvent::Claimed, &target.machine),
         );
-        Ok(claimed)
+        Ok((claimed, revision))
     }
 }

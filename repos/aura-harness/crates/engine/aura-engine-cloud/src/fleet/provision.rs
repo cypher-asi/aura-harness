@@ -426,6 +426,7 @@ impl VmFleet {
             state: VmState::Claiming,
             busy: 0,
             idle_since: Instant::now(),
+            awaiting_wake_claim: false,
             node_token: None,
             claimed_at: None,
             node_protocol: 0,

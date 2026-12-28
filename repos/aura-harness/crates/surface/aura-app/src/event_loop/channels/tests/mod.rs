@@ -1,5 +1,6 @@
 //! Tests of channels, split by topic; [`support`] holds the shared helpers.
 
+mod cloud_coordinator;
 mod coordinator_tools;
 mod create;
 mod leads;

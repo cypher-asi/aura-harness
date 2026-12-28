@@ -103,6 +103,11 @@ async fn serve_prepared(
     let provider = provider(&dir);
     sign_in(&provider, token);
     prepare(&provider);
+    // The restricted orchestration suite runs the same API and probe
+    // routes in process. Transport deadline tests still need real sockets.
+    if std::env::var_os("AURA_TEST_IN_PROCESS_FLEET").is_some() {
+        return with_api(dir, provider, super::fixture::serve(app), calls, None);
+    }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -117,6 +122,7 @@ fn with_api(
     server: Option<tokio::task::JoinHandle<()>>,
 ) -> Fixture {
     provider.endpoint = format!("{base}/v1/cloud/fleet");
+    provider.health_origin = Some(base.clone());
     let ledger = Arc::new(MemoryLedger::default());
     let settings = fixture_settings();
     let mut fleet = VmFleet::new(Arc::new(provider), ledger.clone(), settings);

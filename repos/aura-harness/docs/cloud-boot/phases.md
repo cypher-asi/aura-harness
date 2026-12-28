@@ -360,6 +360,12 @@ Failure leaves the machine and reservation in place with the reason
 recorded. An app that did not launch the machine in this session uses
 `/v1/cloud/vms` for power operations on the same reservation.
 
+An explicit move to an existing placement waits for the same machine to
+wake and authenticate. Startup inventory checks leave sleepers alone.
+The fleet reports stopped guests as hibernated, so a managed stop clears
+the cached claim even if its token has time left. Powering on an unclaimed
+guest moves the client to `claiming`. Only a verified receipt makes it ready.
+
 ### 13a. claim again
 
 - **Owner:** `phases/lifecycle.rs::reclaim`, served as `POST
@@ -384,8 +390,15 @@ recorded. An app that did not launch the machine in this session uses
   checks the domain, immutable labels, node identity and pinned build.
   The provider must have the recorded instance and generation running. A
   restarted app may have woken a machine through `/v1/cloud/vms` while
-  its launch still says `sleeping`. The server accepts this machine,
-  validates the node's answer as in phase 8 and records it.
+  its launch still says `sleeping`. Before asking for a claim the client
+  waits up to 25 seconds for the slot's HTTPS `/health` to return JSON
+  with `status` equal to `ok`. This request sends no credentials and
+  follows no redirects. Under its exclusive lease the server checks the
+  local claim socket and loopback health on every eligible launch.
+  Only fresh launches require the systemd unit, since older nodes can
+  run without it. The server allows up to 15 seconds for that
+  check, revalidates the launch and instance, then runs the claim once.
+  The server validates the node's answer as in phase 8 and records it.
 - **On failure:** nothing is destroyed or changed. `LAUNCH_NOT_FOUND` for a
   member with no launched machine, `SLOT_CONFLICT` for a machine that is
   not the launch's, `NODE_UNREACHABLE` when it is not running or its node

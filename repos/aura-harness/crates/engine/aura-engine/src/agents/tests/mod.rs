@@ -171,6 +171,14 @@ fn harness_observed(
     config: AgentHostConfig,
     observer: Option<Arc<dyn aura_agent_kernel::RecordObserver>>,
 ) -> Harness {
+    harness_with_hooks(config, observer, None)
+}
+
+fn harness_with_hooks(
+    config: AgentHostConfig,
+    observer: Option<Arc<dyn aura_agent_kernel::RecordObserver>>,
+    remote_control: Option<Arc<dyn AgentControlHook>>,
+) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let store: Arc<dyn Store> = Arc::new(RocksStore::open(dir.path().join("db"), false).unwrap());
     let workspace = dir.path().join("ws");
@@ -194,6 +202,7 @@ fn harness_observed(
         catalog: Arc::new(ToolCatalog::new()),
     }));
     env.workspace = Some((workspace, true));
+    env.remote_control = remote_control;
     host.register_root(RootAgent {
         agent_id: root,
         name: "root".into(),

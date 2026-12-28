@@ -80,7 +80,7 @@ struct Envelope {
 }
 
 /// Which thread a new message goes in.
-enum ThreadChoice<'a> {
+pub(super) enum ThreadChoice<'a> {
     /// Join the thread with this subject, or with none, continue the last
     /// thread between sender and recipient.
     Resolve(Option<&'a str>),

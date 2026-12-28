@@ -1,7 +1,8 @@
 //! Waking machines, the work that keeps them awake, and idle sleep.
 
-use crate::boot::{BootReporter, BootStage};
-use crate::boxd::CALL_TIMEOUT;
+mod resume;
+
+use crate::boot::BootReporter;
 use crate::error::{CloudError, CloudResult};
 use crate::provider::{MachineInfo, MachineStatus};
 use aura_core_types::time::now_ms;
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::claim::Accept;
+use super::model_revision::WakeRevision;
 use super::{Entry, MachineView, VmFleet, VmState, RECLAIM_AFTER};
 
 /// What waking needs from an agent's machine entry.
@@ -73,9 +75,23 @@ impl VmFleet {
         agent: &str,
         boot: &BootReporter,
     ) -> CloudResult<MachineView> {
+        self.ensure_awake_inner(agent, None, boot)
+            .await
+            .map(|(view, _)| view)
+    }
+
+    async fn ensure_awake_inner(
+        &self,
+        agent: &str,
+        expected: Option<&MachineInfo>,
+        boot: &BootReporter,
+    ) -> CloudResult<(MachineView, Option<WakeRevision>)> {
         let gate = self.claim_gate(agent);
         let _one = gate.lock().await;
         let target = self.wake_target(agent)?;
+        if let Some(machine) = expected {
+            self.check_wake_target(machine, &target.machine)?;
+        }
         if target.state == VmState::Destroying {
             return Err(CloudError::BadState {
                 machine: target.machine.name,
@@ -84,28 +100,24 @@ impl VmFleet {
             });
         }
         if target.state.is_asleep() || matches!(target.state, VmState::Error(_)) {
-            if let Err(err) = self.wake_reported(agent, &target, boot).await {
-                // Leave a failed wake retryable, not permanently Waking.
-                if let Some(entry) = self.machines.lock().get_mut(agent) {
-                    if entry.state == VmState::Waking && entry.machine == target.machine {
-                        entry.state = target.state;
-                    }
-                }
-                return Err(err);
-            }
+            self.wake_reported(agent, &target, boot).await?;
         }
+        let mut revision = None;
         if !target.claimed {
-            self.claim_reported(agent, &target.machine.name, &[], Accept::Any, boot)
+            revision = self
+                .claim_reported(agent, &target.machine.name, &[], Accept::Any, boot)
                 .await?;
         } else if !target.plans_sent {
             if let Err(err) = self.resend_plans(agent).await {
                 tracing::warn!(%agent, error = %err, "could not send the node its owner's plan routes; it keeps the ones it has");
             }
         }
-        self.view(agent).ok_or(CloudError::NotFound {
+        let view = self.view(agent).ok_or_else(|| CloudError::NotFound {
             what: "machine",
-            name: target.machine.name,
-        })
+            name: target.machine.name.clone(),
+        })?;
+        self.check_wake_target(&target.machine, &view.machine)?;
+        Ok((view, revision))
     }
 
     /// Reach `agent`'s machine without waking it, to pick up work already
@@ -158,54 +170,6 @@ impl VmFleet {
                     .is_some_and(|at| at.elapsed() < RECLAIM_AFTER),
             plans_sent: entry.plans_sent,
         })
-    }
-
-    /// Wake `agent`'s sleeping machine as the [`BootStage::Wake`] stage,
-    /// recording how long it took.
-    async fn wake_reported(
-        &self,
-        agent: &str,
-        target: &WakeTarget,
-        boot: &BootReporter,
-    ) -> CloudResult<()> {
-        let WakeTarget {
-            machine,
-            state,
-            ledger,
-            ..
-        } = target;
-        boot.fact("machine", machine.name.clone());
-        boot.fact("woke from", state.label().to_string());
-        self.set_state(agent, VmState::Waking);
-        let started = Instant::now();
-        boot.run(
-            BootStage::Wake,
-            boot.wait(
-                BootStage::Wake,
-                format!("boxd is waking {} from {}", machine.name, state.label()),
-                Some(CALL_TIMEOUT),
-                self.provider.wake(&machine.name),
-            ),
-        )
-        .await?;
-        let boot_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        boot.fact("wake time", format!("{boot_ms} ms"));
-        let mut info = machine.clone();
-        info.status = MachineStatus::Running;
-        self.row(
-            ledger,
-            &VmPayload {
-                boot_ms: Some(boot_ms),
-                ..Self::base_row(VmEvent::Woke, &info)
-            },
-        );
-        let mut machines = self.machines.lock();
-        if let Some(entry) = machines.get_mut(agent) {
-            entry.machine.status = MachineStatus::Running;
-            entry.state = VmState::Ready;
-            entry.idle_since = Instant::now();
-        }
-        Ok(())
     }
 
     pub(super) fn set_state(&self, agent: &str, state: VmState) {
@@ -298,8 +262,12 @@ impl VmFleet {
             return None;
         }
         let idle = now.saturating_duration_since(entry.idle_since);
+        // A node that never became ready is still a powered, billable VM.
+        let unclaimed = entry.awaiting_wake_claim
+            && entry.state == VmState::Claiming
+            && entry.machine.status == MachineStatus::Running;
         let hibernate = !self.settings.idle_hibernate.is_zero()
-            && matches!(entry.state, VmState::Ready | VmState::Standby)
+            && (matches!(entry.state, VmState::Ready | VmState::Standby) || unclaimed)
             && idle >= self.settings.idle_hibernate;
         let standby = !self.settings.idle_standby.is_zero()
             && entry.state == VmState::Ready
@@ -332,6 +300,10 @@ impl VmFleet {
     /// since [`Self::idle_machines`] listed it). Returns whether it went
     /// to sleep.
     pub async fn sleep_idle(&self, due: &IdleMachine) -> bool {
+        let gate = self.claim_gate(&due.agent);
+        let Ok(_guard) = gate.try_lock() else {
+            return false;
+        };
         let Some((machine, ledger)) = self.still_idle(due) else {
             return false;
         };
@@ -377,6 +349,10 @@ impl VmFleet {
         if let Some(entry) = self.machines.lock().get_mut(agent) {
             // Work may have started while the call ran.
             if entry.busy == 0 {
+                if sleep.state == VmState::Hibernated && self.provider.managed_bootstrap().is_some()
+                {
+                    Self::forget_managed_claim(entry);
+                }
                 entry.state = sleep.state;
                 entry.machine.status = sleep.status;
             }
@@ -426,6 +402,14 @@ impl VmFleet {
         let Some(entry) = machines.get_mut(agent) else {
             return false;
         };
+        // A stale sleep report must not discard a newly issued token.
+        if entry.state != *was && Self::same_claim_target(&entry.machine, &info) {
+            return false;
+        }
+        let managed = self.provider.managed_bootstrap().is_some();
+        if managed {
+            Self::check_polled_claim(entry, &info);
+        }
         // A poll started before a selection may finish after it.
         if entry.machine.labels.contains_key(REVISION) && same_allocation(&entry.machine, &info) {
             if let (Ok(old), Ok(new)) = (revision(&entry.machine), revision(&info)) {
@@ -438,14 +422,23 @@ impl VmFleet {
         let mut woke = false;
         match (was, &info.status) {
             (VmState::Standby | VmState::Hibernated, MachineStatus::Running) => {
-                entry.state = VmState::Ready;
+                entry.state = if entry.node_token.is_none() && managed {
+                    VmState::Claiming
+                } else {
+                    VmState::Ready
+                };
                 entry.idle_since = Instant::now();
                 woke = true;
             }
-            (VmState::Ready, MachineStatus::Hibernated) => {
+            (
+                VmState::Ready | VmState::Claiming,
+                MachineStatus::Hibernated | MachineStatus::Stopped,
+            ) => {
                 entry.state = VmState::Hibernated;
             }
-            (VmState::Ready, MachineStatus::Standby) => entry.state = VmState::Standby,
+            (VmState::Ready | VmState::Claiming, MachineStatus::Standby) => {
+                entry.state = VmState::Standby;
+            }
             _ => {}
         }
         entry.machine = info;

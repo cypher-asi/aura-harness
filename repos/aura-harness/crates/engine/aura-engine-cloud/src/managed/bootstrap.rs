@@ -123,6 +123,10 @@ impl ManagedBootstrap for ManagedProvider {
         self.launch_ready(machine, &commit).await
     }
 
+    async fn wait_for_node(&self, machine: &MachineInfo) -> CloudResult<()> {
+        self.wait_for_health(machine).await
+    }
+
     async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken> {
         self.gateway(machine).await
     }

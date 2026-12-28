@@ -34,6 +34,58 @@ async fn act(
 }
 
 #[tokio::test]
+async fn a_coordinator_cannot_manage_another_owners_placed_member() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let dir = tempfile::tempdir().unwrap();
+    let hub = super::held_members::hub_placing(member, dir.path());
+    let mut placement = hub.placed_agent(member).unwrap();
+    placement.owner = Some(aura_core_auth::Owner::Zid {
+        user_id: "other-account".into(),
+    });
+    placement.owner_name = Some("Other account".into());
+    aura_engine_cloud::hub::test_support::insert_placement(&hub, member.to_hex(), placement);
+    state.cloud = cloud::CloudState::with_hub(hub);
+    state.cloud.start_turn(member);
+    for action in [
+        MemberAction::Stop,
+        MemberAction::Retry,
+        MemberAction::Unarchive,
+        MemberAction::FallbackZos,
+        MemberAction::FallbackOff,
+    ] {
+        let outcomes = act(&mut state, coordinator, action, &[member]).await;
+        let [Err(why)] = outcomes.as_slice() else {
+            panic!("{action:?} should have been refused, got {outcomes:?}");
+        };
+        assert!(why.contains("Other account"), "{action:?}: {why}");
+    }
+    assert!(!state.hub.inbox.is_stopped(member));
+}
+
+#[tokio::test]
+async fn a_saved_member_without_a_claim_must_reconnect_before_reporting_success() {
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let dir = tempfile::tempdir().unwrap();
+    let hub = super::held_members::hub_placing(member, dir.path());
+    state.cloud = cloud::CloudState::with_hub(hub.clone());
+    let result = act(&mut state, coordinator, MemberAction::MoveCloud, &[member]).await;
+    let [Ok(note)] = result.as_slice() else {
+        panic!("expected a reconnect request, got {result:?}");
+    };
+    assert!(note.contains("Move requested"), "{note}");
+    assert!(hub.ready_placement_identity(member).is_none());
+    assert!(!subagents::lock(&fixture.hub.cloud_members).contains(&member));
+}
+
+#[tokio::test]
 async fn an_already_local_move_pins_the_member_and_a_refusal_preserves_it() {
     use aura_store_db::ChannelPlacement;
 

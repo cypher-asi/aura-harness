@@ -279,6 +279,9 @@ struct Entry {
     state: VmState,
     busy: u32,
     idle_since: Instant,
+    /// This hub powered up the slot but has no receipt yet. Only this
+    /// case may idle back to sleep without an authenticated claim.
+    awaiting_wake_claim: bool,
     node_token: Option<BoxdToken>,
     /// When its node took [`Self::node_token`]: the token opens nothing
     /// after [`NODE_TOKEN_LIFE`], so it is claimed again after

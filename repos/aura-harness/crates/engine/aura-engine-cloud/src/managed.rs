@@ -7,6 +7,7 @@ pub(crate) mod candidate;
 pub(crate) mod grant;
 pub(crate) mod model;
 pub(crate) mod plan_account;
+mod readiness;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,6 +37,8 @@ pub(crate) struct ManagedProvider {
     grant: Option<Arc<dyn grant::AgentGrant>>,
     client: Client,
     endpoint: String,
+    #[cfg(test)]
+    pub(crate) health_origin: Option<String>,
     /// Select one bootstrap path for the provider after successful negotiation.
     launches_supported: tokio::sync::OnceCell<bool>,
     /// Machines this provider launched through `/v1/cloud/launches`.
@@ -96,9 +99,7 @@ impl From<Slot> for MachineInfo {
 #[cfg(test)]
 pub(crate) mod fixture;
 #[cfg(test)]
-pub(crate) use fixture::send;
-#[cfg(test)]
-pub(crate) use tests::runner_fixture;
+pub(crate) use {fixture::send, tests::runner_fixture};
 
 #[cfg(not(test))]
 pub(crate) async fn send(request: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
@@ -124,14 +125,15 @@ impl ManagedProvider {
             grant: None,
             client,
             endpoint,
+            #[cfg(test)]
+            health_origin: None,
             launches_supported: tokio::sync::OnceCell::new(),
             launched: launch::LaunchedMachines::default(),
             plan_accounts: plan_account::PlanAccounts::default(),
         })
     }
 
-    /// A provider of the API at `origin`, for tests that serve it in
-    /// process.
+    /// A provider of the API at `origin` for in-process tests.
     pub(crate) fn at(auth: Arc<AuthManager>, origin: &str) -> CloudResult<Self> {
         let mut provider = Self::new(auth)?;
         provider.endpoint = format!("{}/v1/cloud/fleet", origin.trim_end_matches('/'));

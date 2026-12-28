@@ -44,7 +44,10 @@ pub fn name_assignee(
         return None;
     }
     let (id, _) = task_todo(tool, args)?;
-    let code = assigned_member(result)?;
+    // A cloud node serializes hub tool results as JSON, including a
+    // successful assignment's plain-text receipt. Decode just that layer.
+    let receipt = serde_json::from_str::<String>(result).ok();
+    let code = assigned_member(receipt.as_deref().unwrap_or(result))?;
     let mut next = current.to_vec();
     let item = next.iter_mut().find(|item| item.id == id)?;
     if item.assignee.as_deref() == Some(code) {
@@ -96,6 +99,14 @@ mod tests {
         assert_eq!(next[0].assignee.as_deref(), Some("RUS282"));
         assert_eq!(next[0].status, TodoStatus::InProgress);
         assert_eq!(name_assignee(&next, ASSIGN_TOOL_NAME, &args, RESULT), None);
+    }
+
+    #[test]
+    fn a_cloud_assignment_receipt_names_the_same_member() {
+        let args = json!({"agent": "rust-engineer", "todo_id": "rows"});
+        let receipt = json!(RESULT).to_string();
+        let next = name_assignee(&listed(), ASSIGN_TOOL_NAME, &args, &receipt).unwrap();
+        assert_eq!(next[0].assignee.as_deref(), Some("RUS282"));
     }
 
     #[test]

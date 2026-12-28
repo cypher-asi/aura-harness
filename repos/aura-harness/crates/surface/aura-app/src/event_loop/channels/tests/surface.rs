@@ -111,7 +111,7 @@ async fn progress_repeats_and_non_members_are_refused_with_a_reason() {
 
 /// A cloud hub over a fake provider with `member` placed on a machine
 /// working in GitHub repository `acme/old`.
-fn placed_cloud(
+pub(super) fn placed_cloud(
     fixture: &Fixture,
     member: &str,
     dir: &std::path::Path,

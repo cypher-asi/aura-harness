@@ -31,11 +31,15 @@ use parking_lot::Mutex;
 
 use super::unsaved::unreadable;
 use super::{managed_work, node_client::NodeClient, CloudHub};
+use crate::names::{owner_tag, LABEL_AGENT, LABEL_INSTALL, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
+use crate::provider::{MachineInfo, MachineStatus};
 use crate::work_recovery::{WorkReply, WorkRequest};
 
 mod carried;
 mod on_origin;
 mod position;
+#[cfg(test)]
+mod reconnect_tests;
 
 /// Longest a checkpoint before a machine sleeps may take.
 const BEFORE_SLEEP: Duration = Duration::from_secs(180);
@@ -130,6 +134,82 @@ impl CloudHub {
             .map_err(|why| Failed::new(FailKind::Other, why.to_string()))
     }
 
+    /// Whether a later checkpoint can repair a missing claim on this
+    /// machine without waking it. The claim itself rechecks the binding.
+    #[must_use]
+    pub fn can_reconnect_checkpoint(&self, agent: AgentId) -> bool {
+        let hex = agent.to_hex();
+        self.managed_fleet()
+            && self.fleet.provider().managed_bootstrap().is_some()
+            && self.fleet.view(&hex).is_some_and(|view| {
+                view.machine.status == MachineStatus::Running
+                    && self.matches_managed_placement(&hex, &view.machine, false)
+            })
+    }
+
+    /// Before reading a checkpoint, join an in-flight startup claim or get
+    /// a missing one through the managed API. Inspections remain passive.
+    async fn checkpoint_node(&self, hex: &str, machine: &str) -> Result<NodeClient, Failed> {
+        if self.fleet.node_token(hex).is_none() {
+            self.fleet
+                .claim_running_managed(hex, |target| {
+                    target.name == machine && self.matches_managed_placement(hex, target, false)
+                })
+                .await
+                .map_err(|err| {
+                    Failed::new(
+                        FailKind::Other,
+                        format!("could not reconnect the member: {err}"),
+                    )
+                })?;
+        }
+        // A poll can observe sleep while this checkpoint waits at either
+        // per-member gate. A skipped check must not produce a failure notice.
+        if self
+            .fleet
+            .view(hex)
+            .is_some_and(|view| view.state.is_asleep())
+        {
+            return Err(Failed::new(FailKind::Skipped, "its machine sleeps"));
+        }
+        self.managed_node(hex, machine)
+    }
+
+    /// A slot name is reusable. A saved generation must match. On legacy
+    /// placements the API still has to verify its own original instance,
+    /// generation and domain against the open launch for this agent.
+    /// Inventory alone never grants access or authorizes teardown.
+    pub(super) fn matches_managed_placement(
+        &self,
+        hex: &str,
+        target: &MachineInfo,
+        already_claimed: bool,
+    ) -> bool {
+        if self.stop.is_cancelled() || !self.placed_by_current_user(hex) {
+            return false;
+        }
+        let file = self.placements.lock();
+        let Some(placed) = file.agents.get(hex) else {
+            return false;
+        };
+        let labels = &target.labels;
+        if placed.machine != target.name || labels.get(LABEL_AGENT).map(String::as_str) != Some(hex)
+        {
+            return false;
+        }
+        let Some(generation) = labels.get("aura.generation") else {
+            return already_claimed && !file.allocations.contains_key(hex);
+        };
+        labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_AGENT)
+            && labels.get(LABEL_OWNER) == Some(&owner_tag(&placed.owner()))
+            && labels.get(LABEL_INSTALL) == Some(&file.install)
+            && crate::build_cache::is_sha256(generation)
+            && file
+                .allocations
+                .get(hex)
+                .is_none_or(|saved| saved == generation)
+    }
+
     /// A client of `hex`'s node on `machine`, by the placement's own
     /// authenticated claim.
     pub(super) fn managed_node(&self, hex: &str, machine: &str) -> Result<NodeClient, Failed> {
@@ -138,11 +218,8 @@ impl CloudHub {
             .claimed_machine(hex)
             .filter(|(claimed, _)| {
                 claimed.name == machine
-                    && claimed
-                        .labels
-                        .get(crate::names::LABEL_AGENT)
-                        .map(String::as_str)
-                        == Some(hex)
+                    && claimed.status == MachineStatus::Running
+                    && self.matches_managed_placement(hex, claimed, true)
             })
             .ok_or_else(|| {
                 Failed::new(

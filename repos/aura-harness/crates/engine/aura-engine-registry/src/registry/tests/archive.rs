@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn cloud_move_restores_only_the_coordinator_and_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = tempfile::tempdir().unwrap();
+    let mut registry = open(dir.path(), launch.path());
+    let coordinator = registry.create_instance("coordinator", None).unwrap();
+    let worker = registry
+        .create_instance("reviewer", Some(coordinator.zns_id.clone()))
+        .unwrap();
+    let id = coordinator.agent_id();
+    registry.archive_at(worker.agent_id(), at(1)).unwrap();
+    registry.archive_at(id, at(2)).unwrap();
+    assert!(registry.restore_for_cloud(worker.agent_id()).is_err());
+    assert!(registry.find(id).unwrap().archived);
+    registry.restore_for_cloud(id).unwrap();
+    drop(registry);
+
+    let restarted = open(dir.path(), launch.path());
+    assert_eq!(restarted.find(id), Some(&coordinator));
+    let retained = restarted.find(worker.agent_id()).unwrap();
+    assert!(retained.archived);
+    assert_eq!(retained.archived_at, Some(at(1)));
+}
+
+#[test]
 fn archived_agents_move_to_the_archive_with_what_they_spawned() {
     let dir = tempfile::tempdir().unwrap();
     let launch = tempfile::tempdir().unwrap();

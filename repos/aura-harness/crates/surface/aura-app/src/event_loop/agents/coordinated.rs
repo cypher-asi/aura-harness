@@ -56,6 +56,21 @@ async fn act(
     by: AgentId,
     member: AgentId,
 ) -> Result<String, String> {
+    // Channel membership does not confer control of another user's
+    // machine. Moves and archives check ownership in their own handlers.
+    if matches!(
+        action,
+        MemberAction::Unarchive
+            | MemberAction::Stop
+            | MemberAction::Retry
+            | MemberAction::FallbackZos
+            | MemberAction::FallbackOff
+    ) {
+        let root = state.cloud.machine_root(member).unwrap_or(member);
+        if let Some(why) = cloud::archive_refusal(state, &[root]) {
+            return Err(why);
+        }
+    }
     match action {
         MemberAction::MoveLocal => request_move(state, by, member, PlacementView::Local).await,
         MemberAction::MoveCloud => request_move(state, by, member, PlacementView::Cloud).await,
@@ -74,6 +89,14 @@ async fn act(
             super::finished::archive_verified(state, member, ticket).await
         }
     }
+}
+
+/// A saved placement can still be asleep or waiting for a claim.
+fn ready_in_cloud(state: &LoopState<'_>, member: AgentId) -> bool {
+    state
+        .cloud
+        .hub()
+        .is_some_and(|hub| hub.ready_placement_identity(member).is_some())
 }
 
 /// Recheck the resolved member when the loop takes the ask: it may have
@@ -108,11 +131,14 @@ async fn request_move(
             cloud::remember_destination(&state.hub, member, destination)?;
             return Ok("already local".into());
         }
-        PlacementView::Cloud if state.cloud.is_cloud(member) => {
+        PlacementView::Cloud if ready_in_cloud(state, member) => {
             cloud::remember_destination(&state.hub, member, destination)?;
             return Ok("already in the cloud".into());
         }
-        PlacementView::Cloud if lock(&state.hub.registry).project_folder(member).is_none() => {
+        PlacementView::Cloud
+            if !state.cloud.is_cloud(member)
+                && lock(&state.hub.registry).project_folder(member).is_none() =>
+        {
             return Err("it has no project folder to run in the cloud".into());
         }
         _ => {}
@@ -126,7 +152,7 @@ async fn request_move(
     }
     // The UI path reports failures in chat. Even an immediately refused
     // move can retain its moving mark until the loop drains Ended::Move.
-    Ok("move requested, not confirmed; check the member's chat for the outcome".into())
+    Ok("Move requested. Check the member's chat for the outcome.".into())
 }
 
 /// What the coordinator hears of a member stopped while it started.

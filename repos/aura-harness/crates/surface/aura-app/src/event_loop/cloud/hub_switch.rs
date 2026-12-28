@@ -1,7 +1,7 @@
 //! Desktop coordinator placement and hub activation share a single progress
 //! report. Only a coordinator placed in the cloud needs its hub. The API
 //! can create, resume or wake it in one call, with no discovery preflight.
-//! A repeat selection on a placed coordinator only rechecks the hub.
+//! A repeat selection wakes the saved coordinator before rechecking its hub.
 //! Bringing the last coordinator home puts the hub to sleep.
 
 use aura_core_auth::Owner;
@@ -147,12 +147,19 @@ pub(super) async fn finish(
     console: &BootConsoleUi,
     placement: String,
     mark: MoveMark,
+    agents: &AgentHub,
 ) {
     let Some(switch) = switch else {
         console.end(true, placement).await;
         return;
     };
-    let _checking = mark.checking_hub();
+    let checking = mark.checking_hub();
+    let changed =
+        "The coordinator was archived, its machine changed, or its node is no longer ready.";
+    if !checking.still_placed(agents) {
+        console.end(false, changed.into()).await;
+        return;
+    }
     let made = console
         .report(async |boot| {
             let stage = BootStage::CloudHub;
@@ -169,6 +176,10 @@ pub(super) async fn finish(
             boot.run(stage, make).await
         })
         .await;
+    if !checking.still_placed(agents) {
+        console.end(false, changed.into()).await;
+        return;
+    }
     let ok = made.is_ok();
     let note = match made {
         Ok(hub) => format!("{placement} {}", hub.describe()),

@@ -6,6 +6,9 @@
 //! a member's flip is as before, and signed out the flip is refused.
 
 use super::*;
+mod archived;
+mod managed_recall;
+mod resumed;
 use crate::event_loop::cloud::hub_switch::{require_zid, use_switch, HUB_SLEEPS};
 use crate::hub_switch::tests::{failed, ready, running_row, view, Scripted};
 use crate::hub_switch::StepError;
@@ -106,7 +109,8 @@ async fn said(commands: &mut mpsc::Receiver<UiCommand>, agent: AgentId, needle: 
 }
 
 async fn already_placed(state: &mut LoopState<'_>, agent: AgentId, dir: &std::path::Path) {
-    let (hub, _) = super::cancelled_starts::hub_placing(agent, dir).await;
+    let (hub, fake) = super::cancelled_starts::hub_placing(agent, dir).await;
+    resumed::allow_claim(&fake);
     state.cloud = cloud::CloudState::with_hub(hub);
 }
 
@@ -423,7 +427,8 @@ async fn clicking_during_reconnect_shows_one_console_and_continues_once() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let agent = coordinator(&fixture, dir.path()).await;
-    let (hub, _) = super::cancelled_starts::hub_placing(agent, dir.path()).await;
+    let (hub, fake) = super::cancelled_starts::hub_placing(agent, dir.path()).await;
+    resumed::allow_claim(&fake);
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
     let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);

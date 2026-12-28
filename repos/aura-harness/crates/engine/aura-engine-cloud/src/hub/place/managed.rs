@@ -102,18 +102,28 @@ async fn history(request: &PlaceRequest) -> CloudResult<HistoryBundle> {
 }
 
 fn stale() -> CloudError {
-    CloudError::Auth(
-        "Managed model access paused: the machine or its route changed. Refresh and retry. \
-                 Keep the VM for file recovery."
+    CloudError::ManagedModel(
+        "The VM or its model route changed. Refresh before retrying. Keep the VM for file recovery."
             .into(),
     )
 }
 
-fn selection_failed(err: impl std::fmt::Display) -> CloudError {
-    CloudError::Auth(format!(
-        "Managed model access paused: {err}. Refresh and retry or choose a model with \
-         /model. Keep this VM for file recovery."
-    ))
+fn selection_failed(err: &CloudError) -> CloudError {
+    // Only the fleet's locally worded refusals carry safe API references.
+    let detail = match err {
+        CloudError::VmRefused { .. }
+        | CloudError::StaleModelRevision(_)
+        | CloudError::FleetDenied(_)
+        | CloudError::FreshSignInRequired(_) => err.to_string(),
+        CloudError::Auth(_) => {
+            "Aura could not verify the cloud session. Check your ZID sign-in.".into()
+        }
+        CloudError::Timeout { .. } | CloudError::Transport { .. } => {
+            "Aura could not reach the model service. Check your connection and refresh.".into()
+        }
+        _ => "Aura could not confirm the model selection. Refresh and check /model.".into(),
+    };
+    CloudError::ManagedModel(format!("{detail} Keep this VM for file recovery."))
 }
 
 impl CloudHub {
@@ -151,21 +161,20 @@ impl CloudHub {
         model: &str,
     ) -> CloudResult<(Option<BoxdToken>, u64)> {
         let _transfer = self.lock_transfer(agent)?;
-        let provider = self
-            .managed
-            .as_ref()
-            .ok_or_else(|| CloudError::Auth("Model grants require a managed fleet.".into()))?;
+        let provider = self.managed.as_ref().ok_or_else(|| {
+            CloudError::ManagedModel("Model grants require a managed fleet.".into())
+        })?;
         let hex = agent.to_hex();
         let view = self.bound_machine(&hex)?;
         let owner = provider.model_owner(&view)?;
-        let expected = revision(&view.machine)?;
+        let mut expected = revision(&view.machine)?;
         // Verify access to the newly selected account before waking the VM.
         let member = hex.as_str();
         let plan = match plan_for(model)?.map(|kind| PlanAsk::new(kind, model, member)) {
             Some(ask) => Some(provider.owner_plan(owner.clone(), ask).await?),
             None => None,
         };
-        let current = || -> CloudResult<MachineView> {
+        let current = |expected| -> CloudResult<MachineView> {
             let now = self.fleet.view(&hex).ok_or_else(stale)?;
             if provider.model_owner(&now)? != owner
                 || !same_allocation(&view.machine, &now.machine)
@@ -175,26 +184,12 @@ impl CloudHub {
             }
             Ok(now)
         };
-        let state = current()?.state;
+        let state = current(expected)?.state;
         if state.is_asleep() || state == crate::fleet::VmState::Claiming {
-            self.fleet.ensure_awake(&hex).await?;
+            expected = self.fleet.wake_for_model(&view).await?;
         }
-        let awake = current()?;
-        if !awake.state.is_awake() {
-            return Err(stale());
-        }
-        let (next, token) = match provider.select_model(&awake.machine, expected, plan).await {
-            Ok(selected) => selected,
-            Err(err) => {
-                self.fleet.refresh_model_revision(&awake).await;
-                return Err(selection_failed(err));
-            }
-        };
-        if provider.model_owner(&awake)? != owner || !self.fleet.record_model_revision(&awake, next)
-        {
-            return Err(stale());
-        }
-        Ok((token, next))
+        self.authorize_awake(provider, &owner, current(expected)?, plan.as_ref())
+            .await
     }
 
     pub(super) async fn seed_managed(
@@ -243,6 +238,7 @@ impl CloudHub {
     }
 }
 
+mod authorize;
 mod setup;
 mod upload;
 use upload::upload;

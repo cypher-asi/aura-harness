@@ -3,7 +3,7 @@
 //! ready and its cancel, the server's failure shown as written, a lost
 //! reply, and a code this build does not know.
 
-use super::super::tests::{provider, sign_in};
+use super::super::fixture::launch_provider as serve;
 use super::super::ManagedProvider;
 use crate::provider::ManagedBootstrap;
 use crate::CloudError;
@@ -17,15 +17,6 @@ use std::sync::Arc;
 
 const AGENT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OWNER: &str = "0123abcd";
-
-/// A provider signed in to the in-process API.
-fn serve(dir: &tempfile::TempDir, app: axum::Router) -> ManagedProvider {
-    let origin = crate::managed::fixture::serve(app);
-    let mut fleet = provider(dir);
-    sign_in(&fleet, TOKEN);
-    fleet.endpoint = format!("{origin}/v1/cloud/fleet");
-    fleet
-}
 
 async fn launch(fleet: &ManagedProvider) -> Result<crate::provider::BootstrappedAgent, CloudError> {
     fleet.bootstrap(BASE, AGENT, OWNER, "desktop", None).await

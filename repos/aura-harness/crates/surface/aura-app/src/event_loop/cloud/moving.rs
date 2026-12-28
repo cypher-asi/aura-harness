@@ -29,16 +29,44 @@ impl MoveMark {
     /// answers, keep just the placement switch busy.
     pub(super) fn checking_hub(self) -> HubCheck {
         self.shared.checking_hub.lock().insert(self.agent);
-        HubCheck(Arc::clone(&self.shared), self.agent)
+        let identity = placement_identity(&self.shared, self.agent);
+        HubCheck {
+            shared: Arc::clone(&self.shared),
+            agent: self.agent,
+            identity,
+        }
     }
 }
 
-pub(super) struct HubCheck(Arc<Shared>, AgentId);
+fn placement_identity(shared: &Shared, agent: AgentId) -> Option<(String, Option<String>)> {
+    let hub = shared.hub.lock().clone()?;
+    hub.ready_placement_identity(agent)
+}
+
+pub(super) struct HubCheck {
+    shared: Arc<Shared>,
+    agent: AgentId,
+    identity: Option<(String, Option<String>)>,
+}
+
+impl HubCheck {
+    // The coordinator is free to take work while its hub activates.
+    // A recall or archive in that window invalidates the success message.
+    pub(super) fn still_placed(&self, agents: &AgentHub) -> bool {
+        let active = lock(&agents.registry)
+            .find(self.agent)
+            .is_some_and(|row| !row.archived && !row.removed);
+        active
+            && placement::live_channel(agents, self.agent)
+            && self.identity.is_some()
+            && placement_identity(&self.shared, self.agent) == self.identity
+    }
+}
 
 impl Drop for HubCheck {
     fn drop(&mut self) {
-        self.0.checking_hub.lock().remove(&self.1);
-        self.0.publish_now();
+        self.shared.checking_hub.lock().remove(&self.agent);
+        self.shared.publish_now();
     }
 }
 

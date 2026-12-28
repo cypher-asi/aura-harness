@@ -38,6 +38,15 @@ pub trait ManagedBootstrap: Send + Sync {
         Ok(())
     }
 
+    /// Wait for a restored node to serve requests before renewing its claim.
+    /// Providers whose wake is synchronous need no separate probe.
+    ///
+    /// # Errors
+    /// The slot is invalid or the node did not become ready in time.
+    async fn wait_for_node(&self, _machine: &MachineInfo) -> CloudResult<()> {
+        Ok(())
+    }
+
     /// Have the server give the node on `machine`, `agent`'s running slot,
     /// a new token, and return it with what the node answered. This is
     /// how a hub that holds no token the node takes (it restarted, or the

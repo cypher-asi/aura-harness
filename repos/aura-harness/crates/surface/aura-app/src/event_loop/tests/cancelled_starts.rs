@@ -389,6 +389,7 @@ pub(super) async fn placed_fixture(
     let mut info = machine();
     if let Some(status) = managed {
         info.status = status;
+        hooks::bind_managed_slot(&hub, agent, &mut info);
     }
     fake.insert_machine(info);
     let hex = agent.to_hex();
