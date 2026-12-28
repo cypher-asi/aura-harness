@@ -206,3 +206,34 @@ fn client_cannot_choose_a_template_or_supply_a_refresh_grant() {
     let no_account = json!({"provider":"chatgpt","access_token":ACCESS});
     assert!(serde_json::from_value::<Plan>(no_account).is_err());
 }
+
+#[tokio::test]
+async fn a_starting_member_must_reach_running_on_the_same_allocation() {
+    for changed in [false, true] {
+        let mut f = fixture(chatgpt(ACCOUNT));
+        f.account.generation = Some(f.publish().await);
+        let name = &f.slot.name;
+        let agent = &f.slot.labels["aura.agent"];
+        let mut diagnostic = Diagnostic::default();
+        f.boxd.state().machines.get_mut(name).unwrap().status = VmStatus::Starting;
+        let before = f.boxd.calls().len();
+        let wait = model::running_target(&f.hubs, &f.account, agent, &mut diagnostic);
+        tokio::pin!(wait);
+        tokio::select! {
+            result = &mut wait => panic!("authorized before VM was running: {result:?}"),
+            () = tokio::time::sleep(Duration::from_millis(10)) => {}
+        }
+        {
+            let mut state = f.boxd.state();
+            let vm = state.machines.get_mut(name).unwrap();
+            vm.status = VmStatus::Running;
+            if changed {
+                vm.labels.insert(GENERATION.into(), "0".repeat(64));
+            }
+        }
+        assert_eq!(wait.await.is_ok(), !changed);
+        assert!(f.boxd.calls()[before..]
+            .iter()
+            .all(|call| call.starts_with("GetVm ")));
+    }
+}

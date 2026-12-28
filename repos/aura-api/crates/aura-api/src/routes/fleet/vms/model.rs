@@ -210,6 +210,41 @@ fn verify_reservation(account: &Account, agent: &str, generation: &str) -> Resul
     Ok(())
 }
 
+// A wake acknowledgement can precede Boxd's running state. Only wait for a
+// starting machine, and pin the instance across every authenticated read.
+// Never resume a stopped machine or follow a replacement from this endpoint.
+pub(super) async fn running_target(
+    hubs: &CloudHubs,
+    account: &Account,
+    agent: &str,
+    diagnostic: &mut Diagnostic,
+) -> Result<(Vm, String), Error> {
+    let (mut vm, instance) = current(hubs, account).await?.ok_or(Error::Fleet)?;
+    if !vm.has_label("aura.agent", agent) || instance.trim().is_empty() {
+        return Err(Error::Fleet);
+    }
+    diagnostic.stage = "model_readiness";
+    if vm.status == VmStatus::Starting {
+        tokio::time::timeout(Duration::from_secs(6), async {
+            while vm.status == VmStatus::Starting {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let (next, id) = current(hubs, account).await?.ok_or(Error::Fleet)?;
+                if id != instance || !next.has_label("aura.agent", agent) {
+                    return Err(Error::Fleet);
+                }
+                vm = next;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| Error::Fleet)??;
+    }
+    if vm.status != VmStatus::Running {
+        return Err(Error::Fleet);
+    }
+    Ok((vm, instance))
+}
+
 pub(super) async fn authorize(
     state: &AppState,
     caller: &AgentCaller,
@@ -221,14 +256,7 @@ pub(super) async fn authorize(
 ) -> Result<Value, Error> {
     verify_reservation(account, agent, generation)?;
     let hubs = configured(state)?;
-    let (vm, instance) = current(hubs, account).await?.ok_or(Error::Fleet)?;
-    if !vm.has_label("aura.agent", agent) || instance.trim().is_empty() {
-        return Err(Error::Fleet);
-    }
-    diagnostic.stage = "model_readiness";
-    if vm.status != VmStatus::Running {
-        return Err(Error::Fleet);
-    }
+    let (vm, instance) = running_target(hubs, account, agent, diagnostic).await?;
     diagnostic.stage = "model_plan";
     let mut target = selection::Target {
         diagnostic,

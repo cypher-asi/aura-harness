@@ -455,3 +455,34 @@ async fn a_model_update_the_node_fails_is_logged_with_its_exit_status() {
     assert!(!denied.text.contains("exit"));
     log.check("model", Some("model_plan"));
 }
+
+#[tokio::test]
+async fn transient_node_probe_recovers_before_a_single_switch() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":receipt["machines"][0]["labels"]["aura.generation"],
+        "route":{"kind":"select","revision":0,"plan":other_account(&req)}});
+    boxd.fail_next(
+        "Exec",
+        aura_api::cloud_hubs::BoxdError::Unavailable {
+            op: "Exec",
+            why: "still waking".into(),
+        },
+    );
+    let before = boxd.calls().len();
+    assert_eq!(
+        world.post_json(VMS, &switch).await.json(),
+        json!({"ok":true,"revision":1})
+    );
+    let calls = boxd.calls();
+    let count = |prefix: &str| {
+        calls[before..]
+            .iter()
+            .filter(|s| s.starts_with(prefix))
+            .count()
+    };
+    assert_eq!(count("SwitchPlan "), 1);
+    assert_eq!(count("SetPlanSecret "), 2);
+    assert_eq!(count("Exec "), 3);
+}

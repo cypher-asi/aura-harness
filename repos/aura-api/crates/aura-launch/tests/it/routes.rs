@@ -303,11 +303,7 @@ async fn a_ready_machines_node_is_claimed_again_by_its_member() {
     assert_eq!(claims[1], (machine.name, fresh.hash().to_hex()));
 }
 
-#[tokio::test]
-async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_generation() {
-    let api = Api::new();
-    let placed = api.launched().await;
-    let generation = &placed.machine.as_ref().unwrap().labels["aura.generation"];
+async fn interrupt_wake(api: &Api, placed: &LaunchView) {
     let path = format!("/v1/cloud/launches/{}", placed.id);
     for (step, state) in [
         ("ready", "ready"),
@@ -321,6 +317,14 @@ async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_gen
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["state"], state);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_generation() {
+    let api = Api::new();
+    let placed = api.launched().await;
+    let generation = &placed.machine.as_ref().unwrap().labels["aura.generation"];
+    interrupt_wake(&api, &placed).await;
     // The client has lost the token needed for advance. It still knows the VM.
     let fresh = NodeToken::from_bytes([8; 32]);
     let mut claim = json!({"protocol": 1, "agent": "a".repeat(64), "node_token": fresh.reveal()});
@@ -331,9 +335,9 @@ async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_gen
     let (_, _, body) = renew(claim.clone()).await;
     assert_eq!(failure(body).code.as_str(), "SLOT_CONFLICT");
     claim["expected_generation"] = json!(generation);
-    api.backend
-        .provider
-        .fail(Call::Health, aura_launch::fake::FakeFault::Timeout, 1);
+    // An outage that lasts the entire readiness window must leave the
+    // pending wake and the original credentials intact.
+    let running = std::mem::take(&mut api.backend.node.script().running);
     let (_, _, body) = renew(claim.clone()).await;
     assert_eq!(failure(body).code.as_str(), "NODE_UNREACHABLE");
     assert_eq!(api.backend.node.script().claims.len(), 1);
@@ -342,7 +346,18 @@ async fn a_restarted_hub_can_finish_an_interrupted_wake_only_for_its_healthy_gen
         LaunchState::Pending
     );
 
+    // A single missed health probe after recovery is absorbed by the
+    // same HTTP request. Only the eventual claim can rotate a token.
+    api.backend.node.script().running = running;
+    api.backend
+        .provider
+        .fail(Call::Health, aura_launch::fake::FakeFault::Timeout, 1);
+    let probes = api.backend.provider.calls_of(Call::Health).len();
     let (status, _, body) = renew(claim).await;
+    assert_eq!(
+        api.backend.provider.calls_of(Call::Health).len(),
+        probes + 2
+    );
     assert_eq!(status, StatusCode::OK, "{body}");
     let recovered: LaunchView = serde_json::from_value(body).unwrap();
     assert_eq!(recovered.id, placed.id);

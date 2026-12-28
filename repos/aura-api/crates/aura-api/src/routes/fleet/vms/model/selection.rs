@@ -132,12 +132,21 @@ impl Target<'_> {
     /// could not run stays `model_plan`, since it says nothing of the node.
     async fn supported(&mut self) -> Result<(), Error> {
         self.diagnostic.operation = Some("node_probe");
-        let help = self
-            .hubs
-            .boxd
-            .exec(self.instance, PROBE, None, Duration::from_secs(5))
-            .await
-            .map_err(|_| Error::Fleet)?;
+        let probe = || {
+            self.hubs
+                .boxd
+                .exec(self.instance, PROBE, None, Duration::from_secs(5))
+        };
+        let help = match probe().await {
+            Ok(reply) => reply,
+            // Only replay a read-only probe that failed in transit. Never retry
+            // a refused operation, a model update or an uncertain spec switch.
+            Err(error) if error.is_transient() => {
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                probe().await.map_err(|_| Error::Fleet)?
+            }
+            Err(_) => return Err(Error::Fleet),
+        };
         if help.exit_code != 0 {
             self.diagnostic.exit_code = Some(help.exit_code);
             return Err(Error::Fleet);
