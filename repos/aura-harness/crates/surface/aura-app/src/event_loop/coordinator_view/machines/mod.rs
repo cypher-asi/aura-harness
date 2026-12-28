@@ -51,7 +51,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition::new(
             CLOUD_STATUS_TOOL_NAME,
-            "Check your own cloud machine or a member's. See its state, cached claim and last claimed \
+            "Check your own cloud placement or a member's. Without a dedicated machine, see if \
+             placement is queued, starting or held. With one, see its state, cached claim and last claimed \
              node build. The cache cannot confirm a successful model turn. See any error, whether its node can be \
              reached (null if unknown), its free disk, whether the member is working or starting, when it was \
              last replaced, and the uncommitted or unpushed work on it. Changes nothing.",

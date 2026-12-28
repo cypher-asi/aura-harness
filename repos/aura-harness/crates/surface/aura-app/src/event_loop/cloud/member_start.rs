@@ -164,7 +164,11 @@ async fn hold_failed_start(
             show_hold(state, agent, note, console).await;
             return true;
         }
-        StartRetry::Manual => recover::hold_for_manual_start(state, agent, why),
+        StartRetry::Manual => {
+            let retry = recover::hold_for_manual_start(state, agent, why);
+            tell_start_held(&state.hub, agent);
+            retry
+        }
         StartRetry::CloudBinary => {
             let rebuild_log = state
                 .cloud
@@ -184,6 +188,32 @@ async fn hold_failed_start(
     state.hub.status.fail(agent, &note);
     show_hold(state, agent, note, console).await;
     true
+}
+
+/// Notify the assigner through the usual grouped holds. A hold leaves the
+/// report outstanding and the work queued, so never send a failure report.
+fn tell_start_held(hub: &AgentHub, member: AgentId) {
+    use crate::event_loop::coordinator_view::{plan_holds, troubles};
+
+    if hub.inbox.owed_by(member) == 0 {
+        return;
+    }
+    let Some((_, _, boss)) = inbox::member_channel(hub, member) else {
+        return;
+    };
+    let line = troubles::Line {
+        member,
+        name: plan_holds::member_name(hub, member),
+        text: "Cloud startup failed. The assignment is still queued. Check cloud_status for \
+               the failure. Retry with manage_members only after cloud access is restored."
+            .to_string(),
+        accounts: Vec::new(),
+    };
+    hub.coordinated.troubles.tell(
+        troubles::Hearer::Coordinator(boss),
+        line,
+        std::time::Instant::now(),
+    );
 }
 
 /// Say `note` of `agent`'s held start where its boot is shown, else in

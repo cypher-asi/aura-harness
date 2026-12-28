@@ -136,10 +136,9 @@ async fn a_coordinator_starts_a_cloud_member_in_a_local_channel_and_it_stays_the
     let (member, said) = start(&fixture, coordinator, Some(ChannelPlacement::Cloud)).await;
 
     assert!(said.contains("(new member)"), "{said}");
-    assert!(
-        said.contains("runs on a cloud machine of its own"),
-        "{said}"
-    );
+    assert!(said.contains("Cloud placement requested"), "{said}");
+    assert!(said.contains("Startup is unconfirmed"), "{said}");
+    assert!(!said.contains("runs on a cloud machine"), "{said}");
     assert_eq!(in_cloud_sets(&fixture, member), (true, true));
     assert_eq!(
         row_placement(&fixture, member),
@@ -154,6 +153,86 @@ async fn a_coordinator_starts_a_cloud_member_in_a_local_channel_and_it_stays_the
     subagents::lock(&fixture.hub.cloud_starts).clear();
     send_fix(&fixture, coordinator, member).await;
     assert_eq!(in_cloud_sets(&fixture, member), (false, true));
+}
+
+async fn status(state: &mut LoopState<'_>, member: AgentId) -> serde_json::Value {
+    use crate::event_loop::coordinator_view::machines::desk::MachineAsk;
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    cloud::handle_machine_ask(state, MachineAsk::Status { member, reply }).await;
+    answer.await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn cloud_status_distinguishes_the_coordinator_from_a_member_awaiting_a_machine() {
+    let (fixture, _commands) = fixture();
+    fixture.hub.inbox.cloud_check.set(cloud_set_up());
+    let dir = TempDir::new().unwrap();
+    let coordinator = channel(&fixture, "docs", ChannelPlacement::Local, Some(dir.path())).await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    assert_eq!(status(&mut state, coordinator).await["state"], "unplaced");
+
+    let hub = super::startup_cloud::cloud(&fixture, &dir);
+    cloud::finish_connection(&mut state, Some(hub), false).await;
+    let own = status(&mut state, coordinator).await;
+    assert_eq!(own["state"], "unplaced");
+    assert_eq!(own["placed"], false);
+    assert!(own["machine"].is_null());
+    assert!(own["reachable"].is_null());
+
+    let (member, _) = start(&fixture, coordinator, Some(ChannelPlacement::Cloud)).await;
+    let queued = status(&mut state, member).await;
+    assert_eq!(queued["state"], "queued");
+    assert_eq!(queued["placed"], false);
+    assert_eq!(queued["claim_cached"], false);
+    assert!(queued.get("unsaved").is_none());
+    state.cloud.begin_test_start(&state.hub, member);
+    subagents::lock(&state.hub.cloud_starts).remove(&member);
+    let starting = status(&mut state, member).await;
+    assert_eq!(starting["state"], "starting");
+    assert_eq!(starting["starting"], true);
+    assert_eq!(starting["placed"], false);
+}
+
+#[tokio::test]
+async fn manual_start_hold_reaches_the_assigner_without_settling_the_report() {
+    use crate::event_loop::coordinator_view::troubles;
+    let (fixture, _commands) = fixture();
+    fixture.hub.inbox.cloud_check.set(cloud_set_up());
+    let dir = TempDir::new().unwrap();
+    let coordinator = channel(&fixture, "docs", ChannelPlacement::Local, Some(dir.path())).await;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let (member, _) = start(&fixture, coordinator, Some(ChannelPlacement::Cloud)).await;
+    state.cloud.begin_test_start(&state.hub, member);
+    subagents::lock(&state.hub.cloud_starts).remove(&member);
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+    state.cloud.fail_test_placement(
+        member,
+        aura_engine_cloud::CloudError::FreshSignInRequired("grant expired".into()),
+    );
+    cloud::handle_ended(&mut state, cloud::Ended::Move(member)).await;
+
+    let held = status(&mut state, member).await;
+    assert_eq!(held["state"], "held");
+    assert_eq!(held["manual_retry"], true);
+    assert_eq!(held["starting"], false);
+    assert_eq!(held["placed"], false);
+    assert!(held["failure"].as_str().unwrap().contains("Retry"));
+
+    let due = std::time::Instant::now() + troubles::GATHER;
+    troubles::flush_at(&state, due).await;
+    let hold = notices.try_recv().unwrap();
+    assert_eq!(hold.to, coordinator);
+    assert!(hold.inbox.is_none());
+    assert!(hold.prompt.contains(&code(&fixture, member)));
+    assert!(hold.prompt.contains("still queued"));
+    assert!(hold.prompt.contains("cloud_status"));
+    assert!(notices.try_recv().is_err());
+    assert_eq!(state.queued.len(member), 1);
+    assert_eq!(state.hub.inbox.owed_by(member), 1);
+    assert!(state.hub.inbox.is_parked(member));
 }
 
 #[tokio::test]
@@ -228,6 +307,7 @@ async fn without_a_placement_a_new_member_follows_its_channel() {
     let here = channel(&fixture, "docs", ChannelPlacement::Local, None).await;
 
     let (cloud_member, said) = start(&fixture, in_cloud, None).await;
+    assert!(said.contains("Startup is unconfirmed"), "{said}");
     assert!(!said.contains("channel's default"), "{said}");
     assert_eq!(in_cloud_sets(&fixture, cloud_member), (true, true));
     assert_eq!(row_placement(&fixture, cloud_member), None);

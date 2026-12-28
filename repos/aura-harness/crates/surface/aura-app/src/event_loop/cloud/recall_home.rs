@@ -57,23 +57,17 @@ pub(super) fn recall(
         recall,
     };
     tokio::spawn(async move {
+        // The registry or recovery marker may have changed since scheduling.
+        if !recalling.allowed() {
+            return;
+        }
         if let Recall::Managed {
             generation,
             now,
             signed_in,
         } = recalling.recall
         {
-            let hub = Arc::clone(&recalling.hub);
-            let reservation = tokio::task::spawn_blocking(move || {
-                hub.reserve_archive(agent, generation, now, signed_in)
-            })
-            .await;
-            match reservation {
-                Ok(Ok(Some(attempt))) => recalling.managed(attempt).await,
-                Ok(Ok(None)) => {}
-                Ok(Err(err)) => tracing::warn!(%agent,%err,"could not persist managed archive"),
-                Err(err) => tracing::warn!(%agent,%err,"archive reservation interrupted"),
-            }
+            recalling.reserve_managed(generation, now, signed_in).await;
             drop(mark);
             return;
         }
@@ -118,6 +112,31 @@ struct Recalling {
 }
 
 impl Recalling {
+    fn allowed(&self) -> bool {
+        match self.recall {
+            Recall::Move => true,
+            Recall::Archive => archives::generation(&self.agents, self.agent).is_some(),
+            Recall::Managed { generation, .. } => {
+                archives::generation(&self.agents, self.agent) == Some(generation)
+            }
+        }
+    }
+
+    async fn reserve_managed(self, generation: i64, now: u64, signed_in: bool) {
+        let hub = Arc::clone(&self.hub);
+        let agent = self.agent;
+        let reservation = tokio::task::spawn_blocking(move || {
+            hub.reserve_archive(agent, generation, now, signed_in)
+        })
+        .await;
+        match reservation {
+            Ok(Ok(Some(attempt))) => self.managed(attempt).await,
+            Ok(Ok(None)) => {}
+            Ok(Err(err)) => tracing::warn!(%agent,%err,"could not persist managed archive"),
+            Err(err) => tracing::warn!(%agent,%err,"archive reservation interrupted"),
+        }
+    }
+
     async fn managed(self, mut attempt: aura_engine_cloud::hub::ArchiveAttempt) {
         let generation = attempt.generation();
         let current = || {
@@ -171,6 +190,14 @@ impl Recalling {
 
     /// Copy the agent home; `saved` is how the checkpoint before it went.
     async fn run(self, saved: Option<&CheckpointResult>, boot: &BootReporter) -> Came {
+        let cancelled = || Came {
+            ok: false,
+            note: "Archive recall cancelled. The machine is still placed.".into(),
+            warn_chat: false,
+        };
+        if !self.allowed() {
+            return cancelled();
+        }
         let reason = self.recall.reason();
         let err = match self.hub.recall(self.agent, reason, boot).await {
             Ok(outcome) => return self.home(&outcome.describe()).await,
@@ -179,7 +206,8 @@ impl Recalling {
         match self.recall {
             Recall::Move => self.stays(&err),
             Recall::Managed { .. } => self.retain_managed(&err).await,
-            Recall::Archive => self.end_without_copy(&err, saved, boot).await,
+            Recall::Archive if self.allowed() => self.end_without_copy(&err, saved, boot).await,
+            Recall::Archive => cancelled(),
         }
     }
 

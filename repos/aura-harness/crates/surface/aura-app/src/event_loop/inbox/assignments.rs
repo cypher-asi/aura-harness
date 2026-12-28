@@ -182,7 +182,7 @@ async fn assign_now(
     let mut said = format!(
         "{ASSIGNED_TO}{} ({status}).{}{} Its report will arrive in your inbox.",
         peer.agent.full(),
-        super::placement::placement_note(args.placement.filter(|_| new)),
+        super::placement::placement_note(hub, peer.agent.agent_id, new, args.placement),
         super::plan_only::said_note(plan_only),
     );
     said.push_str(&took_back_note(hub, caller, &circle, &taken_from).await);

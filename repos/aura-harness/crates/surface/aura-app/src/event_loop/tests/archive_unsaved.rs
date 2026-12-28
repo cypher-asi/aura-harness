@@ -146,6 +146,53 @@ async fn assert_loss_is_told(
 }
 
 #[tokio::test]
+async fn database_recovery_blocks_archive_sweeps_and_direct_recalls() {
+    use aura_engine_cloud::MachineStatus;
+    for status in [Some(MachineStatus::Running), None] {
+        let (fixture, _commands) = fixture();
+        let member = fixture.second;
+        let mut b = borrowed(&fixture);
+        let dir = TempDir::new().unwrap();
+        let mut state = loop_state(&fixture, &mut b);
+        let (hub, fake) = super::cancelled_starts::placed_fixture(member, dir.path(), status).await;
+        state.cloud = cloud::CloudState::with_hub(Arc::clone(&hub));
+        lock(&state.hub.registry).archive(member).unwrap();
+        let db = lock(&state.hub.registry).data_dir().join("db");
+        std::fs::create_dir_all(&db).unwrap();
+        let marker = db.join(".aura-recovery");
+        std::fs::write(&marker, "damaged").unwrap();
+        let before = fake.calls();
+        // A periodic sweep, a sign-in and an archive notification must
+        // all leave the placement alone, even with a malformed marker.
+        cloud::resume_archives(&state, 1000, false);
+        cloud::resume_archives(&state, 2000, true);
+        cloud::on_archive(&state, &[member]);
+        assert!(!state.cloud.is_moving(member));
+        assert!(hub.is_placed(member));
+        assert_eq!(fake.calls(), before);
+        if !hub.managed_fleet() {
+            assert!(cloud::kept_agents(&state, &hub).contains(&member.to_hex()));
+        }
+
+        // Only the test copy leaves recovery. A real archive can now run,
+        // but re-entering recovery before the task runs must stop it too.
+        std::fs::remove_file(&marker).unwrap();
+        let mut ended = state.cloud.take_ended();
+        cloud::on_archive(&state, &[member]);
+        assert!(state.cloud.is_moving(member));
+        std::fs::write(marker, "recovering").unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(5), ended.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        cloud::handle_ended(&mut state, event).await;
+        assert!(!state.cloud.is_moving(member));
+        assert!(hub.is_placed(member));
+        assert_eq!(fake.calls(), before);
+    }
+}
+
+#[tokio::test]
 async fn recall_keeps_unreachable_managed_archives_even_when_asleep() {
     use aura_engine_cloud::MachineStatus;
     for status in [MachineStatus::Running, MachineStatus::Hibernated] {

@@ -270,6 +270,9 @@ pub(crate) async fn retry_now_for(state: &mut LoopState<'_>, agent: AgentId, by:
         return false;
     };
     info!(%agent, ?hold, ?by, "Retrying a held agent now");
+    // A disconnected start can enter a new hold before this retry returns.
+    // Retire only the old notice, before the next attempt can queue one.
+    state.hub.coordinated.troubles.cleared(agent);
     state.hub.inbox.unpark(agent);
     match hold {
         Hold::Start { due: None, .. } if !state.cloud.is_cloud(agent) => {

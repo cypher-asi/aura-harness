@@ -352,7 +352,6 @@ pub(crate) async fn retry_held(
         return Err("it isn't held, so nothing waits to be retried".to_string());
     }
     state.hub.coordinated.members.note_retried(member, now);
-    state.hub.coordinated.troubles.cleared(member);
     Ok(())
 }
 

@@ -353,22 +353,54 @@ fn begin_status(
     member: AgentId,
     reply: oneshot::Sender<Result<serde_json::Value, String>>,
 ) {
-    let Some(hub) = state.cloud.hub() else {
-        let _ = reply.send(Err(NO_CLOUD.to_string()));
+    let Some(hub) = state.cloud.hub().filter(|hub| hub.is_placed(member)) else {
+        let _ = reply.send(Ok(unplaced_status(state, member)));
         return;
     };
-    if !hub.is_placed(member) {
-        let _ = reply.send(Err(
-            "it doesn't run on a cloud machine of its own".to_string()
-        ));
-        return;
-    }
     let mut status = known_status(state, &hub, member);
     tokio::spawn(async move {
         let work = hub.unsaved_work(member, PROBE).await;
         add_inspection(&mut status, work.as_ref());
         let _ = reply.send(Ok(status));
     });
+}
+
+/// A lookup can succeed before a VM exists. Saved placements awaiting
+/// reconnection are unknown, and a coordinator can work without its own VM.
+fn unplaced_status(state: &LoopState<'_>, member: AgentId) -> serde_json::Value {
+    let saved = state.cloud.placement_pending(member);
+    let moving = state.cloud.is_moving(member);
+    let starting = state.hub.status.is_starting(member);
+    let queued = lock(&state.hub.cloud_starts).contains(&member);
+    let manual = state.hub.recovery.manual_start_wait(member);
+    let held = state.hub.recovery.is_held(member);
+    let phase = if manual || (held && lock(&state.hub.cloud_members).contains(&member)) {
+        "held"
+    } else if saved {
+        "disconnected"
+    } else if moving || starting {
+        "starting"
+    } else if queued {
+        "queued"
+    } else if state.cloud.machine_root(member).is_some() {
+        "shared"
+    } else {
+        "unplaced"
+    };
+    serde_json::json!({
+        "state": phase,
+        "placed": (!saved).then_some(false),
+        "machine": null,
+        "reachable": null,
+        "claim_cached": false,
+        "last_claim_build": null,
+        "working": state.hub.is_working(member) || state.cloud.is_running(member),
+        "moving": moving,
+        "starting": starting,
+        "held": held,
+        "manual_retry": manual,
+        "failure": state.hub.status.failure(member),
+    })
 }
 
 /// The inspection may fail even though the node answered. Conversely, reading
@@ -407,6 +439,9 @@ fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde
         .machines
         .replaced_ago(member, Instant::now());
     serde_json::json!({
+        "placed": true,
+        "held": state.hub.recovery.is_held(member),
+        "manual_retry": state.hub.recovery.manual_start_wait(member),
         "machine": view.as_ref().map(|view| view.machine.name.clone()),
         "state": view.as_ref().map(|view| view.state.label().to_string()),
         "claim_cached": hub.ready_placement_identity(member).is_some(),

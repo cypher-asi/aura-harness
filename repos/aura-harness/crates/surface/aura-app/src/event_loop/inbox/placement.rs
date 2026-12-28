@@ -76,18 +76,23 @@ pub(super) fn refuse_moving(args: &AssignArgs) -> Result<(), String> {
     )
 }
 
-/// What the coordinator is told of where a new member runs, when it chose
-/// that: empty when it didn't.
-pub(super) fn placement_note(chosen: Option<ChannelPlacement>) -> &'static str {
-    match chosen {
-        None => "",
-        Some(ChannelPlacement::Cloud) => {
-            " It runs on a cloud machine of its own, whatever the channel's default, and stays \
-             there for later work."
-        }
-        Some(ChannelPlacement::Local) => {
-            " It runs on this computer, whatever the channel's default, and stays here for \
-             later work."
-        }
+/// Member registration precedes VM creation. Report the effective placement,
+/// including one inherited from the channel, without claiming it started.
+pub(super) fn placement_note(
+    hub: &AgentHub,
+    member: AgentId,
+    new: bool,
+    chosen: Option<ChannelPlacement>,
+) -> &'static str {
+    if !new {
+        return "";
+    }
+    if lock(&hub.cloud_members).contains(&member) {
+        " Cloud placement requested. Startup is unconfirmed. Check cloud_status for placement \
+         and wait for the member's report to confirm its work."
+    } else if chosen.is_some() {
+        " It runs on this computer and stays here for later work."
+    } else {
+        ""
     }
 }

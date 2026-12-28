@@ -182,26 +182,32 @@ pub(super) async fn prepare_hub(
 }
 
 /// The agents whose machines `hub` takes back and never sweeps: every
-/// live agent, and every placed one the registry doesn't say is archived
-/// or removed. A registry that doesn't list a placed agent yet must not
-/// cost it its machine.
+/// live agent, including a coordinator with a stale archive flag. A
+/// registry that doesn't list a placement must not cost it its machine.
 pub(in crate::event_loop) fn kept_agents(state: &LoopState<'_>, hub: &CloudHub) -> HashSet<String> {
-    let mut keep = HashSet::new();
-    let mut dropped = HashSet::new();
+    // The managed fleet already retains skipped placements. For other
+    // providers skipping a placement authorizes the orphan sweep to end
+    // its machine, even when the registry is a stale recovery copy.
+    let retain = !hub.managed_fleet() && archives::paused(&state.hub);
+    let mut keep: HashSet<_> = hub.placed().into_iter().map(|(hex, _)| hex).collect();
+    let mut archived = Vec::new();
     for agent in lock(&state.hub.registry).agents() {
         let hex = agent.agent_id().to_hex();
-        if agent.archived || agent.removed {
-            dropped.insert(hex);
-        } else {
+        if !agent.archived && !agent.removed {
             keep.insert(hex);
+        } else if retain {
+            continue;
+        } else if agent.removed {
+            keep.remove(&hex);
+        } else if keep.remove(&hex) {
+            archived.push(agent.agent_id());
         }
     }
-    keep.extend(
-        hub.placed()
-            .into_iter()
-            .map(|(hex, _)| hex)
-            .filter(|hex| !dropped.contains(hex)),
-    );
+    for id in archived {
+        if placement::live_channel(&state.hub, id) {
+            keep.insert(id.to_hex());
+        }
+    }
     keep
 }
 

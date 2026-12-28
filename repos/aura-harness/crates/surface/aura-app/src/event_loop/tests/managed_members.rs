@@ -216,6 +216,43 @@ async fn a_held_member_is_retried_once_in_a_while_and_a_working_one_is_stopped_n
 }
 
 #[tokio::test]
+async fn retry_that_immediately_holds_again_notifies_the_coordinator_once() {
+    use crate::event_loop::coordinator_view::troubles;
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    subagents::lock(&state.hub.cloud_members).insert(member);
+    subagents::lock(&state.hub.hidden_members).remove(&member);
+    state.cloud.begin_test_start(&state.hub, member);
+    assign_footer_asking(&fixture, coordinator, &code(&fixture, member), "fix it").await;
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+    state.cloud.fail_test_placement(
+        member,
+        aura_engine_cloud::CloudError::FreshSignInRequired("grant expired".into()),
+    );
+    cloud::handle_ended(&mut state, cloud::Ended::Move(member)).await;
+    let due = || std::time::Instant::now() + troubles::GATHER;
+    troubles::flush_at(&state, due()).await;
+    assert_eq!(notices.try_recv().unwrap().to, coordinator);
+
+    // The fixture has no connection. Retry enters another hold immediately.
+    let result = act(&mut state, coordinator, MemberAction::Retry, &[member]).await;
+    assert!(result[0].is_ok(), "{result:?}");
+    assert!(state.hub.recovery.manual_start_wait(member));
+    troubles::flush_at(&state, due()).await;
+    let held = notices.try_recv().unwrap();
+    assert_eq!(held.to, coordinator);
+    assert!(held.prompt.contains("still queued"));
+    assert!(held.inbox.is_none());
+    assert!(notices.try_recv().is_err());
+    assert_eq!(state.queued.len(member), 1);
+    assert_eq!(state.hub.inbox.owed_by(member), 1);
+}
+
+#[tokio::test]
 async fn the_users_retry_lets_a_held_member_go_on_the_coordinators_limit() {
     let (fixture, mut commands) = fixture();
     let coordinator = channel_with_member(&fixture).await;

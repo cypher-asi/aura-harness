@@ -43,19 +43,22 @@ pub(in crate::event_loop) async fn connect_archives(state: &mut LoopState<'_>) {
 
 fn has_retained_archive(state: &LoopState<'_>) -> bool {
     let owner = owners::current(state);
-    if !matches!(owner, aura_core_auth::Owner::Zid { .. }) {
+    if !matches!(owner, aura_core_auth::Owner::Zid { .. }) || archives::paused(&state.hub) {
         return false;
     }
-    let registry = lock(&state.hub.registry);
-    let saved = state.cloud.shared.saved.lock();
-    registry.agents().iter().any(|row| {
-        let agent = row.agent_id();
-        row.archived
-            && !row.removed
-            && saved
-                .get(&agent)
-                .is_some_and(|placement| placement.root == agent && owner.manages(&placement.owner))
-    })
+    let roots: Vec<_> = state
+        .cloud
+        .shared
+        .saved
+        .lock()
+        .iter()
+        .filter_map(|(&agent, placement)| {
+            (placement.root == agent && owner.manages(&placement.owner)).then_some(agent)
+        })
+        .collect();
+    roots
+        .into_iter()
+        .any(|agent| archives::generation(&state.hub, agent).is_some())
 }
 
 /// Mark the cloud agents the hub saved as cloud agents, before any work

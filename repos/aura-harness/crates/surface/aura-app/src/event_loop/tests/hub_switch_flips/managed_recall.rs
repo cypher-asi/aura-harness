@@ -6,6 +6,32 @@ use crate::event_loop::subagents::lock;
 use aura_engine_cloud::MachineStatus;
 
 #[tokio::test]
+async fn a_live_coordinator_survives_archive_sweeps_before_any_cloud_click() {
+    let (fixture, _commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let agent = coordinator(&fixture, dir.path()).await;
+    lock(&fixture.hub.registry).archive(agent).unwrap();
+    let (hub, fake) = super::super::cancelled_starts::placed_fixture(
+        agent,
+        dir.path(),
+        Some(MachineStatus::Running),
+    )
+    .await;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    state.cloud = cloud::CloudState::with_hub(Arc::clone(&hub));
+    let before = fake.calls();
+    assert!(cloud::kept_agents(&state, &hub).contains(&agent.to_hex()));
+    cloud::resume_archives(&state, 1000, false);
+    cloud::resume_archives(&state, 2000, true);
+    cloud::on_archive(&state, &[agent]);
+    assert!(!state.cloud.is_moving(agent));
+    assert!(hub.is_placed(agent));
+    assert!(lock_registry_agent(&fixture, agent).archived);
+    assert_eq!(fake.calls(), before);
+}
+
+#[tokio::test]
 async fn a_cloud_move_survives_archive_sweeps_during_activation_and_after_ready() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
