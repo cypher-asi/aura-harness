@@ -25,14 +25,22 @@ impl Failure {
             _ => "allocate",
         };
         if op == "CreateVm" && matches!(reason, "precondition" | "capacity") {
-            let limit = tokio::time::timeout(
-                std::time::Duration::from_secs(4),
-                boxd.machine_limit_reached(),
-            )
-            .await
-            .ok()
-            .flatten();
-            tracing::warn!(op, reason, ?limit, "image staging create refused");
+            // A server-side diagnostic only. Never put account state in
+            // the response, including the headers copied to CI logs.
+            let bound = std::time::Duration::from_secs(4);
+            let (inventory, credits) = tokio::join!(
+                tokio::time::timeout(bound, boxd.machine_limit_reached()),
+                tokio::time::timeout(bound, boxd.credits_depleted()),
+            );
+            let limit = inventory.ok().flatten();
+            let depleted = credits.ok().flatten();
+            tracing::warn!(
+                op,
+                reason,
+                ?limit,
+                ?depleted,
+                "image staging create refused"
+            );
             if limit == Some(true) {
                 return Self::new("inventory", "capacity", Error::NoRelease);
             }

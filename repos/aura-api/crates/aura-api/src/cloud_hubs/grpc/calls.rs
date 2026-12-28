@@ -136,8 +136,31 @@ fn snapshot_ready(pin: &Capture, info: &proto::SnapshotInfo) -> Result<bool, Box
     })
 }
 
+// Subscription plans report a zero balance. Operator-managed accounts
+// can be negative and still have access. Neither proves depletion.
+fn depleted(reply: &proto::GetOrgBillingResponse) -> Option<bool> {
+    (reply.billing_mode == "credits" && !reply.comped).then_some(reply.balance_micro <= 0)
+}
+
 #[async_trait]
 impl Boxd for GrpcBoxd {
+    async fn credits_depleted(&self) -> Option<bool> {
+        let request = proto::GetOrgBillingRequest {
+            org: self.org().await.ok()?,
+        };
+        let reply = self
+            .unary(
+                "GetOrgBilling",
+                &self.home(),
+                request,
+                Duration::from_secs(3),
+                |mut c, r| async move { c.get_org_billing(r).await },
+            )
+            .await
+            .ok()?;
+        depleted(&reply)
+    }
+
     async fn machine_limit_reached(&self) -> Option<bool> {
         let request = proto::GetOrgMachineLimitRequest {
             org_id: self.org().await.ok()?,
@@ -419,3 +442,28 @@ impl Boxd for GrpcBoxd {
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod runner_tests;
+
+#[cfg(test)]
+mod billing_tests {
+    use super::{depleted, proto};
+
+    #[test]
+    fn only_metered_credit_accounts_can_confirm_depletion() {
+        for (mode, comped, balance, expected) in [
+            ("credits", false, -10, Some(true)),
+            ("credits", false, 0, Some(true)),
+            ("credits", false, 1, Some(false)),
+            ("credits", true, -10, None),
+            ("stripe", false, 0, None),
+            ("", false, 0, None),
+        ] {
+            let reply = proto::GetOrgBillingResponse {
+                billing_mode: mode.into(),
+                comped,
+                balance_micro: balance,
+                ..Default::default()
+            };
+            assert_eq!(depleted(&reply), expected);
+        }
+    }
+}

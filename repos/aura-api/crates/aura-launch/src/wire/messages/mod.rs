@@ -222,6 +222,10 @@ pub fn provider_refused(
             "the API's boxd key is not allowed this operation",
             Next::ContactSupport,
         ),
+        ProviderStatus::FailedPrecondition if op == ProviderOp::CreateVm => (
+            "new machine creation is blocked. Ask the Aura operator to check Boxd service credits and machine limits before retrying",
+            Next::ContactSupport,
+        ),
         _ => ("boxd refused the request", Next::ContactSupport),
     };
     let message = format!(

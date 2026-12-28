@@ -67,6 +67,20 @@ fn capacity_with_an_unreadable_member_says_why_it_blocks() {
 }
 
 #[test]
+fn a_create_precondition_points_to_service_checks_without_claiming_a_cause() {
+    let vm = ident("aura-vm-a");
+    for op in [ProviderOp::CreateVm, ProviderOp::GetVm] {
+        let failure = provider_refused(Phase::Create, op, ProviderStatus::FailedPrecondition, &vm);
+        assert_eq!(failure.next, Next::ContactSupport);
+        assert!(failure.message.contains("FailedPrecondition"));
+        assert_eq!(
+            failure.message.contains("check Boxd service credits"),
+            op == ProviderOp::CreateVm
+        );
+    }
+}
+
+#[test]
 fn provider_refusals_name_the_operation_and_status_only() {
     let vm = ident("aura-vm-a");
     let denied = provider_refused(

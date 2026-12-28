@@ -283,6 +283,12 @@ pub trait Boxd: Send + Sync {
         None
     }
 
+    /// Read-only diagnostic for refused image builds. No balances or
+    /// account details leave the adapter. Unknown is not zero.
+    async fn credits_depleted(&self) -> Option<bool> {
+        None
+    }
+
     /// Allocate a clean, timed publisher scratch machine or restore a build.
     async fn build_machine(
         &self,
