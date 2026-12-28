@@ -24,6 +24,56 @@ async fn setup() -> (FakeBlob, World, FakeBoxd, Value) {
     (blob, world, boxd, req)
 }
 
+// Force a real switch, even when both accounts use ChatGPT.
+fn other_account(req: &Value) -> Value {
+    let mut plan = req["plan"].clone();
+    plan["account_id"] = json!("different-account");
+    plan
+}
+
+#[tokio::test]
+async fn selecting_the_launch_account_renews_in_place_even_on_an_older_node() {
+    let (_blob, world, boxd, req) = setup().await;
+    let receipt = world.post_json(VMS, &req).await.json();
+    let labels = &receipt["machines"][0]["labels"];
+    let mut select = json!({"action":"model","name":req["name"],"agent":req["agent"],
+        "generation":labels["aura.generation"],
+        "route":{"kind":"select","revision":0,"plan":req["plan"]}});
+    select["route"]["plan"]["access_token"] = json!("synthetic-new");
+    boxd.state().old_node = true;
+    let before = boxd.calls().len();
+    let op = "SetPlanSecret";
+    boxd.fail_next(op, aura_api::cloud_hubs::BoxdError::PermissionDenied { op });
+    let failed = world.post_json(VMS, &select).await;
+    assert_eq!(failed.code(), "VM_MODEL_DENIED");
+    assert_eq!(failed.json()["error"]["model_reason"], "grant_activation");
+    for _ in 0..2 {
+        assert_eq!(
+            world.post_json(VMS, &select).await.json(),
+            json!({"ok":true,"revision":0})
+        );
+    }
+    let get = json!({"action":"get","name":req["name"]});
+    assert_eq!(
+        &world.post_json(VMS, &get).await.json()["machines"][0]["labels"],
+        labels
+    );
+    let calls = boxd.calls();
+    let original = calls[..before]
+        .iter()
+        .find(|s| s.starts_with("SetPlanSecret "))
+        .unwrap();
+    assert!(calls[before..]
+        .iter()
+        .all(|s| s.starts_with("GetVm ") || s == original));
+    assert!(!calls.join(" ").contains("synthetic"));
+    select["route"]["plan"] = other_account(&req);
+    assert_eq!(
+        world.post_json(VMS, &select).await.code(),
+        "VM_MODEL_DENIED"
+    );
+}
+
 #[tokio::test]
 async fn rotation_requires_same_generation_agent_provider_and_account() {
     let (_blob, world, boxd, req) = setup().await;
@@ -209,7 +259,7 @@ async fn rejected_switch_leaves_files_reachable_and_does_not_authorize_another_r
     let receipt = world.post_json(VMS, &req).await.json();
     let generation = &receipt["machines"][0]["labels"]["aura.generation"];
     let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
-        "generation":generation,"route":{"kind":"select","revision":0,"plan":req["plan"]}});
+        "generation":generation,"route":{"kind":"select","revision":0,"plan":other_account(&req)}});
     for (pointer, value) in [
         ("/agent", json!("c".repeat(64))),
         ("/generation", json!("f".repeat(64))),
@@ -243,7 +293,7 @@ async fn listener_refusal_requires_fresh_revision_on_the_same_allocation() {
         let receipt = world.post_json(VMS, &req).await.json();
         let generation = &receipt["machines"][0]["labels"]["aura.generation"];
         let mut switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
-            "generation":generation,"route":{"kind":"select","revision":0,"plan":req["plan"]}});
+            "generation":generation,"route":{"kind":"select","revision":0,"plan":other_account(&req)}});
         if stale_ack {
             boxd.state().next_model_ack = Some(0);
         } else {
@@ -327,7 +377,7 @@ async fn model_refusals_identify_only_the_failed_operation_in_server_events() {
         let receipt = world.post_json(VMS, &req).await.json();
         let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
             "generation":receipt["machines"][0]["labels"]["aura.generation"],
-            "route":{"kind":"select","revision":0,"plan":req["plan"]}});
+            "route":{"kind":"select","revision":0,"plan":other_account(&req)}});
         match op.strip_prefix("Exec ") {
             Some(command) => boxd.fail_exec(command, PermissionDenied { op: "Exec" }),
             None => boxd.fail_next(op, PermissionDenied { op }),
@@ -393,7 +443,7 @@ async fn a_model_update_the_node_fails_is_logged_with_its_exit_status() {
     let receipt = world.post_json(VMS, &req).await.json();
     let switch = json!({"action":"model","name":req["name"],"agent":req["agent"],
         "generation":receipt["machines"][0]["labels"]["aura.generation"],
-        "route":{"kind":"select","revision":0,"plan":req["plan"]}});
+        "route":{"kind":"select","revision":0,"plan":other_account(&req)}});
     boxd.state().next_model_exit = Some(1);
     let mut log = super::diagnostics::CaptureLog::default();
     log.operation = Some("node_exit");

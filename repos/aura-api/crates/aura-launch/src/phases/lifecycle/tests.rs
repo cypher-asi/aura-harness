@@ -1,3 +1,5 @@
+mod preflight;
+
 use crate::fake::{Call, FakeFault};
 use crate::phases::tests::{Fixture, BASE};
 use crate::phases::{reclaim, sleep, wake, Failed};
@@ -270,6 +272,7 @@ async fn reclaim_never_replays_a_superseded_launch_plan() {
 async fn invalid_model_revision_blocks_reclaim_before_exec() {
     let f = Fixture::new();
     ready(&f).await;
+    let before = f.provider.calls_of(Call::Health);
     for invalid in ["0", "01", "-1", "broken", "18446744073709551616"] {
         f.provider
             .state()
@@ -284,6 +287,7 @@ async fn invalid_model_revision_blocks_reclaim_before_exec() {
         };
         assert_eq!(failure.code, Code::SlotConflict);
     }
+    assert_eq!(f.provider.calls_of(Call::Health), before);
     assert_eq!(f.node.script().claims.len(), 1);
 }
 

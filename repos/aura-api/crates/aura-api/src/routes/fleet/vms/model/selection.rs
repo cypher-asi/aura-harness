@@ -58,6 +58,23 @@ fn next_labels(vm: &Vm, revision: u64, plan: Option<&Plan>) -> Result<Labels, Er
     Ok(labels)
 }
 
+fn launch_renewal<'a>(
+    labels: &'a Labels,
+    revision: u64,
+    plan: &Plan,
+) -> Result<Option<&'a str>, Error> {
+    if !matches!(plan, Plan::Chatgpt { .. })
+        || revision != 0
+        || labels.contains_key(REVISION)
+        || labels.contains_key(NONCE)
+        || labels.get(PLAN).map(String::as_str) != Some("chatgpt")
+    {
+        return Ok(None);
+    }
+    let generation = labels.get(GENERATION).ok_or(Error::Fleet)?;
+    Ok((labels.get(ACCOUNT) == Some(&plan.binding(generation)?)).then_some(generation))
+}
+
 impl Target<'_> {
     pub(super) async fn select(
         &mut self,
@@ -74,6 +91,16 @@ impl Target<'_> {
         if old.is_none() && plan.is_none() && revision == 0 {
             // No plan capability to withdraw on a Gateway-only legacy node.
             return Ok(0);
+        }
+        // At revision zero a full claim installs the launch template, including
+        // the account header. Refreshing its credential needs neither a new
+        // Boxd attachment nor a model-only claim. Once switched, a restarted
+        // listener needs a new template even when the account still matches.
+        if let Some(plan) = plan {
+            if let Some(generation) = launch_renewal(&self.vm.labels, revision, plan)? {
+                self.renew(generation, plan).await?;
+                return Ok(0);
+            }
         }
         let next = revision.checked_add(1).ok_or(Error::Fleet)?;
         self.supported().await?;
@@ -231,7 +258,63 @@ impl Target<'_> {
             return Err(Error::Fleet);
         }
         let name = secret_name(&self.account.owner, generation, plan.kind());
-        self.activate(plan, &name, &self.vm.labels).await?;
+        // This name is already attached. A rejected refresh must not delete
+        // a working credential. Still revoke on lost allocation confirmation.
+        self.diagnostic.operation = Some("grant_access");
+        let access = plan.access()?;
+        self.diagnostic.operation = Some("activate");
+        let result = self
+            .hubs
+            .boxd
+            .set_plan_secret(plan.kind(), &name, access)
+            .await;
+        if self.confirm(&self.vm.labels).await.is_err() {
+            self.hubs
+                .boxd
+                .remove_plan_secret(&name)
+                .await
+                .map_err(|_| Error::Fleet)?;
+            return Err(Error::Fleet);
+        }
+        self.diagnostic.operation = Some("activate");
+        result.map_err(|_| Error::Fleet)?;
         Ok(json!({"ok":true}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renewal_requires_the_original_generation_account_and_unmodified_route() {
+        let chatgpt = |account: &str| Plan::Chatgpt {
+            access_token: "synthetic".into(),
+            account_id: account.into(),
+        };
+        let plan = chatgpt("first");
+        let generation = "a".repeat(64);
+        let mut labels = plan.launch_labels(&generation).unwrap();
+        labels.insert(GENERATION.into(), generation.clone());
+        assert_eq!(
+            launch_renewal(&labels, 0, &plan).unwrap(),
+            Some(generation.as_str())
+        );
+        assert_eq!(launch_renewal(&labels, 1, &plan).unwrap(), None);
+        assert_eq!(
+            launch_renewal(&labels, 0, &chatgpt("second")).unwrap(),
+            None
+        );
+        for (key, value) in [
+            (GENERATION, "b"),
+            (PLAN, "claude"),
+            (REVISION, "0"),
+            (NONCE, "n"),
+            (ACCOUNT, "unverified"),
+        ] {
+            let mut changed = labels.clone();
+            changed.insert(key.into(), value.into());
+            assert_eq!(launch_renewal(&changed, 0, &plan).unwrap(), None);
+        }
     }
 }

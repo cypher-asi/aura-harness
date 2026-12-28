@@ -318,14 +318,20 @@ pub fn node_token_mismatch() -> LaunchFailure {
 
 #[must_use]
 pub fn claim_rejected(vm: &Ident, field: ClaimField) -> LaunchFailure {
+    let message = match field {
+        ClaimField::Receipt => format!(
+            "Aura could not confirm the claim on VM `{vm}`. The node command failed or returned no usable `receipt`."
+        ),
+        _ => format!(
+            "The node on VM `{vm}` answered its claim with a `{}` other than the launch expected.",
+            field.as_str()
+        ),
+    };
     LaunchFailure::new(
         Phase::Claim,
         Code::ClaimRejected,
         Next::ContactSupport,
-        format!(
-            "The node on VM `{vm}` answered its claim with a `{}` other than the launch expected.",
-            field.as_str()
-        ),
+        message,
     )
 }
 

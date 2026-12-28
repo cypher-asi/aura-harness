@@ -5,6 +5,17 @@ fn ident(text: &str) -> Ident {
 }
 
 #[test]
+fn an_unreadable_claim_does_not_report_an_identity_mismatch() {
+    let vm = ident("aura-vm-test");
+    let missing = claim_rejected(&vm, ClaimField::Receipt);
+    assert!(missing.message.contains("no usable `receipt`"));
+    assert_eq!(missing.code, Code::ClaimRejected);
+    assert_eq!(missing.next, Next::ContactSupport);
+    let different = claim_rejected(&vm, ClaimField::NodeId);
+    assert!(different.message.contains("`node_id`"));
+}
+
+#[test]
 fn capacity_names_every_occupant_and_asks_for_support() {
     let occupied = [
         Occupant {

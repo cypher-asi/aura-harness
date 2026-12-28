@@ -15,11 +15,16 @@ use crate::wire::messages::{self, ClaimField, ProviderOp};
 use crate::wire::{
     ClaimRequest, LaunchState, LaunchView, LifecycleRequest, NodeToken, NodeView, Phase,
 };
+use std::time::Duration;
 use uuid::Uuid;
 
 /// How long a woken machine may take for its node to answer.
 pub const WAKE_DEADLINE_SECS: u32 = 180;
 const CALL_SECS: u32 = 10;
+/// Wait for systemd using only read-only probes. Never retry a claim:
+/// even a missing receipt may mean the node already rotated its token.
+const CLAIM_WAIT: Duration = Duration::from_secs(15);
+const CLAIM_POLL: Duration = Duration::from_secs(1);
 
 /// Put the launched machine to sleep.
 ///
@@ -148,13 +153,16 @@ pub async fn reclaim(
     request: &ClaimRequest,
     owner: &str,
 ) -> Result<LaunchView, Failed> {
+    let started = env.clock.now_ms();
     request.validate().map_err(messages::request_invalid)?;
     // No key is empty, so this finds the member's open launch.
     let found = env.store.find("", &request.agent).await?;
     let launch = found.ok_or(Failed::NotFound)?;
     let id = launch.id;
-    let eligible =
-        |row: &Launch| made(row) || (waking(row) && request.expected_generation.is_some());
+    let eligible = |row: &Launch| {
+        row.member == request.agent
+            && (made(row) || (waking(row) && request.expected_generation.is_some()))
+    };
     if !eligible(&launch) {
         return Err(Failed::NotFound);
     }
@@ -171,7 +179,8 @@ pub async fn reclaim(
                 .for_launch(id)
                 .into());
         }
-        let node = claimed_again(env, &held, &request.node_token)
+        let machine = claim_target(env, &held, owner, started).await?;
+        let node = claimed_again(env, &held, &machine, &request.node_token)
             .await
             .map_err(|e| e.for_launch(id))?;
         held.body.claimed = Some(node);
@@ -183,33 +192,108 @@ pub async fn reclaim(
     .await
 }
 
-/// Hand `token` to the node of `launch`'s machine and check its answer.
-async fn claimed_again(
+/// Re-read the exact leased row and target after the service answers.
+/// Keep the token out of the entire cancellable preflight and leave time
+/// for one claim and its commit under both the request and lease limits.
+async fn claim_target(
     env: Env<'_>,
-    launch: &Launch,
-    token: &NodeToken,
-) -> Result<NodeView, crate::wire::LaunchFailure> {
-    let vm = vm_ident(launch);
-    let unreachable = || messages::node_unreachable(Phase::Claim, &vm);
-    let machine = found(env, launch, Phase::Claim).await?;
-    if !running(launch, &machine, Phase::Claim)?
-        || (waking(launch) && !healthy(env, launch, &machine).await?)
-    {
+    held: &Launch,
+    owner: &str,
+    started: i64,
+) -> Result<Vm, Failed> {
+    let unavailable = || messages::record_unavailable(Phase::Claim).for_launch(held.id);
+    let lease = held
+        .lease
+        .as_ref()
+        .filter(|lease| !owner.is_empty() && lease.owner == owner)
+        .ok_or_else(unavailable)?;
+    let deadline = started
+        .saturating_add(super::HARD_LIMIT_MS)
+        .min(lease.until_ms);
+    let reserve_ms = i64::from(super::claim::CLAIM_SECS) * 1_000 + 5_000;
+    let remaining = || {
+        deadline
+            .saturating_sub(env.clock.now_ms())
+            .saturating_sub(reserve_ms)
+    };
+    let millis = u64::try_from(remaining()).map_err(|_| unavailable())?;
+    let budget = CLAIM_WAIT.min(Duration::from_millis(millis));
+    let check = async {
+        let machine = ready_target(env, held)
+            .await
+            .map_err(|e| e.for_launch(held.id))?;
+        // Includes the eligible phase/state, member, generation and lease.
+        if env.store.get(held.id).await?.as_ref() != Some(held) || remaining() <= 0 {
+            return Err(unavailable().into());
+        }
+        Ok(machine)
+    };
+    tokio::time::timeout(budget, check).await.map_err(|_| {
+        messages::node_unreachable(Phase::Claim, &vm_ident(held)).for_launch(held.id)
+    })?
+}
+
+/// After a legacy wake the launch can still say sleeping or ready.
+/// A running VM alone doesn't prove its local claim socket is ready.
+async fn ready_target(env: Env<'_>, held: &Launch) -> Result<Vm, crate::wire::LaunchFailure> {
+    let unreachable = || messages::node_unreachable(Phase::Claim, &vm_ident(held));
+    loop {
+        let machine = found(env, held, Phase::Claim).await?;
+        if machine.status == VmStatus::Starting {
+            // A legacy wake can leave the domain empty until power-up.
+            // No guest calls until the attested domain is available.
+            tokio::time::sleep(CLAIM_POLL).await;
+            continue;
+        }
+        if !running(held, &machine, Phase::Claim)? {
+            return Err(unreachable());
+        }
+        model_selected(held, &machine)?;
+        if healthy(env, held, &machine, Phase::Claim).await? {
+            break;
+        }
+        tokio::time::sleep(CLAIM_POLL).await;
+    }
+    // Read current routing labels too: a model selection during the wait
+    // must not be overwritten by the original launch plan.
+    let target = found(env, held, Phase::Claim).await?;
+    if !running(held, &target, Phase::Claim)? {
         return Err(unreachable());
     }
-    // Model selection replaces the launch secret, even on a same-plan renewal.
-    // Renew identity only: live nodes retain their selected routes, restarted
-    // nodes get a fresh grant from the next revision-checked selection.
-    let plans = match machine.labels.get("aura.model_revision") {
-        None => launch.body.plan_templates.clone(),
+    Ok(target)
+}
+
+/// Validate the revision before any guest exec, including a health probe.
+fn model_selected(launch: &Launch, machine: &Vm) -> Result<bool, crate::wire::LaunchFailure> {
+    match machine.labels.get("aura.model_revision") {
+        None => Ok(false),
         Some(value)
             if value
                 .parse::<u64>()
                 .is_ok_and(|n| n > 0 && n.to_string() == *value) =>
         {
-            Vec::new()
+            Ok(true)
         }
-        Some(_) => return Err(messages::slot_conflict(Phase::Claim, &vm)),
+        Some(_) => Err(messages::slot_conflict(Phase::Claim, &vm_ident(launch))),
+    }
+}
+
+/// Hand `token` to the node of `launch`'s machine and check its answer.
+async fn claimed_again(
+    env: Env<'_>,
+    launch: &Launch,
+    machine: &Vm,
+    token: &NodeToken,
+) -> Result<NodeView, crate::wire::LaunchFailure> {
+    let vm = vm_ident(launch);
+    let unreachable = || messages::node_unreachable(Phase::Claim, &vm);
+    // A positive model revision means selection replaced the launch secret.
+    // Renew identity only: live nodes retain their selected routes, restarted
+    // nodes get a fresh grant from the next revision-checked selection.
+    let plans = if model_selected(launch, machine)? {
+        Vec::new()
+    } else {
+        launch.body.plan_templates.clone()
     };
     let claim = NodeClaim {
         node_id: launch.machine.clone(),
@@ -254,7 +338,7 @@ pub(crate) async fn woken(env: Env<'_>, launch: Launch) -> Step {
         Ok(false) => return wait(launch),
         Err(error) => return Step::Fail(launch, error),
     }
-    match healthy(env, &launch, &machine).await {
+    match healthy(env, &launch, &machine, Phase::Wake).await {
         Ok(true) => {
             let mut launch = done(launch, Phase::Wake).into_launch();
             launch.state = LaunchState::Ready;
@@ -285,6 +369,7 @@ async fn healthy(
     env: Env<'_>,
     launch: &Launch,
     machine: &Vm,
+    phase: Phase,
 ) -> Result<bool, crate::wire::LaunchFailure> {
     match timed(
         ProviderOp::Exec,
@@ -295,7 +380,7 @@ async fn healthy(
     {
         Ok(value) => Ok(value),
         Err(error) if error.is_unanswered() => Ok(false),
-        Err(error) => Err(provider_failure(Phase::Wake, error, &vm_ident(launch))),
+        Err(error) => Err(provider_failure(phase, error, &vm_ident(launch))),
     }
 }
 

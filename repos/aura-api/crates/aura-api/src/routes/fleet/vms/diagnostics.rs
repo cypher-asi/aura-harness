@@ -35,12 +35,35 @@ pub(super) fn invalid_request() -> Response {
 }
 
 impl Diagnostic {
+    /// Only these stable categories cross the wire. Keep provider errors,
+    /// internal operation names and command exit statuses in server logs.
+    fn model_reason(&self) -> Option<&'static str> {
+        match self.stage {
+            "model_access" => Some("allocation"),
+            "model_readiness" => Some("not_running"),
+            "model_node" => Some("node_unsupported"),
+            "model_gateway" => Some("gateway"),
+            "model_plan" => Some(match self.operation {
+                Some("revision" | "legacy_revision") => "revision_changed",
+                Some("gateway_sign" | "legacy_gateway") => "gateway",
+                Some("node_probe") => "node_probe",
+                Some("stage_secret" | "switch_plan" | "remove_old") => "plan_switch",
+                Some("node_exec" | "node_exit" | "node_ack") => "node_update",
+                Some("grant_access" | "activate") => "grant_activation",
+                Some("confirm") => "confirmation",
+                _ => "plan",
+            }),
+            _ => None,
+        }
+    }
+
     // Expose neither raw Boxd replies nor allocation details. Never imply
     // that it is safe to retry unless rollback was confirmed.
     pub(super) fn refusal(&self, error: Error, request_id: Option<&str>) -> Response {
         if !matches!(error, Error::Fleet) {
             return error.response(request_id);
         }
+        let model_reason = self.model_reason();
         let code = match (self.stage, self.cleanup) {
             ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
             ("github_configuration" | "writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
@@ -54,10 +77,7 @@ impl Diagnostic {
             ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
             ("plan_claim", "destroy_confirmed") => "VM_PLAN_CLAIM",
             ("plan_setup" | "plan_attachment" | "plan_claim", _) => "VM_PLAN_UNCONFIRMED",
-            (
-                "model_access" | "model_plan" | "model_node" | "model_gateway" | "model_readiness",
-                _,
-            ) => "VM_MODEL_DENIED",
+            _ if model_reason.is_some() => "VM_MODEL_DENIED",
             ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
             (_, "destroy_confirmed") => "VM_START_FAILED",
             (_, "none") => "FLEET_REFUSED",
@@ -67,7 +87,11 @@ impl Diagnostic {
         if code == "FLEET_REFUSED" && explained.is_none() {
             return error.response(request_id);
         }
-        let mut response = private(&refusal_body(code, explained, request_id));
+        let mut body = refusal_body(code, explained, request_id);
+        if let Some(reason) = model_reason {
+            body["error"]["model_reason"] = json!(reason);
+        }
+        let mut response = private(&body);
         *response.status_mut() = StatusCode::FORBIDDEN;
         response
     }
@@ -214,4 +238,76 @@ pub(super) async fn check_snapshot(
         return Ok(Comparison::Mismatch);
     }
     Ok(Comparison::Match)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn body(stage: &'static str, operation: Option<&'static str>) -> serde_json::Value {
+        let diagnostic = Diagnostic {
+            stage,
+            operation,
+            exit_code: Some(12345),
+            ..Diagnostic::default()
+        };
+        let response = diagnostic.refusal(Error::Fleet, Some("request-id"));
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn model_reasons_are_allowlisted_and_preserve_the_existing_wire_fields() {
+        for (stage, operation, reason) in [
+            ("model_access", None, "allocation"),
+            ("model_readiness", None, "not_running"),
+            ("model_node", Some("node_probe"), "node_unsupported"),
+            ("model_gateway", None, "gateway"),
+            ("model_plan", Some("revision"), "revision_changed"),
+            ("model_plan", Some("legacy_revision"), "revision_changed"),
+            ("model_plan", Some("gateway_sign"), "gateway"),
+            ("model_plan", Some("legacy_gateway"), "gateway"),
+            ("model_plan", Some("node_probe"), "node_probe"),
+            ("model_plan", Some("stage_secret"), "plan_switch"),
+            ("model_plan", Some("switch_plan"), "plan_switch"),
+            ("model_plan", Some("remove_old"), "plan_switch"),
+            ("model_plan", Some("node_exec"), "node_update"),
+            ("model_plan", Some("node_exit"), "node_update"),
+            ("model_plan", Some("node_ack"), "node_update"),
+            ("model_plan", Some("grant_access"), "grant_activation"),
+            ("model_plan", Some("activate"), "grant_activation"),
+            ("model_plan", Some("confirm"), "confirmation"),
+            ("model_plan", Some("unknown-internal-operation"), "plan"),
+            ("model_plan", None, "plan"),
+        ] {
+            let mut actual = body(stage, operation).await;
+            assert_eq!(actual["error"]["code"], "VM_MODEL_DENIED");
+            assert_eq!(actual["error"]["launch_code"], "MODEL_ACCESS");
+            assert_eq!(actual["error"]["model_reason"], reason);
+            actual["error"]
+                .as_object_mut()
+                .unwrap()
+                .remove("model_reason");
+            let original = refusal_body(
+                "VM_MODEL_DENIED",
+                explain(stage, "none", None),
+                Some("request-id"),
+            );
+            assert_eq!(actual, original);
+        }
+    }
+
+    #[tokio::test]
+    async fn non_model_refusals_never_expose_a_model_reason() {
+        let actual = body("plan_validation", Some("revision")).await;
+        let original = refusal_body(
+            "VM_PLAN_INVALID",
+            explain("plan_validation", "none", None),
+            Some("request-id"),
+        );
+        assert_eq!(actual, original);
+    }
 }
