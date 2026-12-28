@@ -14,11 +14,9 @@ const PROMPT_EXCERPT_CHARS: usize = 3_000;
 /// push seen again (a cloud turn's pushes are read twice).
 pub(super) fn queued_note(branch: &str, target: &str, enqueued: &Enqueued) -> Option<String> {
     match enqueued {
-        Enqueued::Added(id) => Some(format!(
-            "Merge queue: {branch} is queued to merge into {target} ({id})."
-        )),
+        Enqueued::Added(id) => Some(format!("The hub queued {branch} for {target} ({id}).")),
         Enqueued::Updated(id) => Some(format!(
-            "Merge queue: {branch} was queued already; it merges the new push ({id})."
+            "The hub updated its queue entry for {branch} with the new push ({id})."
         )),
         Enqueued::Duplicate(_) => None,
     }
@@ -421,7 +419,8 @@ mod tests {
     fn the_queued_note_says_where_the_push_is() {
         let id = EntryId::from_seq(4);
         let note = |enqueued| queued_note("aura/x", "main", &enqueued).unwrap_or_default();
-        assert!(note(Enqueued::Added(id.clone())).contains("q4"));
+        let added = note(Enqueued::Added(id.clone()));
+        assert!(added.contains("hub queued") && added.contains("q4"));
         assert!(note(Enqueued::Updated(id.clone())).contains("new push"));
         assert_eq!(
             queued_note("aura/x", "main", &Enqueued::Duplicate(id)),

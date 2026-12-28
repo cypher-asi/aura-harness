@@ -140,7 +140,8 @@ impl Tool for GitPushTool {
             description: "Push HEAD to a branch of the workspace's `origin` remote, \
                 authenticating with git's configured credentials. Pushing the current branch \
                 also sets it to track origin. Runs inside the kernel's sandboxed workspace root \
-                only. Submits the push to the merge queue unless enqueue is false."
+                only. Requests queue admission unless enqueue is false. Wait for the hub's \
+                queue entry ID before reporting the branch queued."
                 .into(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -188,6 +189,7 @@ impl Tool for GitPushTool {
                     // from the branch and commit list, while giving them nothing to enqueue.
                     output[super::MERGE_QUEUE_KEY] = serde_json::Value::Null;
                     output["queued"] = false.into();
+                    output["queue_status"] = "not_requested".into();
                 }
                 Ok(ToolResult::success("git_push", output.to_string()))
             }

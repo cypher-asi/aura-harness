@@ -80,7 +80,9 @@ async fn a_ship_without_origin_is_queued_from_the_remote_its_hub_published_to() 
     );
     let json = shipped.to_json();
     assert_eq!(json["pushed"], true);
-    assert_eq!(json["queued"], true);
+    assert!(json.get("queued").unwrap().is_null());
+    assert_eq!(json["queue_status"], "unconfirmed");
+    assert_eq!(json["outcome"], "branch_published");
     assert_eq!(json["remote"], "origin");
     let marker = QueuedPush::from_tool_output(&json.to_string()).unwrap();
     assert_eq!(marker.remote.as_deref(), Some("origin"));

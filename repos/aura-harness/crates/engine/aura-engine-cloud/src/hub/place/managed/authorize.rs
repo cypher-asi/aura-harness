@@ -35,6 +35,14 @@ fn matches_route(machine: &MachineInfo, plan: Option<&Value>) -> bool {
 }
 
 impl CloudHub {
+    /// Polling can clear a claim while an authorization is in flight.
+    /// A power state alone cannot bind a grant to this node.
+    fn has_model_claim(&self, awake: &MachineView) -> bool {
+        self.fleet
+            .claimed_machine(&awake.agent)
+            .is_some_and(|(machine, _)| VmFleet::same_claim_target(&machine, &awake.machine))
+    }
+
     pub(super) async fn authorize_awake(
         &self,
         provider: &ManagedProvider,
@@ -44,13 +52,17 @@ impl CloudHub {
     ) -> CloudResult<(Option<BoxdToken>, u64)> {
         let mut refreshed = false;
         loop {
-            if !awake.state.is_awake() || &provider.model_owner(&awake)? != owner {
+            if !awake.state.is_awake()
+                || !self.has_model_claim(&awake)
+                || &provider.model_owner(&awake)? != owner
+            {
                 return Err(stale());
             }
             let expected = revision(&awake.machine)?;
             match provider.select_model(&awake.machine, expected, plan).await {
                 Ok((next, token)) => {
-                    if &provider.model_owner(&awake)? != owner
+                    if !self.has_model_claim(&awake)
+                        || &provider.model_owner(&awake)? != owner
                         || !self.fleet.record_model_revision(&awake, next)
                     {
                         return Err(stale());

@@ -1,5 +1,5 @@
 use super::{Entry, MachineView, VmFleet};
-use crate::managed::model::{revision, same_allocation, REVISION};
+use crate::managed::model::{revision, REVISION};
 use crate::provider::{MachineInfo, MachineStatus};
 use crate::{CloudError, CloudResult};
 use std::time::Duration;
@@ -75,7 +75,9 @@ impl VmFleet {
         };
         if entry.owner != before.owner
             || !entry.state.is_awake()
-            || !same_allocation(&entry.machine, &before.machine)
+            || entry.node_token.is_none()
+            || entry.machine.status != MachineStatus::Running
+            || !Self::same_claim_target(&entry.machine, &before.machine)
             || !matches!((revision(&entry.machine), revision(&before.machine)),
                 (Ok(current), Ok(expected)) if current == expected && next >= current)
         {

@@ -2,6 +2,7 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
+use crate::fleet::VmState;
 use crate::managed::model::{plan_for, revision, same_allocation};
 use crate::managed::plan_account::PlanAsk;
 use aura_config::BoxdToken;
@@ -167,7 +168,7 @@ impl CloudHub {
         let hex = agent.to_hex();
         let view = self.bound_machine(&hex)?;
         let owner = provider.model_owner(&view)?;
-        let mut expected = revision(&view.machine)?;
+        let expected = revision(&view.machine)?;
         // Verify access to the newly selected account before waking the VM.
         let member = hex.as_str();
         let plan = match plan_for(model)?.map(|kind| PlanAsk::new(kind, model, member)) {
@@ -185,9 +186,16 @@ impl CloudHub {
             Ok(now)
         };
         let state = current(expected)?.state;
-        if state.is_asleep() || state == crate::fleet::VmState::Claiming {
-            expected = self.fleet.wake_for_model(&view).await?;
+        if matches!(
+            state,
+            VmState::Provisioning | VmState::Destroying | VmState::Error(_)
+        ) {
+            return Err(stale());
         }
+        // Even a ready or busy machine can lack a usable claim. Join the
+        // same gate as wake and token renewal before authorizing the model.
+        let _hold = self.fleet.hold_for_model(&view).await?;
+        let expected = self.fleet.wake_for_model(&view).await?;
         self.authorize_awake(provider, &owner, current(expected)?, plan.as_ref())
             .await
     }

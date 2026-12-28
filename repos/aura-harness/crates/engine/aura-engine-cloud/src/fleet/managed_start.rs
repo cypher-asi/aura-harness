@@ -55,6 +55,15 @@ impl VmFleet {
             return;
         }
         Self::forget_managed_claim(entry);
+        // A running slot can change while a turn holds a work guard.
+        // Keep the loss of the claim visible even after that guard drops.
+        if entry.state.is_awake() {
+            entry.state = match next.status {
+                MachineStatus::Hibernated | MachineStatus::Stopped => VmState::Hibernated,
+                MachineStatus::Standby => VmState::Standby,
+                _ => VmState::Claiming,
+            };
+        }
     }
 
     pub(super) fn forget_managed_claim(entry: &mut Entry) {
@@ -331,7 +340,8 @@ impl VmFleet {
                     "the managed machine changed while waiting for its node".into(),
                 )
             })?;
-        Ok(entry.state == VmState::Claiming)
+        // With no confirmed token the cached model revision may be stale.
+        Ok(entry.state == VmState::Claiming || entry.node_token.is_none())
     }
 
     /// [`Self::claim`] on a managed slot: the Aura API, which claimed the

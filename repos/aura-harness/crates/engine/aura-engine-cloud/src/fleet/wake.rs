@@ -184,7 +184,13 @@ impl VmFleet {
     pub fn begin_work(self: &Arc<Self>, agent: &str) -> WorkGuard {
         if let Some(entry) = self.machines.lock().get_mut(agent) {
             entry.busy += 1;
-            entry.state = VmState::Busy;
+            // A pending task can reserve the machine before its wake or
+            // claim succeeds. Dropping that guard must not manufacture Ready.
+            if self.provider.managed_bootstrap().is_none()
+                || (entry.state.is_awake() && entry.node_token.is_some())
+            {
+                entry.state = VmState::Busy;
+            }
         }
         WorkGuard {
             fleet: Arc::clone(self),

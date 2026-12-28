@@ -205,7 +205,7 @@ async fn the_queue_target_a_repo_configures_is_protected_too() {
 }
 
 #[tokio::test]
-async fn a_repo_without_origin_queues_its_local_branch() {
+async fn a_repo_without_origin_reports_a_local_branch_for_admission() {
     if !git_available() {
         return;
     }
@@ -218,6 +218,11 @@ async fn a_repo_without_origin_queues_its_local_branch() {
     git(dir.path(), &["checkout", "-q", "-b", "aura/local"]).await;
     std::fs::write(dir.path().join("l.txt"), b"l").unwrap();
     let shipped = git_ship_impl(dir.path(), request("local")).await.unwrap();
+    let output = shipped.to_json();
+    assert_eq!(output["outcome"], "branch_local");
+    assert_eq!(output["pushed"], false);
+    assert_eq!(output["queue_status"], "unconfirmed");
+    assert!(output.get("queued").unwrap().is_null());
     let marker = QueuedPush::from_tool_output(&shipped.to_json().to_string()).unwrap();
     assert_eq!(marker.branch, "aura/local");
     assert_eq!(marker.remote, None);
@@ -238,7 +243,8 @@ async fn a_push_result_carries_the_queue_marker() {
         .unwrap();
     let output = String::from_utf8_lossy(&result.stdout).to_string();
     let json: serde_json::Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(json["queued"], true);
+    assert!(json.get("queued").unwrap().is_null());
+    assert_eq!(json["queue_status"], "unconfirmed");
     assert_eq!(json["pushed"], true);
     assert_eq!(json["commits"][0]["message"], "seed");
     let marker = QueuedPush::from_tool_output(&output).unwrap();

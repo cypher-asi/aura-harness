@@ -382,7 +382,12 @@ fn add_inspection(status: &mut serde_json::Value, work: Option<&UnsavedWork>) {
 
 /// What the loop knows of `member`'s machine without asking it.
 fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde_json::Value {
-    let view = hub.fleet().view(&member.to_hex());
+    let hex = member.to_hex();
+    let view = hub.fleet().view(&hex);
+    let build = hub
+        .fleet()
+        .node_build(&hex)
+        .filter(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()));
     let error = view.as_ref().and_then(|view| match &view.state {
         aura_engine_cloud::fleet::VmState::Error(why) => Some(why.clone()),
         _ => None,
@@ -404,6 +409,8 @@ fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde
     serde_json::json!({
         "machine": view.as_ref().map(|view| view.machine.name.clone()),
         "state": view.as_ref().map(|view| view.state.label().to_string()),
+        "claim_cached": hub.ready_placement_identity(member).is_some(),
+        "last_claim_build": build,
         "error": error,
         "disk": disk,
         "working": state.hub.is_working(member) || state.cloud.is_running(member),

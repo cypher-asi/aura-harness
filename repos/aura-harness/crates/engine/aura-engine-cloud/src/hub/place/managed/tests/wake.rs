@@ -1,6 +1,6 @@
 //! Model selection on the first turn after a managed machine wakes.
 use super::*;
-use crate::fleet::{MemoryLedger, VmFleet};
+use crate::fleet::{MemoryLedger, VmFleet, VmState};
 use crate::managed::fixture::{launch_provider, serve};
 use crate::managed::model::REVISION;
 use crate::provider::ManagedBootstrap;
@@ -23,6 +23,7 @@ struct Sleeping {
 fn routes(
     inventory: Arc<Mutex<Value>>,
     backend: Arc<FakeBackend>,
+    claims_before_selection: usize,
 ) -> (Router, UnboundedReceiver<Value>) {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let router = backend.router().route(
@@ -33,7 +34,7 @@ fn routes(
             match body["action"].as_str() {
                 Some("get") => {
                     if machine["status"] == "running" {
-                        assert_eq!(backend.node.script().claims.len(), 2);
+                        assert_eq!(backend.node.script().claims.len(), claims_before_selection);
                     }
                     Json(json!({"machines":[machine.clone()]}))
                 }
@@ -42,6 +43,7 @@ fn routes(
                     Json(json!({"machines":[]}))
                 }
                 Some("model") => {
+                    assert_eq!(backend.node.script().claims.len(), claims_before_selection);
                     tx.send(body["route"].clone()).unwrap();
                     Json(json!({"revision":5, "token":"only.gateway.grant", "expires_in":600}))
                 }
@@ -71,6 +73,10 @@ async fn launch(
 }
 
 async fn sleeping() -> Sleeping {
+    sleeping_with_claims(2).await
+}
+
+async fn sleeping_with_claims(claims_before_selection: usize) -> Sleeping {
     let (mut hub, _, dir) = crate::hub::tests::hub();
     let backend = Arc::new(FakeBackend::default());
     let agent = AgentId::new([8; 32]);
@@ -84,7 +90,7 @@ async fn sleeping() -> Sleeping {
         "name":name, "domain":slot.domain, "labels":slot.labels,
         "region":"test", "status":"hibernated"
     })));
-    let (app, selections) = routes(inventory.clone(), backend.clone());
+    let (app, selections) = routes(inventory.clone(), backend.clone(), claims_before_selection);
     let mut provider = launch_provider(&dir, app);
     provider.health_origin = Some(serve(
         Router::new().route("/health", get(|| async { Json(json!({"status":"ok"})) })),
@@ -118,6 +124,79 @@ async fn sleeping() -> Sleeping {
         selections,
         _dir: dir,
     }
+}
+
+#[tokio::test]
+async fn a_missing_receipt_requires_a_new_claim_before_the_next_turn_selects_a_model() {
+    // Check the next turn both with and without a pending task, and after
+    // the task drops the guard that previously promoted the node to Ready.
+    for (reserved, released) in [(false, false), (true, false), (true, true)] {
+        let mut f = sleeping_with_claims(3).await;
+        let hex = f.agent.to_hex();
+        let fleet = &f.hub.fleet;
+        f.backend.node.script().answer = Some(None);
+        let error = f.hub.managed_model_token(f.agent, MODEL).await.unwrap_err();
+        assert!(
+            matches!(error, CloudError::Launch(e) if e.code == aura_launch::wire::Code::ClaimRejected)
+        );
+        assert_eq!(fleet.view(&hex).unwrap().state, VmState::Claiming);
+        assert_eq!(f.backend.node.script().claims.len(), 2);
+        assert!(fleet.node_token(&hex).is_none());
+        assert!(f.selections.is_empty());
+
+        let mut work = reserved.then(|| fleet.begin_work(&hex));
+        if released {
+            drop(work.take());
+        }
+        assert_eq!(fleet.view(&hex).unwrap().state, VmState::Claiming);
+        f.backend.node.script().answer = None;
+        let (_, authorized) = f.hub.managed_model_token(f.agent, MODEL).await.unwrap();
+        assert_eq!(authorized, 5);
+        assert_eq!(f.backend.node.script().claims.len(), 3);
+        assert!(fleet.node_token(&hex).is_some());
+        assert_eq!(f.selections.try_recv().unwrap()["revision"], 4);
+        assert!(f.selections.is_empty());
+        if work.is_some() {
+            assert_eq!(fleet.view(&hex).unwrap().state, VmState::Busy);
+        }
+        drop(work);
+        assert_eq!(fleet.view(&hex).unwrap().state, VmState::Ready);
+        f.hub.shutdown();
+    }
+}
+
+#[tokio::test]
+async fn a_poll_that_invalidates_the_claim_during_selection_discards_the_grant() {
+    let f = sleeping().await;
+    let hex = f.agent.to_hex();
+    let fleet = Arc::clone(&f.hub.fleet);
+    let awake = fleet.ensure_awake(&hex).await.unwrap();
+    let work = fleet.begin_work(&hex);
+    let inventory = Arc::clone(&f.inventory);
+    let app = Router::new().route(
+        "/v1/cloud/vms",
+        post(move |Json(body): Json<Value>| async move {
+            assert_eq!(body["action"], "model");
+            // The slot still reports running at revision 4, but its node
+            // changed. A valid answer for the old node is no longer usable.
+            inventory.lock()["labels"]["aura.build"] = json!("f".repeat(16));
+            fleet.poll().await;
+            Json(json!({"revision":5, "token":"old.gateway.grant", "expires_in":600}))
+        }),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let provider = launch_provider(&dir, app);
+    let owner = provider.model_owner(&awake).unwrap();
+    let result = f.hub.authorize_awake(&provider, &owner, awake, None).await;
+    assert!(matches!(result, Err(CloudError::ManagedModel(_))));
+    assert!(f.hub.fleet.node_token(&hex).is_none());
+    drop(work);
+    assert_eq!(f.hub.fleet.view(&hex).unwrap().state, VmState::Claiming);
+    assert_eq!(
+        revision(&f.hub.fleet.view(&hex).unwrap().machine).unwrap(),
+        4
+    );
+    f.hub.shutdown();
 }
 
 #[tokio::test]

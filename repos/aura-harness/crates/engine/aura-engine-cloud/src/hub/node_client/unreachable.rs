@@ -143,7 +143,8 @@ impl NodeClient {
                 unreachable!("a request is kept for each try")
             };
             let again = request.try_clone();
-            let failed = match request.send().await {
+            // Test origins dispatch in process. Other requests use reqwest.
+            let failed = match crate::managed::send(request).await {
                 Ok(response) if response.status().is_success() => return Ok(response),
                 Ok(response) if !is_unreachable_status(response.status()) => return Ok(response),
                 Ok(response) => self.response_failure(op, response).await,

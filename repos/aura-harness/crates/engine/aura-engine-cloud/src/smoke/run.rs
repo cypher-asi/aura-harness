@@ -1,6 +1,6 @@
 //! The smoke check's steps, through the real client driver: list what the
 //! account already has, capabilities, launch one new machine to ready,
-//! node health, sleep, wake, health again, destroy it, and check it is
+//! authenticated read, sleep, wake, reclaim, read again, destroy it, and check it is
 //! gone. Stops at the first failure; a failure after the launch destroys
 //! that one machine once, and nothing else.
 
@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use aura_auth::AuthManager;
+use aura_config::BoxdToken;
+use aura_core_types::AgentId;
 
 use super::guard::{check_account, check_gone, check_new, SmokeError};
 use crate::hub::node_client::NodeClient;
@@ -43,6 +45,10 @@ pub async fn run(
     mut done: impl FnMut(&StepTime),
 ) -> Result<Vec<StepTime>, SmokeError> {
     check_account(smoke.account, auth.vault().zid_session().as_ref())?;
+    let agent = AgentId::from_hex(smoke.agent).map_err(|_| SmokeError::Check {
+        step: "member",
+        what: "invalid smoke member id".into(),
+    })?;
     let owner = auth.owner();
     let provider = ManagedProvider::new(auth).map_err(|error| step("client", error))?;
     let mut steps = Vec::new();
@@ -72,15 +78,10 @@ pub async fn run(
         )
         .await
         .map_err(|error| step("launch", error))?;
-    let machine = slot.machine.clone();
+    let machine = slot.machine;
     check_new(&before, &machine.name)?;
     time("launch", started);
-    let node = NodeClient::new(
-        machine.name.clone(),
-        machine.url().to_string(),
-        slot.node_token,
-    );
-    if let Err(failure) = lifecycle(&provider, &machine, &node, &mut time).await {
+    if let Err(failure) = lifecycle(&provider, &machine, agent, slot.node_token, &mut time).await {
         return Err(clean_up(&provider, &machine.name, failure).await);
     }
     let started = Instant::now();
@@ -101,19 +102,31 @@ async fn preflight(provider: &ManagedProvider) -> Result<Vec<String>, SmokeError
     Ok(before)
 }
 
-/// Ready, health, sleep, wake, health, destroy.
+/// The public health handler can respond while the node has no claim.
+/// Require a private read with the token accepted for each boot.
 async fn lifecycle(
     provider: &ManagedProvider,
     machine: &MachineInfo,
-    node: &NodeClient,
+    agent: AgentId,
+    token: BoxdToken,
     time: &mut impl FnMut(&'static str, Instant),
 ) -> Result<(), Lifecycle> {
     let started = Instant::now();
+    let base = machine.url();
+    #[cfg(test)]
+    let base = provider.health_origin.clone().unwrap_or(base);
+    provider
+        .wait_for_node(machine)
+        .await
+        .map_err(|e| Lifecycle::Before(step("health", e)))?;
+    NodeClient::new(&machine.name, &base, token)
+        .head(agent)
+        .await
+        .map_err(|e| Lifecycle::Before(step("authenticated head", e)))?;
     ManagedBootstrap::ready(provider, machine)
         .await
         .map_err(|e| Lifecycle::Before(step("ready", e)))?;
-    healthy(node, "probe").await.map_err(Lifecycle::Before)?;
-    time("ready and probe", started);
+    time("authenticated head and ready", started);
     let started = Instant::now();
     VmProvider::hibernate(provider, &machine.name)
         .await
@@ -123,10 +136,21 @@ async fn lifecycle(
     VmProvider::wake(provider, &machine.name)
         .await
         .map_err(|e| Lifecycle::Before(step("wake", e)))?;
-    healthy(node, "probe after wake")
+    provider
+        .wait_for_node(machine)
         .await
-        .map_err(Lifecycle::Before)?;
-    time("wake and probe", started);
+        .map_err(|e| Lifecycle::Before(step("health after wake", e)))?;
+    time("wake and health", started);
+    let started = Instant::now();
+    let (renewed, _) = provider
+        .reclaim(machine, &agent.to_hex())
+        .await
+        .map_err(|e| Lifecycle::Before(step("reclaim after wake", e)))?;
+    NodeClient::new(&machine.name, &base, renewed)
+        .head(agent)
+        .await
+        .map_err(|e| Lifecycle::Before(step("authenticated head after wake", e)))?;
+    time("reclaim and authenticated head", started);
     let started = Instant::now();
     VmProvider::destroy(provider, &machine.name)
         .await
@@ -159,17 +183,6 @@ async fn clean_up(provider: &ManagedProvider, machine: &str, failure: Lifecycle)
     }
 }
 
-async fn healthy(node: &NodeClient, name: &'static str) -> Result<(), SmokeError> {
-    if node.healthy().await {
-        Ok(())
-    } else {
-        Err(SmokeError::Check {
-            step: name,
-            what: "the node did not answer /health".into(),
-        })
-    }
-}
-
 async fn names(provider: &ManagedProvider) -> Result<Vec<String>, SmokeError> {
     let machines = VmProvider::list(provider, &[])
         .await
@@ -180,3 +193,6 @@ async fn names(provider: &ManagedProvider) -> Result<Vec<String>, SmokeError> {
 fn step(step: &'static str, error: crate::CloudError) -> SmokeError {
     SmokeError::Step { step, error }
 }
+
+#[cfg(test)]
+mod tests;

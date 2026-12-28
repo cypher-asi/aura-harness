@@ -187,7 +187,8 @@ async fn a_check_longer_than_the_ships_budget_is_cut_off_and_the_ship_still_push
         origin_has_work(&origin).await,
         "the ship pushed after the cut-off"
     );
-    assert!(shipped.to_json()["queued"].as_bool().unwrap());
+    assert_eq!(shipped.to_json()["queue_status"], "unconfirmed");
+    assert!(shipped.to_json()["merge_queue"].is_object());
 }
 
 #[tokio::test]

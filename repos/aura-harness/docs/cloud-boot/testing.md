@@ -125,14 +125,23 @@ bash scripts/check-cloud-orchestration.sh --sandbox
 client driver talks to the deployed API. It is never run in CI. The steps
 live in `aura_engine_cloud::smoke`.
 
-It runs on the signed-in user's own account, which may already have
-machines. Steps: list the account's machines (kept as they are) and check
-capabilities; start a launch for a fresh throwaway member id; advance to
-`ready_server` and confirm it `ready`; check the node answers `/health`
-with the launch's token (the probe); sleep; wake; probe again; destroy;
-check that machine is no longer listed. It prints the account it runs as,
-each step's duration, and stops at the first failure, printing the
-`LaunchFailure`. Exit 0 passed, 1 a step failed, 2 a guard refused.
+It runs on the signed-in user's account and leaves existing machines alone.
+It lists those machines, checks capabilities and launches a new VM for a
+throwaway member. At `ready_server`, it waits for the public `/health`
+handler, reads the member's record head with the launch token and confirms
+`ready`. It then hibernates and wakes the VM, waits for health again,
+reclaims the same allocation and reads the record head with the new token.
+The check destroys its VM and verifies that it disappeared from inventory.
+
+The authenticated reads exercise `GET /agents/{id}/head`. The public
+`/health` response alone cannot verify a claim. This check uses a single
+client process and no model. A passing result leaves restart recovery,
+model authorization and inference unverified. To check those paths, also
+verify that the first selected-model turn completes on the saved VM after
+an idle wake and after restarting the desktop.
+
+The check prints the account and each step's duration. Exit 0 means all
+steps passed, 1 identifies a failed step and 2 indicates a guard refusal.
 
 ### Running it
 

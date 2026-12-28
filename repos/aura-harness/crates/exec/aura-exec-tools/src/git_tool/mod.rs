@@ -216,7 +216,10 @@ impl Pushed {
                 .map(|c| serde_json::json!({"sha": c.sha, "message": c.message}))
                 .collect::<Vec<_>>(),
             MERGE_QUEUE_KEY: self.marker().to_json(),
-            "queued": true,
+            // The hub observes the marker after the tool returns. Only
+            // admission by the queue can supply a queue entry ID.
+            "queued": null,
+            "queue_status": "unconfirmed",
         })
     }
 }

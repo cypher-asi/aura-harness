@@ -1,11 +1,12 @@
 //! Resume one saved machine. A power acknowledgement alone cannot yield
 //! a ready managed slot. The server must accept a claim for the same slot.
 
-use super::{MachineInfo, MachineStatus, MachineView, VmFleet, VmState, WakeTarget};
+use super::{MachineInfo, MachineStatus, MachineView, VmFleet, VmState, WakeTarget, WorkGuard};
 use crate::boot::{BootReporter, BootStage};
 use crate::boxd::CALL_TIMEOUT;
 use crate::error::{CloudError, CloudResult};
 use aura_core_types::{VmEvent, VmPayload};
+use std::sync::Arc;
 use std::time::Instant;
 
 fn changed() -> CloudError {
@@ -41,6 +42,28 @@ impl Drop for WakeGuard<'_> {
 }
 
 impl VmFleet {
+    /// Join an already dispatched idle sleep, then keep this allocation
+    /// awake through model selection. Unlike begin_work, preserve the actual
+    /// power and claim state so wake_for_model still performs both checks.
+    pub(crate) async fn hold_for_model(
+        self: &Arc<Self>,
+        before: &MachineView,
+    ) -> CloudResult<WorkGuard> {
+        let gate = self.claim_gate(&before.agent);
+        let _one = gate.lock().await;
+        let mut machines = self.machines.lock();
+        let entry = machines
+            .get_mut(&before.agent)
+            .filter(|entry| entry.state != VmState::Destroying && entry.owner == before.owner)
+            .ok_or_else(changed)?;
+        self.check_wake_target(&before.machine, &entry.machine)?;
+        entry.busy += 1;
+        Ok(WorkGuard {
+            agent: before.agent.clone(),
+            fleet: Arc::clone(self),
+        })
+    }
+
     /// Join a wake for this exact placement, including when a concurrent
     /// request was already waiting at the per-agent gate.
     pub(crate) async fn ensure_awake_pinned(

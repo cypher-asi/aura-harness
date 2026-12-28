@@ -31,13 +31,10 @@ impl NotPublished {
         )
     }
 
-    /// What the agent is told to act on: its ship said the branch was
-    /// queued, so nothing else tells it the work never left.
+    /// Explain what happened after the tool returned its queue request.
     fn notice(&self, to: AgentId) -> Notice {
         let prompt = format!(
-            "Your git_ship of `{}` reported the branch queued, but it was not: its commit \
-             never left your machine. The hub tried to take the \
-             branch from your machine and publish it, and could not: {}\n\nThe commit is \
+            "The hub could not publish `{}` for the merge queue. {}\n\nThe commit is \
              still on that branch in your workspace. Fix what this names if it is yours to \
              fix, then call git_ship again. If it says your machine's node is too old, or \
              that only the user can act, say so in your report and stop.",
@@ -112,20 +109,22 @@ impl QueueService {
             Ok(push) => push,
             Err(refused) => return self.tell_not_published(agent, &refused),
         };
-        let admitted = self.admit(agent, push, &folder).await;
-        let note = admitted.unwrap_or_else(|why| {
-            warn!(%agent, %why, "Could not queue a push");
-            journal::not_queued(agent, &why);
-            Some(format!("Merge queue: could not queue the push: {why}"))
-        });
-        if let Some(note) = note {
-            info!(%agent, %note, "Push queued");
-            ui.send(system_message(note)).await;
-        }
+        let note = match self.admit(agent, push, &folder).await {
+            Ok(Some(note)) => {
+                info!(%agent, %note, "Push queued on hub");
+                note
+            }
+            Ok(None) => return,
+            Err(why) => {
+                warn!(%agent, %why, "Could not queue a push");
+                journal::not_queued(agent, &why);
+                format!("Merge queue: could not queue the push: {why}")
+            }
+        };
+        ui.send(system_message(note)).await;
     }
 
-    /// Tell `agent` its ship was not queued: urgently, since its tool
-    /// result said it was.
+    /// Tell `agent` urgently when the commit exists only on its machine.
     fn tell_not_published(&self, agent: AgentId, refused: &NotPublished) {
         warn!(%agent, branch = %refused.branch, why = %refused.why, "A cloud machine's branch could not be published; not queued");
         journal::not_queued(agent, &refused.line());

@@ -27,8 +27,9 @@ impl Tool for GitShipTool {
             name: "git_ship".into(),
             description: "Finish a task: commit every change, pull the merge queue's target \
                 branch (the channel's target branch: its setting, else the repo's committed \
-                .aura/merge-queue.toml, else origin's default branch) into your branch, push your branch, and put it in the merge queue, which merges \
-                it into that branch once the build and tests pass. Call it when your task is done."
+                .aura/merge-queue.toml, else origin's default branch) into your branch, and request \
+                queue admission. Check pushed for publication. Only report queued once the hub \
+                confirms an entry ID. A merge requires a separate landing confirmation."
                 .into(),
             input_schema: serde_json::json!({
                 "type": "object",
@@ -92,8 +93,9 @@ impl Tool for GitShipTool {
         match git_ship_through(&workspace, request, hooks).await {
             Ok(shipped) => Ok(ToolResult::success(
                 "git_ship",
-                serde_json::to_string(&shipped.to_json())
-                    .unwrap_or_else(|_| format!("shipped {} at {}", shipped.branch, shipped.head)),
+                serde_json::to_string(&shipped.to_json()).unwrap_or_else(|_| {
+                    format!("{} at {}, queue unconfirmed", shipped.branch, shipped.head)
+                }),
             )),
             Err(e) => {
                 warn!(error = %e, "git_ship failed");

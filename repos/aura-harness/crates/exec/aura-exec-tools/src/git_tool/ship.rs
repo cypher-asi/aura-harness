@@ -128,7 +128,9 @@ impl Shipped {
                 "queued": false, "branch": self.branch, "head": self.head, "commit": self.commit});
         }
         serde_json::json!({
-            "shipped": true,
+            "outcome": if self.pushed.is_some() || self.published.is_some() {
+                "branch_published"
+            } else { "branch_local" },
             "commit": self.commit,
             "pulled": self.pulled,
             "pushed": self.pushed.is_some() || self.published.is_some(),
@@ -138,7 +140,8 @@ impl Shipped {
             "head": self.head,
             "preship": self.preship,
             MERGE_QUEUE_KEY: self.marker().to_json(),
-            "queued": true,
+            "queued": null,
+            "queue_status": "unconfirmed",
         })
     }
 }

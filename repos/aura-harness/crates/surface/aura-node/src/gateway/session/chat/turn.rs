@@ -462,11 +462,13 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
         "\n\n<cloud_git>\nYou work on branch `{branch}` of a clone of this project's repository. \
          When your task is done, call git_ship: it commits every change, pulls the merge \
          queue's target branch (the channel's target branch: its setting, else the repo's \
-         committed .aura/merge-queue.toml, else origin's default branch), pushes this branch and puts it in the merge queue, which opens or updates its \
-         PR and merges it into that branch once the build and tests pass. Start each new task \
+         committed .aura/merge-queue.toml, else origin's default branch), pushes this branch and \
+         requests merge queue admission. Only report it queued after confirmation of an entry ID \
+         and merged after landing. If the hub reports database recovery, skip automatic shipping \
+         and preserve the work. Start each new task \
          with git_start_task: it makes a fresh branch of yours off the latest target, and you \
          may push any branch of yours (`aura/<task>-<your code>`). git_commit and git_push also \
-         work. git_push submits to the merge queue by default; for human review, use git_push \
+         work. git_push requests queue admission by default. For human review, use git_push \
          with enqueue: false instead of git_ship. Never push other agents' branches or the \
          target, and never merge a PR yourself. If the repo has a \
          `changelog.d/` folder, write your changelog entry as a new file there, named after \

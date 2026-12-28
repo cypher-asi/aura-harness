@@ -320,7 +320,11 @@ impl VmFleet {
         entry.node_tools.clone_from(&claimed.tools);
         entry.node_features.clone_from(&claimed.features);
         entry.node_build.clone_from(&claimed.build);
-        entry.state = VmState::Ready;
+        entry.state = if entry.busy == 0 {
+            VmState::Ready
+        } else {
+            VmState::Busy
+        };
         entry.machine.status = MachineStatus::Running;
         entry.idle_since = Instant::now();
     }

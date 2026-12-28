@@ -4,9 +4,9 @@
 //!
 //! ## Invariants
 //!
-//! - Only a channel's coordinator gets them, and only for members of its
-//!   own channel ([`crate::event_loop::inbox::channel_member`]): the
-//!   caller is found by its id, never by an argument.
+//! - Targets are members of the caller's own channel
+//!   ([`crate::event_loop::inbox::channel_member`]). Only status can also
+//!   inspect the caller itself, identified by its trusted turn id.
 //! - The tools only ask: the event loop owns the cloud, checks again
 //!   what they checked, and does the work ([`desk`]).
 //! - A replace never destroys work it couldn't account for without
@@ -51,10 +51,13 @@ pub fn definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition::new(
             CLOUD_STATUS_TOOL_NAME,
-            "See a member's cloud machine: its state and any error, whether its node can be \
+            "Check your own cloud machine or a member's. See its state, cached claim and last claimed \
+             node build. The cache cannot confirm a successful model turn. See any error, whether its node can be \
              reached (null if unknown), its free disk, whether the member is working or starting, when it was \
              last replaced, and the uncommitted or unpushed work on it. Changes nothing.",
-            json!({"type": "object", "required": ["agent"], "properties": {"agent": agent}}),
+            json!({"type": "object", "required": ["agent"], "properties": {
+                "agent": {"type": "string", "description": "Use self or your own code for your machine, or a member's code or name."}
+            }}),
         ),
         ToolDefinition::new(
             CLOUD_REPLACE_TOOL_NAME,
@@ -150,6 +153,18 @@ impl CloudStatusTool {
     pub fn new(link: HubLink) -> Self {
         Self { link }
     }
+
+    /// Resolve self only after the caller passed the channel scope check.
+    /// Never look up an arbitrary machine by a caller-supplied code.
+    fn own_status(hub: &AgentHub, caller: AgentId, target: &str) -> Option<String> {
+        let target = target.trim().trim_start_matches('@');
+        let registry = lock(&hub.registry);
+        let me = registry.find(caller)?;
+        let code = me.code.as_deref();
+        (target.eq_ignore_ascii_case("self")
+            || code.is_some_and(|code| code.eq_ignore_ascii_case(target)))
+        .then(|| code.unwrap_or(&me.name).to_string())
+    }
 }
 
 #[async_trait]
@@ -171,11 +186,14 @@ impl Tool for CloudStatusTool {
             Ok(scope) => scope,
             Err(why) => return fail(why),
         };
-        let (member, member_name) =
+        let (member, member_name) = if let Some(me) = Self::own_status(&hub, caller, &args.agent) {
+            (caller, me)
+        } else {
             match crate::event_loop::inbox::channel_member(&hub, caller, &args.agent).await {
                 Ok(found) => found,
                 Err(why) => return fail(why),
-            };
+            }
+        };
         let (reply, answer) = oneshot::channel();
         if !hub
             .coordinated

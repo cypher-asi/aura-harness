@@ -95,6 +95,7 @@ async fn review_push_updates_origin_without_submitting_to_any_queue_observer() {
     assert_eq!(json["commits"][0]["sha"], head);
     assert_eq!(json["pushed"], true);
     assert_eq!(json["queued"], false);
+    assert_eq!(json["queue_status"], "not_requested");
     assert_eq!(json.get("merge_queue"), Some(&serde_json::Value::Null));
     // Even a parser that ignores `queued` must not reconstruct a legacy submission.
     assert!(aura_exec_merge_queue::QueuedPush::from_tool_output(output).is_none());

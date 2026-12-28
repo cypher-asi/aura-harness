@@ -209,6 +209,94 @@ async fn replace_as(world: &TwoChannels, caller: AgentId, target: AgentId) -> St
 }
 
 #[tokio::test]
+async fn cloud_status_accepts_self_and_the_coordinators_code_without_allowing_self_replace() {
+    let world = two_channels().await;
+    let hub = &world.fixture.hub;
+    let caller = world.coordinator;
+    let code = lock(&hub.registry)
+        .find(caller)
+        .unwrap()
+        .code
+        .clone()
+        .unwrap();
+    let mut ctx = ToolContext::new(
+        Sandbox::new(world.sandbox.path()).unwrap(),
+        ToolConfig::default(),
+    );
+    ctx.caller_agent_id = Some(caller);
+    let status = CloudStatusTool::new(world.tool.link.clone());
+    let mut asks = hub.coordinated.machines.take_asks().unwrap();
+    for target in ["self", code.as_str()] {
+        assert!(world
+            .tool
+            .ask(&ctx, target, "test".into(), true)
+            .await
+            .is_err());
+    }
+    assert!(asks.try_recv().is_err());
+
+    let member = world.member;
+    let loop_side = tokio::spawn(async move {
+        for expected in [caller, caller, member] {
+            let Some(MachineAsk::Status { member, reply }) = asks.recv().await else {
+                panic!("expected only a status query");
+            };
+            assert_eq!(member, expected);
+            reply.send(Ok(json!({"machine":hex(member)}))).unwrap();
+        }
+    });
+    for target in ["self", code.as_str()] {
+        let result = status.execute(&ctx, json!({"agent":target})).await.unwrap();
+        assert!(result.ok);
+        let body: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(body["member"], code);
+        assert_eq!(body["machine"], hex(caller));
+    }
+    let result = status
+        .execute(&ctx, json!({"agent":hex(member)}))
+        .await
+        .unwrap();
+    assert!(result.ok);
+    loop_side.await.unwrap();
+}
+
+#[tokio::test]
+async fn cloud_status_keeps_self_scoped_to_the_authenticated_caller() {
+    let world = two_channels().await;
+    let hub = &world.fixture.hub;
+    let status = CloudStatusTool::new(world.tool.link.clone());
+    let other = lock(&hub.registry)
+        .find(world.other_coordinator)
+        .unwrap()
+        .code
+        .clone()
+        .unwrap();
+    let mut ctx = ToolContext::new(
+        Sandbox::new(world.sandbox.path()).unwrap(),
+        ToolConfig::default(),
+    );
+    let mut asks = hub.coordinated.machines.take_asks().unwrap();
+    for (caller, target) in [
+        (None, "self".to_string()),
+        (Some(world.member), "self".to_string()),
+        (Some(world.coordinator), other),
+        (Some(world.coordinator), hex(world.stranger)),
+    ] {
+        ctx.caller_agent_id = caller;
+        let call = status.execute(&ctx, json!({"agent":target}));
+        let result = tokio::time::timeout(Duration::from_secs(3), call)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!result.ok);
+    }
+    assert!(
+        asks.try_recv().is_err(),
+        "no out-of-scope machine was queried"
+    );
+}
+
+#[tokio::test]
 async fn a_coordinator_acts_only_on_members_of_its_own_channel() {
     let world = two_channels().await;
     let mut asks = world.fixture.hub.coordinated.machines.take_asks().unwrap();

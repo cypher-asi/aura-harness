@@ -441,7 +441,7 @@ fn write_own_checkout(out: &mut String, registry: &AgentRegistry, agent_id: Agen
         "Your checkout: {}. It is your own git worktree of the project's repository, on a branch \
          of your own, and your file, command and git tools run there: read any path a brief gives \
          inside the project there. Leave the project folder itself alone; it is the user's shared \
-         checkout. Ship with `git_ship` from your checkout: the merge queue lands it.",
+         checkout. Use `git_ship` from your checkout to request a merge.",
         folder.display()
     );
 }

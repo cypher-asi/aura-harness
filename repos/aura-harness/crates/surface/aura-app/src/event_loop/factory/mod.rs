@@ -57,7 +57,8 @@ branch; never reuse an earlier task's branch.
 - When the work is done, call `git_ship`: it commits every change, pulls the merge queue's target \
 branch (the channel's target branch, set in its channel settings, else the repo's committed \
 `.aura/merge-queue.toml`, else origin's default branch) into your \
-branch, pushes your branch and puts it in the merge queue. The queue opens or updates the \
+branch, pushes your branch and requests queue admission. Report it queued only after the hub \
+confirms an entry ID and merged only after landing. The queue opens or updates the \
 branch's PR, tests it merged with the target and merges it, one at a time. Never push the \
 target and never merge a PR yourself. If it fails, the PR stays open with a comment and you are \
 told why: fix it on the same branch and ship again.

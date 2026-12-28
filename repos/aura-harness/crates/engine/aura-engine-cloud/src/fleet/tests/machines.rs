@@ -69,6 +69,41 @@ async fn idle_machines_hibernate_and_busy_ones_do_not() {
 }
 
 #[tokio::test]
+async fn model_selection_holds_off_idle_sleep_without_masking_a_needed_wake() {
+    let (fleet, fake, _) = fleet(Duration::from_secs(30));
+    let view = fleet
+        .provision(request("aa", MachineOrigin::Fresh))
+        .await
+        .unwrap();
+    let age = || {
+        fleet.machines.lock().get_mut("aa").unwrap().idle_since =
+            std::time::Instant::now() - Duration::from_secs(31);
+    };
+    age();
+    let due = fleet.idle_machines().pop().unwrap();
+    let hold = fleet.hold_for_model(&view).await.unwrap();
+    assert!(!fleet.sleep_idle(&due).await);
+    drop(hold);
+    assert!(fleet.idle_machines().is_empty());
+    age();
+    assert!(fleet.sleep_idle(&due).await);
+
+    // The model request saw Ready before the idle request won the gate.
+    let hold = fleet.hold_for_model(&view).await.unwrap();
+    assert_eq!(fleet.view("aa").unwrap().state, VmState::Hibernated);
+    fleet.wake_for_model(&view).await.unwrap();
+    assert_eq!(
+        fake.machine(&view.machine.name).unwrap().status,
+        MachineStatus::Running
+    );
+    age();
+    assert!(!fleet.sleep_idle(&due).await);
+    drop(hold);
+    assert_eq!(fleet.view("aa").unwrap().busy, 0);
+    assert!(fleet.idle_machines().is_empty());
+}
+
+#[tokio::test]
 async fn a_listed_machine_that_gets_work_stays_awake() {
     let (fleet, fake, _) = fleet(Duration::from_millis(1));
     fleet
