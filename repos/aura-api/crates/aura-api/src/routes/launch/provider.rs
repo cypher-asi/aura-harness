@@ -29,13 +29,26 @@ pub(super) struct BoxdProvider {
 }
 
 /// How a boxd call failed, by kind only.
-pub(super) const fn fault(error: &BoxdError) -> Fault {
+pub(super) fn fault(error: &BoxdError) -> Fault {
     match error {
         BoxdError::PermissionDenied { .. } => Fault::Refused(ProviderStatus::PermissionDenied),
         BoxdError::NotFound { .. } => Fault::Refused(ProviderStatus::NotFound),
         BoxdError::AlreadyExists { .. } => Fault::Refused(ProviderStatus::AlreadyExists),
         BoxdError::Unavailable { .. } => Fault::Unreachable,
-        _ => Fault::Refused(ProviderStatus::Other),
+        // The adapter retains "Code: detail" or just "Code". Match the
+        // complete code only. Never pass a message or a local validation
+        // error through as a provider status.
+        BoxdError::Failed { why, .. } => {
+            let code = why.split_once(": ").map_or(why.as_str(), |(code, _)| code);
+            Fault::Refused(match code {
+                "FailedPrecondition" => ProviderStatus::FailedPrecondition,
+                "Unauthenticated" => ProviderStatus::Unauthenticated,
+                "InvalidArgument" => ProviderStatus::InvalidArgument,
+                "ResourceExhausted" => ProviderStatus::ResourceExhausted,
+                "Internal" => ProviderStatus::Internal,
+                _ => ProviderStatus::Other,
+            })
+        }
     }
 }
 
@@ -311,5 +324,36 @@ impl Provider for BoxdProvider {
                 })?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_survives_without_provider_detail_or_guessing_from_text() {
+        for (why, expected) in [
+            (
+                "FailedPrecondition: private",
+                ProviderStatus::FailedPrecondition,
+            ),
+            ("InvalidArgument", ProviderStatus::InvalidArgument),
+            ("Unauthenticated: private", ProviderStatus::Unauthenticated),
+            (
+                "ResourceExhausted: private",
+                ProviderStatus::ResourceExhausted,
+            ),
+            ("Internal: private", ProviderStatus::Internal),
+            ("invalid allocation identity", ProviderStatus::Other),
+            ("Unknown: FailedPrecondition", ProviderStatus::Other),
+            ("FailedPreconditionExtra: private", ProviderStatus::Other),
+        ] {
+            let error = BoxdError::Failed {
+                op: "CreateVm",
+                why: why.into(),
+            };
+            assert!(matches!(fault(&error), Fault::Refused(actual) if actual == expected));
+        }
     }
 }

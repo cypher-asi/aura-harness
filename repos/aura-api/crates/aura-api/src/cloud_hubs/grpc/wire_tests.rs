@@ -138,3 +138,19 @@ fn statuses_map_to_errors_without_metadata() {
     );
     assert_eq!(label_selector(&[("a", "b")]), vec!["a=b".to_string()]);
 }
+
+#[test]
+fn create_refusals_use_only_fixed_operator_categories() {
+    for (message, expected) in [
+        ("Insufficient CREDITS for org [redacted]", "credits"),
+        ("Payment method required", "payment_method"),
+        ("machine limit reached", "limit"),
+        ("snapshot not ready", "image"),
+        ("No capacity in location", "infrastructure"),
+        ("spec not supported", "configuration"),
+        ("", "empty"),
+        ("unfamiliar value", "unclassified"),
+    ] {
+        assert_eq!(create_category(message), expected);
+    }
+}

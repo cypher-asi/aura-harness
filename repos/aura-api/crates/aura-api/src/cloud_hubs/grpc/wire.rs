@@ -266,9 +266,115 @@ pub(super) fn exec_chunks(
     chunks
 }
 
+// Operations staff can distinguish a blocked account from a rejected
+// VM specification. Only fixed category names go to the server log.
+// This classification never changes permissions, retries or cleanup.
+const CREATE_HINTS: &[(&str, &[&str])] = &[
+    (
+        "credits",
+        &[
+            "credit balance",
+            "insufficient credit",
+            "out of credits",
+            "funds",
+            "top up",
+            "top-up",
+            "no credit",
+            "low balance",
+        ],
+    ),
+    (
+        "payment_method",
+        &["payment method", "credit card", "debit card"],
+    ),
+    (
+        "billing",
+        &[
+            "payment",
+            "charge",
+            "billing",
+            "subscription",
+            "past due",
+            "invoice",
+            "balance",
+            "credit",
+            "spending",
+        ],
+    ),
+    (
+        "limit",
+        &["machine limit", "vm limit", "max_vms", "too many", "quota"],
+    ),
+    ("image", &["snapshot", "base image", "capture"]),
+    (
+        "credential",
+        &["secret", "api key", "permission", "member key", "token"],
+    ),
+    (
+        "isolation",
+        &["isolat", "shared", "network", "egress", "private"],
+    ),
+    (
+        "infrastructure",
+        &[
+            "capacity",
+            "region",
+            "host",
+            "available",
+            "space",
+            "resource",
+        ],
+    ),
+    (
+        "account_status",
+        &[
+            "suspend",
+            "disable",
+            "restrict",
+            "block",
+            "verification",
+            "verify",
+        ],
+    ),
+    (
+        "organization",
+        &["organization", "organisation", "org ", "account", "owner"],
+    ),
+    (
+        "configuration",
+        &[
+            "version",
+            "size",
+            "spec",
+            "vcpu",
+            "memory",
+            "name",
+            "delete_after",
+        ],
+    ),
+];
+
+fn create_category(message: &str) -> &'static str {
+    let lower = message.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return "empty";
+    }
+    CREATE_HINTS
+        .iter()
+        .find(|(_, terms)| terms.iter().any(|term| lower.contains(term)))
+        .map_or("unclassified", |(category, _)| *category)
+}
+
 /// Never keep metadata, or a `SetVar` message that could echo its value.
 pub(super) fn status_error(op: &'static str, status: &tonic::Status) -> BoxdError {
     use tonic::Code;
+    if op == "CreateVm" {
+        tracing::warn!(
+            status = ?status.code(),
+            category = create_category(status.message()),
+            "Boxd allocation refused"
+        );
+    }
     let why = || {
         if op == "SetVar" {
             return format!("{:?}", status.code());
