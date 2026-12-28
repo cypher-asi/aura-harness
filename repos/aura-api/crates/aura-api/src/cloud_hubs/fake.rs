@@ -22,6 +22,8 @@ type GuestExec = dyn Fn(&str, &[u8], Duration) -> ExecOut + Send + Sync;
 /// What the fake holds, shared by every key's view of it.
 #[derive(Default)]
 pub struct FakeState {
+    /// Whether the organization's creation region is at its limit.
+    pub machine_limit_reached: Option<bool>,
     /// Substitute only guest execution, keeping the provider checks and call trace.
     #[cfg(test)]
     pub(crate) guest_exec: Option<Arc<GuestExec>>,
@@ -175,6 +177,10 @@ impl FakeBoxd {
 
 #[async_trait]
 impl Boxd for FakeBoxd {
+    async fn machine_limit_reached(&self) -> Option<bool> {
+        self.state().machine_limit_reached
+    }
+
     async fn get(&self, name: &str) -> Result<Option<Vm>, BoxdError> {
         self.call("GetVm", name)?;
         let state = self.state();

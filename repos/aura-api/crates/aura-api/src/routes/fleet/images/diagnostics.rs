@@ -13,6 +13,33 @@ pub(super) struct Failure {
 }
 
 impl Failure {
+    // A failed precondition is not proof the organization is full.
+    // Only after a refused staging create, check the provider's own
+    // counter in the same region. Never publish customer inventory,
+    // change a limit, destroy a machine or repeat a create here.
+    pub(super) async fn allocation(boxd: &dyn super::Boxd, error: BoxdError) -> Self {
+        let (op, reason) = classify(&error);
+        let stage = match op {
+            "ListOrgs" => "inventory",
+            "GetVm" => "readback",
+            _ => "allocate",
+        };
+        if op == "CreateVm" && matches!(reason, "precondition" | "capacity") {
+            let limit = tokio::time::timeout(
+                std::time::Duration::from_secs(4),
+                boxd.machine_limit_reached(),
+            )
+            .await
+            .ok()
+            .flatten();
+            tracing::warn!(op, reason, ?limit, "image staging create refused");
+            if limit == Some(true) {
+                return Self::new("inventory", "capacity", Error::NoRelease);
+            }
+        }
+        Self::provider(stage)(error)
+    }
+
     pub(super) fn new(stage: &'static str, reason: &'static str, error: Error) -> Self {
         Self {
             stage,

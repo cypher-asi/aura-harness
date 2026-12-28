@@ -277,6 +277,12 @@ pub trait Boxd: Send + Sync {
     /// Create `vm`, isolated and private, and say what boxd made.
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError>;
 
+    /// Is the configured organization's machine limit reached at the
+    /// create endpoint? Absence is unknown, never permission to allocate.
+    async fn machine_limit_reached(&self) -> Option<bool> {
+        None
+    }
+
     /// Allocate a clean, timed publisher scratch machine or restore a build.
     async fn build_machine(
         &self,

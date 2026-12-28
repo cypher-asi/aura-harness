@@ -138,6 +138,23 @@ fn snapshot_ready(pin: &Capture, info: &proto::SnapshotInfo) -> Result<bool, Box
 
 #[async_trait]
 impl Boxd for GrpcBoxd {
+    async fn machine_limit_reached(&self) -> Option<bool> {
+        let request = proto::GetOrgMachineLimitRequest {
+            org_id: self.org().await.ok()?,
+        };
+        let reply = self
+            .unary(
+                "GetOrgMachineLimit",
+                &self.home(),
+                request,
+                Duration::from_secs(3),
+                |mut c, r| async move { c.get_org_machine_limit(r).await },
+            )
+            .await
+            .ok()?;
+        (reply.max_vms > 0).then_some(reply.vm_count >= reply.max_vms)
+    }
+
     async fn get(&self, name: &str) -> Result<Option<Vm>, BoxdError> {
         Ok(self.get_raw(name, CALL_TIMEOUT).await?.map(wire::vm_from))
     }

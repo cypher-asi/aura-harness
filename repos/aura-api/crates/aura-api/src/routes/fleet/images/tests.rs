@@ -260,3 +260,32 @@ async fn publisher_reports_only_safe_categories_and_preserves_retry_status() {
         assert!(!json.to_string().contains("private-detail"));
     }
 }
+
+#[tokio::test]
+async fn report_a_full_inventory_only_when_confirmed_for_a_refused_create() {
+    use crate::cloud_hubs::BoxdError;
+    for (op, limit, stage, reason) in [
+        ("CreateVm", Some(true), "inventory", "capacity"),
+        ("CreateVm", Some(false), "allocate", "precondition"),
+        ("CreateVm", None, "allocate", "precondition"),
+        ("GetVm", Some(true), "readback", "precondition"),
+        ("ListOrgs", Some(true), "inventory", "precondition"),
+    ] {
+        let boxd = FakeBoxd::new();
+        boxd.state().machine_limit_reached = limit;
+        boxd.fail_next(
+            "BuildMachine",
+            BoxdError::Failed {
+                op,
+                why: "FailedPrecondition: provider-only detail".into(),
+            },
+        );
+        let response = image().stage(&boxd).await.err().unwrap().into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()["x-aura-image-stage"], stage);
+        assert_eq!(response.headers()["x-aura-image-reason"], reason);
+        assert!(!format!("{:?}", response.headers()).contains("provider-only"));
+        assert_eq!(boxd.calls().len(), 1);
+        assert!(boxd.state().captures.is_empty());
+    }
+}

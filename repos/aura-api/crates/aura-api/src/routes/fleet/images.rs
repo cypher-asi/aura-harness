@@ -308,10 +308,10 @@ impl Image {
             size: "2x8".into(),
             labels: Default::default(),
         };
-        let (vm, instance) = boxd
-            .build_machine(&slot, None)
-            .await
-            .map_err(Failure::provider("allocate"))?;
+        let (vm, instance) = match boxd.build_machine(&slot, None).await {
+            Ok(made) => made,
+            Err(error) => return Err(Failure::allocation(boxd, error).await),
+        };
         verify(&vm, &slot).map_err(|e| Failure::new("allocate", "mismatch", e))?;
         for _ in 0..10 {
             let (current, id) = boxd
