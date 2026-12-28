@@ -1,6 +1,7 @@
 //! Only the main CI job can publish. Keep its token out of Boxd; the
 //! temporary public artifact is untrusted until its signed digest matches.
 //! Pending captures are resumable across short-lived Vercel invocations.
+mod diagnostics;
 mod oidc;
 
 use super::{configured, private, verify, AppState, Error, NewHubVm, VmStatus};
@@ -12,6 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use diagnostics::Failure;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
@@ -163,77 +165,69 @@ pub(in crate::routes) async fn publish(
     oidc::verify(&headers, &image)
         .await
         .inspect_err(|_| tracing::warn!("image publication: identity refused"))?;
-    let store = state.uploads.as_deref().ok_or(Error::NoRelease)?;
-    let boxd = configured(&state)?.boxd.as_ref();
+    // No diagnostic headers on malformed input or failed authentication.
+    Ok(register(&state, &image, &head)
+        .await
+        .unwrap_or_else(IntoResponse::into_response))
+}
+
+async fn register(state: &AppState, image: &Image, head: &Head) -> Result<Response, Failure> {
+    let store = state
+        .uploads
+        .as_deref()
+        .ok_or_else(|| Failure::new("uploads", "unconfigured", Error::NoRelease))?;
+    let boxd = configured(state)
+        .map_err(|e| Failure::new("cloud", "unconfigured", e))?
+        .boxd
+        .as_ref();
     // CI serializes promotions; a late rerun cannot move main backwards.
-    if let Some((_, old)) = current_head(store).await? {
+    if let Some((_, old)) = current_head(store)
+        .await
+        .map_err(Failure::storage("head_read"))?
+    {
         if (old.run, old.attempt) > (head.run, head.attempt) {
-            return Err(Error::Fleet);
+            return Err(Failure::new("head_order", "superseded", Error::Fleet));
         }
     }
     let Some(receipt) = image.promote(store, boxd).await? else {
         return Ok(StatusCode::ACCEPTED.into_response());
     };
-    if !image.matches(&receipt)
-        || !boxd
-            .ready(&receipt.snapshot)
-            .await
-            .map_err(|_| Error::NoRelease)?
-    {
-        return Err(Error::NoRelease);
+    if !image.matches(&receipt) {
+        return Err(Failure::new("receipt", "mismatch", Error::NoRelease));
     }
-    write(store, &CURRENT.main(), &head, Overwrite::Allowed).await?;
+    if !boxd
+        .ready(&receipt.snapshot)
+        .await
+        .map_err(Failure::snapshot("snapshot_ready"))?
+    {
+        return Err(Failure::new(
+            "snapshot_ready",
+            "unavailable",
+            Error::NoRelease,
+        ));
+    }
+    write(store, &CURRENT.main(), head, Overwrite::Allowed)
+        .await
+        .map_err(Failure::storage("head_write"))?;
     Ok(private(
         &json!({"build":receipt.build,"commit":receipt.commit,"sha256":receipt.sha256}),
     ))
 }
 
-// Classify provider failures without logging provider output, which can
-// include sensitive configuration. Keep HTTP responses deliberately opaque.
-fn stage_error(error: crate::cloud_hubs::BoxdError) -> Error {
-    use crate::cloud_hubs::BoxdError;
-    let (op, reason) = match error {
-        BoxdError::PermissionDenied { op } => (op, "permission"),
-        BoxdError::AlreadyExists { op } => (op, "occupied"),
-        BoxdError::NotFound { op } => (op, "missing"),
-        BoxdError::Unavailable { op, .. } => (op, "unavailable"),
-        BoxdError::Failed { op, why } => {
-            let reason = if why.contains("did not confirm a private machine") {
-                "receipt"
-            } else if why.contains("quota") || why.contains("ResourceExhausted") {
-                "capacity"
-            } else if why.contains("InvalidArgument") {
-                "invalid"
-            } else if why.contains("Unauthenticated") {
-                "authentication"
-            } else if why.contains("FailedPrecondition") {
-                "precondition"
-            } else {
-                "failed"
-            };
-            (op, reason)
-        }
-    };
-    tracing::warn!(op, reason, "image staging provider refused");
-    // Retrying an unsafe receipt just creates and destroys another machine.
-    if reason == "receipt" {
-        Error::Fleet
-    } else {
-        Error::NoRelease
-    }
-}
-
 // CI serializes publication. On rerun, check the previous attempt's
 // bounded lifetime instead of spending another slot or adopting an orphan.
-async fn check_prior_staging(boxd: &dyn Boxd) -> Result<(), Error> {
-    let machines = boxd.list(&[]).await.map_err(stage_error)?;
+async fn check_prior_staging(boxd: &dyn Boxd) -> Result<(), Failure> {
+    let machines = boxd
+        .list(&[])
+        .await
+        .map_err(Failure::provider("inventory"))?;
     let remaining = machines
         .iter()
         .filter(|vm| vm.name.starts_with("aura-image-"))
         .count();
     tracing::info!(remaining, "image staging inventory before rerun");
     if remaining != 0 {
-        return Err(Error::Fleet);
+        return Err(Failure::new("inventory", "occupied", Error::Fleet));
     }
     Ok(())
 }
@@ -260,13 +254,19 @@ impl Image {
         &self,
         store: &BlobStore,
         boxd: &dyn Boxd,
-    ) -> Result<Option<BuildSnapshot>, Error> {
+    ) -> Result<Option<BuildSnapshot>, Failure> {
         let path = CURRENT.receipt(&self.sha256);
-        if let Some(receipt) = read(store, &path).await? {
+        if let Some(receipt) = read(store, &path)
+            .await
+            .map_err(Failure::storage("receipt_read"))?
+        {
             return Ok(Some(receipt));
         }
         let pending = CURRENT.pending(self);
-        let Some(job) = read::<Pending>(store, &pending).await? else {
+        let Some(job) = read::<Pending>(store, &pending)
+            .await
+            .map_err(Failure::storage("pending_read"))?
+        else {
             if self.attempt != "1" {
                 check_prior_staging(boxd).await?;
             }
@@ -274,20 +274,24 @@ impl Image {
                 .stage(boxd)
                 .await
                 .inspect_err(|_| tracing::warn!("image publication: staging failed"))?;
-            write(store, &pending, &job, Overwrite::Never).await?;
+            write(store, &pending, &job, Overwrite::Never)
+                .await
+                .map_err(Failure::storage("pending_write"))?;
             return Ok(None);
         };
         if !self.matches(&job.receipt) {
-            return Err(Error::Fleet);
+            return Err(Failure::new("pending", "mismatch", Error::Fleet));
         }
         if !boxd
             .ready(&job.receipt.snapshot)
             .await
-            .map_err(|_| Error::NoRelease)?
+            .map_err(Failure::snapshot("capture_ready"))?
         {
             return Ok(None);
         }
-        write(store, &path, &job.receipt, Overwrite::Never).await?;
+        write(store, &path, &job.receipt, Overwrite::Never)
+            .await
+            .map_err(Failure::storage("receipt_write"))?;
         // A lost response or failed deletion is also covered by the provider timer.
         if boxd.destroy(&job.instance).await.is_err() {
             tracing::warn!("image staging cleanup deferred to timer");
@@ -295,7 +299,7 @@ impl Image {
         Ok(Some(job.receipt))
     }
 
-    async fn stage(&self, boxd: &dyn Boxd) -> Result<Pending, Error> {
+    async fn stage(&self, boxd: &dyn Boxd) -> Result<Pending, Failure> {
         // A retry before the pending record is durable must not allocate a
         // second machine. Never adopt an existing allocation, even on a retry.
         let name = format!("aura-image-{}-{}", self.run_id, self.attempt);
@@ -304,24 +308,33 @@ impl Image {
             size: "2x8".into(),
             labels: Default::default(),
         };
-        let (vm, instance) = boxd.build_machine(&slot, None).await.map_err(stage_error)?;
-        verify(&vm, &slot)?;
+        let (vm, instance) = boxd
+            .build_machine(&slot, None)
+            .await
+            .map_err(Failure::provider("allocate"))?;
+        verify(&vm, &slot).map_err(|e| Failure::new("allocate", "mismatch", e))?;
         for _ in 0..10 {
-            let (current, id) = boxd.runner_instance(&name).await.map_err(stage_error)?;
-            verify(&current, &slot)?;
+            let (current, id) = boxd
+                .runner_instance(&name)
+                .await
+                .map_err(Failure::provider("readback"))?;
+            verify(&current, &slot).map_err(|e| Failure::new("readback", "mismatch", e))?;
             if id != instance {
-                return Err(Error::Fleet);
+                return Err(Failure::new("readback", "mismatch", Error::Fleet));
             }
             if current.status == VmStatus::Running {
                 let out = boxd
                     .exec(&id, &self.install(), None, Duration::from_secs(28))
                     .await
-                    .map_err(stage_error)?;
+                    .map_err(Failure::provider("install"))?;
                 if !out.success() {
                     tracing::warn!(exit = out.exit_code, "image install refused");
-                    return Err(Error::NoRelease);
+                    return Err(Failure::new("install", "failed", Error::NoRelease));
                 }
-                let snapshot = boxd.capture(&id, &name).await.map_err(stage_error)?;
+                let snapshot = boxd
+                    .capture(&id, &name)
+                    .await
+                    .map_err(Failure::provider("capture"))?;
                 let receipt = BuildSnapshot {
                     build: self.build.clone(),
                     commit: self.commit.clone(),
@@ -333,7 +346,7 @@ impl Image {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
         tracing::warn!("image staging instance did not start");
-        Err(Error::NoRelease)
+        Err(Failure::new("startup", "timeout", Error::NoRelease))
     }
 
     fn install(&self) -> String {

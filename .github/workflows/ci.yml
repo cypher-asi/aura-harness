@@ -386,17 +386,47 @@ jobs:
           payload=$(jq -nc --arg commit "$GITHUB_SHA" --arg build "$BUILD" \
             --arg sha256 "$SHA256" --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             '{ $commit, $build, $sha256, $run_id, $attempt }')
+          reply=$(mktemp)
+          trap 'rm -f -- "$reply"' EXIT
           retries=0
           while true; do
             token=$(curl -fsS --max-time 20 --get "$ACTIONS_ID_TOKEN_REQUEST_URL" \
               -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
               --data-urlencode "audience=aura-image:$BUILD:$SHA256" | jq -er '.value')
             echo "::add-mask::$token"
-            status=$(curl -sS --max-time 59 -o /dev/null -w '%{http_code}' \
+            : > "$reply"
+            result=$(curl -sS --max-time 59 --max-filesize 65536 -o "$reply" \
+              -w '%{http_code}|%header{x-aura-image-stage}|%header{x-aura-image-reason}' \
               -H "Authorization: Bearer $token" --json "$payload" https://api.aura.ai/v1/cloud/images)
+            IFS='|' read -r status stage reason <<< "$result"
+            [[ "$status" =~ ^[0-9]{3}$ ]] || exit 1
             echo "Image registration: HTTP $status"
+            if [[ "$status" != 200 && "$status" != 202 ]]; then
+              # Never print arbitrary response headers, bodies or provider text.
+              case "$stage" in
+                uploads|cloud|head_read|head_order|head_write|receipt|receipt_read|receipt_write|\
+                pending|pending_read|pending_write|inventory|allocate|readback|startup|install|\
+                capture|capture_ready|snapshot_ready) ;;
+                *) stage=unknown ;;
+              esac
+              case "$reason" in
+                storage|unconfigured|superseded|mismatch|occupied|failed|timeout|permission|missing|\
+                unavailable|receipt|capacity|invalid|authentication|precondition) ;;
+                *) reason=unknown ;;
+              esac
+              echo "Image registration failed at $stage ($reason)"
+            fi
             case "$status" in
-              200) break ;;
+              200)
+                if ! jq -es --argjson expected "$payload" '
+                  length == 1 and .[0].commit == $expected.commit and
+                  .[0].build == $expected.build and .[0].sha256 == $expected.sha256
+                ' "$reply" >/dev/null 2>&1; then
+                  echo "::error::Image registration receipt did not match this build."
+                  exit 1
+                fi
+                echo "Verified image $BUILD for commit $GITHUB_SHA"
+                break ;;
               202) ;;
               408|5??) (( retries < 3 )) || exit 1; retries=$((retries + 1)) ;;
               *) exit 1 ;;

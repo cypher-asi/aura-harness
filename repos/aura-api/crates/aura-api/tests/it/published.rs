@@ -51,3 +51,29 @@ pub fn publish_main(blob: &FakeBlob, boxd: &FakeBoxd) {
 pub fn unpublish(blob: &FakeBlob) {
     blob.kept.lock().unwrap().objects.clear();
 }
+
+#[tokio::test]
+async fn unsigned_publisher_cannot_discover_staging_configuration() {
+    use crate::support::{app, identity_at};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    // No uploads or cloud configured. A signed publisher could distinguish
+    // those states. An unsigned caller cannot even reach that check.
+    let router = app(identity_at("https://example.invalid"), Default::default());
+    let body = json!({
+        "commit": "a".repeat(40), "build": "b".repeat(16),
+        "sha256": "c".repeat(64), "run_id": "22", "attempt": "1"
+    });
+    let request = Request::post("/v1/cloud/images")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!response.headers().contains_key("x-aura-image-stage"));
+    assert!(!response.headers().contains_key("x-aura-image-reason"));
+}
