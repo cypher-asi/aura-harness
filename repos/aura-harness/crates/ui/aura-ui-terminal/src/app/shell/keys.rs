@@ -89,6 +89,7 @@ impl App {
             }
             KeyCode::Left | KeyCode::Char('h') => self.work_shell_row(row, Step::Back),
             KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('q') => {
+                self.account.pending_unlink = None;
                 self.set_shell_focus(ScreenFocus::List);
             }
             _ => {}

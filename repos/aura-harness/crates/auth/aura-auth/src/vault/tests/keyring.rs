@@ -7,6 +7,93 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+#[test]
+#[ignore = "writes and removes a disposable Windows Credential Manager entry"]
+fn remove_plan_from_windows_credential_manager() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = format!("unlink-test-{}", uuid::Uuid::new_v4());
+    let user = format!("chatgpt:{id}");
+    let plan = link(&id, Owner::Local, ProviderKind::Chatgpt);
+    let keyring = Keyring::system();
+    assert!(keyring.read(&user).unwrap().is_none());
+    let vault = Vault::with_keyring(dir.path(), keyring.clone());
+    vault.put_link(&plan, &tokens("synthetic")).unwrap();
+    let saved = keyring.read(&user);
+    let removed = vault.remove_link(&plan);
+    let after = keyring.read(&user);
+    // Clean up the test entry even if the code under test missed it.
+    keyring.delete(&user).unwrap();
+    assert!(saved.unwrap().is_some());
+    removed.unwrap();
+    assert!(after.unwrap().is_none());
+}
+
+#[test]
+fn removing_a_plan_clears_every_local_copy_and_preserves_the_other_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keyring, fake) = FakeKeyring::spawn(Duration::from_secs(5));
+    let vault = Vault::with_keyring(dir.path(), keyring.clone());
+    let plan = link("one", Owner::Local, ProviderKind::Chatgpt);
+    let other = account("two", Owner::Local, ProviderKind::Chatgpt, "second");
+    vault.put_link(&plan, &tokens("original")).unwrap();
+    vault.put_link(&other, &tokens("other")).unwrap();
+    fake.lock_keyring();
+    vault.save_tokens(&plan, &tokens("newer")).unwrap();
+    crate::vault::unlock(&keyring).unwrap();
+    let secrets = dir.path().join("auth/secrets");
+    let file = secrets.join("one.json");
+    assert!(file.exists() && fake.entry("chatgpt:one").is_some());
+    for name in ["one.json.tmp", "one.json.sealing", "one.json.sealing.tmp"] {
+        std::fs::copy(&file, secrets.join(name)).unwrap();
+    }
+    vault.remove_link(&plan).unwrap();
+    assert!(vault.tokens(&plan).is_none());
+    assert!(fake.entry("chatgpt:one").is_none());
+    assert!(secrets.read_dir().unwrap().next().is_none());
+    let reopened = Vault::with_keyring(dir.path(), keyring);
+    assert!(reopened.link_by_id(&Owner::Local, "one").is_none());
+    assert_eq!(reopened.tokens(&other).unwrap().access_token, "other");
+}
+
+#[test]
+fn a_locked_keyring_leaves_removal_retryable_even_after_file_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keyring, fake) = FakeKeyring::spawn(Duration::from_secs(5));
+    let vault = Vault::with_keyring(dir.path(), keyring.clone());
+    let plan = link("one", Owner::Local, ProviderKind::Claude);
+    vault.put_link(&plan, &tokens("original")).unwrap();
+    fake.lock_keyring();
+    vault.save_tokens(&plan, &tokens("fallback")).unwrap();
+    assert!(vault.remove_link(&plan).unwrap_err().is_keyring_locked());
+    assert!(vault.link_by_id(&Owner::Local, "one").is_some());
+    assert!(!dir.path().join("auth/secrets/one.json").exists());
+    assert!(fake.entry("claude:one").is_some());
+    crate::vault::unlock(&keyring).unwrap();
+    vault.remove_link(&plan).unwrap();
+    assert!(fake.entry("claude:one").is_none());
+    assert!(vault.links_for(&Owner::Local).is_empty());
+}
+
+#[test]
+fn a_staged_file_error_does_not_report_success_or_skip_the_other_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = Vault::files_at(dir.path());
+    let plan = link("one", Owner::Local, ProviderKind::OpenRouter);
+    vault.put_link(&plan, &tokens("key")).unwrap();
+    let secrets = dir.path().join("auth/secrets");
+    let blocked = secrets.join("one.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+    std::fs::write(secrets.join("one.json.sealing"), "staged").unwrap();
+    assert!(vault.remove_link(&plan).is_err());
+    assert!(vault.link_by_id(&Owner::Local, "one").is_some());
+    assert!(!secrets.join("one.json").exists());
+    assert!(!secrets.join("one.json.sealing").exists());
+    std::fs::remove_dir(blocked).unwrap();
+    vault.remove_link(&plan).unwrap();
+    assert!(vault.links_for(&Owner::Local).is_empty());
+}
+
 /// With one worker thread, the heartbeat can only keep beating while the
 /// read waits if the wait gave that worker up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]

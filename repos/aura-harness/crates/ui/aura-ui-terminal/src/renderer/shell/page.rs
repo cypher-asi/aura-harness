@@ -44,6 +44,9 @@ const fn tone_dot(tone: Value) -> Option<StatusDot> {
 
 /// Row `index` of the page, `row`, as a list row.
 fn list_row(row: &PageRow, index: usize, look: &Look<'_>) -> ListRow {
+    if row.kind == RowKind::Gap {
+        return ListRow::Blank;
+    }
     if row.kind == RowKind::Heading {
         return ListRow::Heading(ListHeading::plain(row.label.as_str()));
     }

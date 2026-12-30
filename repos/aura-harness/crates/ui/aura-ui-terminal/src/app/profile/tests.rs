@@ -61,8 +61,7 @@ fn a_linked_plan_shows_its_details_with_the_token_masked() {
     app.process_command(session(vec![claude("ada@x.com", "abcd")]));
     let rows = plans_page(&app);
     let shown = |label| value_under(&rows, "Claude Max 20x", label);
-    assert_eq!(shown("Provider"), "Claude");
-    assert_eq!(shown("Plan"), "Max 20x");
+    assert_eq!(rows[0].label, "Claude Max 20x");
     assert_eq!(shown("Email"), "ada@x.com");
     assert_eq!(shown("Token"), "••••abcd");
     assert_eq!(shown("Linked"), "2025-06-15 15:06 UTC");
@@ -100,7 +99,7 @@ fn a_plan_linked_before_its_details_were_kept_shows_unknown() {
     };
     app.process_command(session(vec![old]));
     let rows = plans_page(&app);
-    for label in ["Plan", "Email", "Token"] {
+    for label in ["Email", "Token"] {
         assert_eq!(value_under(&rows, "Claude", label), "unknown", "{label}");
     }
     let status = rows.iter().find(|r| r.label == "Status").unwrap();
@@ -110,6 +109,37 @@ fn a_plan_linked_before_its_details_were_kept_shows_unknown() {
         Some(RowAction::LinkPlan("claude")),
         "the status row starts the new sign-in"
     );
+}
+
+#[test]
+fn removal_confirms_only_the_selected_link_and_cancels_on_account_changes() {
+    let (mut app, mut rx) = app_with_agents();
+    let a = claude("alex@example.com", "1234");
+    let b = claude("studio@example.com", "5678");
+    app.process_command(session(vec![a.clone(), b.clone()]));
+    app.switch_shell_app(ShellApp::Profile);
+    app.pick_shell_area(1);
+    let actions = |app: &App| {
+        app.shell_page_rows()
+            .iter()
+            .filter_map(PageRow::action)
+            .collect::<Vec<_>>()
+    };
+    assert!(actions(&app).contains(&RowAction::RemovePlan(1)));
+    app.run_row_action(RowAction::RemovePlan(1), Step::Next);
+    assert!(actions(&app).contains(&RowAction::ConfirmRemovePlan(1)));
+    app.run_row_action(RowAction::RemovePlan(1), Step::Next);
+    assert!(!actions(&app).contains(&RowAction::ConfirmRemovePlan(1)));
+    app.run_row_action(RowAction::RemovePlan(1), Step::Next);
+    app.process_command(session(vec![b.clone(), a]));
+    app.run_row_action(RowAction::ConfirmRemovePlan(1), Step::Next);
+    assert!(rx.try_recv().is_err());
+    app.run_row_action(RowAction::RemovePlan(0), Step::Next);
+    app.run_row_action(RowAction::ConfirmRemovePlan(0), Step::Next);
+    assert!(
+        matches!(rx.try_recv(), Ok(UiEvent::Unlink(target)) if target == format!("claude {}", b.id))
+    );
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]

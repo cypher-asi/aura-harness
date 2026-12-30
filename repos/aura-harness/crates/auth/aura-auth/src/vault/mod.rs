@@ -303,7 +303,7 @@ impl Vault {
     /// Propagates storage failures.
     pub fn clear_tokens(&self, link: &LinkedAccount) -> Result<(), AuthError> {
         self.forget_tokens(link);
-        self.link_slot(link).clear()
+        self.link_slot(link).clear_plan()
     }
 
     // ---- issued client ids -----------------------------------------------

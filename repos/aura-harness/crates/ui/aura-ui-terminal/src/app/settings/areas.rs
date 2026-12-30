@@ -104,6 +104,7 @@ impl App {
             RowAction::AccountDetails,
         ));
         rows.extend(self.phone_link_rows());
+        rows.push(PageRow::gap());
         rows.extend(self.linked_plan_rows());
         rows.extend(self.link_plan_rows());
         rows

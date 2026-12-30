@@ -254,7 +254,24 @@ impl SecretSlot {
         }
     }
 
-    /// Delete the secret from both backends. Succeeds when absent.
+    /// Unlink must keep the account available for retry if any copy remains.
+    /// An unavailable keyring may still contain a previous access token.
+    pub(crate) fn clear_plan(&self) -> Result<(), AuthError> {
+        let keyring_result = match &self.keyring {
+            Some((keyring, user)) => keyring.delete(user).map_err(|error| {
+                let message = format!("removing {}: {error}", Self::entry_name(user));
+                match error {
+                    KeyringError::Locked => AuthError::KeyringLocked(message),
+                    _ => AuthError::CredentialKeyring(message),
+                }
+            }),
+            None => Ok(()),
+        };
+        // Attempt file cleanup even when the OS store is locked.
+        keyring_result.and(self.clear_files())
+    }
+
+    /// Preserve the best-effort keyring behavior of identity sign-out.
     pub(crate) fn clear(&self) -> Result<(), AuthError> {
         if let Some((keyring, user)) = &self.keyring {
             match keyring.delete(user) {
@@ -265,20 +282,27 @@ impl SecretSlot {
                 Err(_) => warn!("Keyring clear failed; clearing the file fallback anyway"),
             }
         }
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => debug!(path = ?self.path, "Credentials file cleared"),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(AuthError::CredentialIo {
-                    path: self.path.clone(),
-                    source: e,
-                })
+        self.clear_files()
+    }
+
+    fn clear_files(&self) -> Result<(), AuthError> {
+        // Both the primary file and a staged migration can leave an atomic
+        // write's temporary file behind after an interrupted save.
+        let staged = staged_path(&self.path);
+        let mut result = Ok(());
+        for path in [
+            self.path.clone(),
+            tmp_path_for(&self.path),
+            tmp_path_for(&staged),
+            staged,
+        ] {
+            if let Err(source) = std::fs::remove_file(&path) {
+                if source.kind() != io::ErrorKind::NotFound && result.is_ok() {
+                    result = Err(AuthError::CredentialIo { path, source });
+                }
             }
         }
-        // Best-effort: nuke any leftover tmp or staged file from a crash.
-        let _ = std::fs::remove_file(tmp_path_for(&self.path));
-        let _ = std::fs::remove_file(staged_path(&self.path));
-        Ok(())
+        result
     }
 }
 
