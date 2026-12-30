@@ -101,6 +101,37 @@ async fn a_seeded_workspace_runs_the_seeded_commits_check_and_says_it_passed() {
 }
 
 #[tokio::test]
+async fn each_seeded_check_gets_a_fresh_directory_removed_even_on_failure() {
+    use crate::git_tool::preship::check_preship_seeded;
+
+    if !git_available() {
+        return;
+    }
+    let check = r#"d="$AURA_SEEDED_CHECK_DIR" && test -d "$d" && test -z "$(ls -A "$d")" && touch "$d/marker" && echo "$d" > seen && test ! -f fail"#;
+    let (dir, _) = seeded_with(check).await;
+    let workspace = dir.path();
+    let timeout = Duration::from_secs(20);
+    let mut previous = None;
+    for fail in [false, true] {
+        if fail {
+            std::fs::write(workspace.join("fail"), b"").unwrap();
+        }
+        let result = check_preship_seeded(workspace, timeout, SHIP_BUDGET).await;
+        if fail {
+            assert!(matches!(result, Err(GitToolError::PreshipFailed { .. })));
+        } else {
+            assert!(result.unwrap().unwrap().contains("passed in"));
+        }
+        let seen = std::fs::read_to_string(workspace.join("seen")).unwrap();
+        let path = Path::new(seen.trim_end());
+        assert!(path.is_absolute());
+        assert!(!path.try_exists().unwrap());
+        assert_ne!(previous.as_deref(), Some(path));
+        previous = Some(path.to_owned());
+    }
+}
+
+#[tokio::test]
 async fn a_failing_check_stops_the_ship_before_the_hub_is_asked() {
     if !git_available() {
         return;

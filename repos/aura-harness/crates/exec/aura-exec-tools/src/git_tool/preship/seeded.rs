@@ -70,9 +70,8 @@ pub(in crate::git_tool) async fn check_preship_seeded(
     let top = PathBuf::from(rev_parse(workspace, "--show-toplevel", timeout).await?);
     let git_dir = rev_parse(workspace, "--absolute-git-dir", timeout).await?;
     let log = Path::new(&git_dir).join(LOG_NAME);
-    let env = [(BASE_ENV.to_string(), seeded.clone())];
     let started = Instant::now();
-    let ran = run_check_on(&top, &command, limit, &log, &env).await;
+    let ran = run_seeded(&top, &command, limit, &log, &seeded).await;
     let secs = started.elapsed().as_secs();
     let at = seeded.get(..7).unwrap_or(&seeded);
     match ran {
@@ -97,6 +96,34 @@ pub(in crate::git_tool) async fn check_preship_seeded(
             Ok(Some(said))
         }
     }
+}
+
+/// A fresh namespace for the two phases of this command only. Never reuse an
+/// inherited path, even when setup fails or an interrupted run left files.
+async fn run_seeded(
+    top: &Path,
+    command: &str,
+    limit: Duration,
+    log: &Path,
+    seeded: &str,
+) -> Result<(), CheckFailure> {
+    let scratch = std::env::temp_dir().join(format!("aura-seeded-{}", uuid::Uuid::new_v4()));
+    let mut builder = tokio::fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    let created = scratch.is_absolute() && builder.create(&scratch).await.is_ok();
+    let dir = scratch.to_str().filter(|_| created).unwrap_or_default();
+    let env = [
+        (BASE_ENV.to_string(), seeded.to_string()),
+        ("AURA_SEEDED_CHECK_DIR".to_string(), dir.to_string()),
+    ];
+    let result = run_check_on(top, command, limit, log, &env).await;
+    if created {
+        if let Err(error) = tokio::fs::remove_dir_all(&scratch).await {
+            warn!(%error, "could not discard seeded check scratch directory");
+        }
+    }
+    result
 }
 
 /// What `git <op> <args>` prints, trimmed; `None` when git ran and

@@ -136,6 +136,55 @@ fn without_rustfmt_the_check_stops_as_the_runners_trouble() {
     assert!(out.contains("rustup component add rustfmt"), "{out}");
 }
 
+// Exercise the real format functions with the actual toolchain, not the
+// queue fixture's stubs (which are rewritten between phases).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_seeded_clean_result_is_single_use_and_only_for_unchanged_inputs() {
+    if !has_rustfmt() || !Path::new("/usr/bin/sha256sum").exists() {
+        return;
+    }
+    let repo = crate_harness(CLEAN);
+    repo.git(&["update-ref", "refs/aura/hub-head", "HEAD"]);
+    let base = repo.head();
+    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.aura/format_inputs.rs");
+    repo.write(
+        ".aura/format_inputs.rs",
+        &fs::read_to_string(helper).unwrap(),
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    let run = |phase: &str, success: bool, hit: bool| {
+        let output = Command::new("bash")
+            .args(["-euc", r#"source <(sed -n '/^misformatted()/,/^# Whether the file-size check/p' ../../.aura/queue-check.sh)
+                check=$1; fmt_files=all; HARNESS_DIR=repos/aura-harness; FMT_LISTED=10; check_format"#, "gate", phase])
+            .env("AURA_SEEDED_CHECK_DIR", scratch.path())
+            .env("AURA_QUEUE_BASE", &base)
+            .env_remove("RUSTFMT")
+            .current_dir(repo.path().join(HARNESS))
+            .output().unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.success(), success, "{output:?}");
+        assert_eq!(log.contains("fmt cache hit"), hit, "{output:?}");
+    };
+    run("build", true, false);
+    run("test", true, true);
+    run("test", true, false);
+    run("build", true, false);
+    fs::write(scratch.path().join("format.clean"), b"corrupt").unwrap();
+    run("test", true, false);
+    run("build", true, false);
+    repo.write("gateway/new.rs", "// sibling input\n");
+    run("test", true, false);
+    run("build", true, false);
+    repo.write("rustfmt.toml", "max_width = 85\n");
+    run("test", true, false);
+    run("build", true, false);
+    repo.write("src/lib.rs", MISFORMATTED);
+    run("test", false, false);
+    run("build", false, false);
+    assert!(!scratch.path().join("format.clean").exists());
+}
+
 /// A case the format check skips: the file an entry changes, the one
 /// variable set, and the cargo calls the check makes.
 struct Skipped {
