@@ -246,3 +246,117 @@ fn channel_notice_keeps_other_folded_events_and_ordinary_messages() {
         .iter()
         .any(|m| m.content() == format!("{HARNESS_LABEL}Job completed.")));
 }
+
+fn burst_posts() -> Vec<ChannelPostView> {
+    [("RUS1068",33,0),("RUS1052",17,269),("RUS1050",15,502)].into_iter().enumerate().map(|(i,(member,suffix,entry))| {
+        let machine = format!("aura-vm-5c3ac764ee1e1a8ab75366b9d9100981-{suffix}");
+        ChannelPostView {
+            seq:i as u64+1, at_ms:1000+100*i as u64,
+            author:crate::events::ChannelPostAuthor::Agent {id: member.into(),code:Some(member.into()),name:member.into()},
+            text:format!("Archived, but recovery of managed machine {machine} is incomplete: machine {machine} can't be reached (node {machine} seal failed: 404 Not Found; its node doesn't answer on the machine either); moving the agent anyway loses the uncommitted work on that machine since its last sleep (the changes saved then are kept), any commits it hasn't pushed, and what it recorded after entry {entry}, the last one copied here. Committed work that was pushed is safe. The cloud placement was retained for recovery. Temporary failures retry automatically. Sign in again if requested."),
+            ..ChannelPostView::default()
+        }
+    }).collect()
+}
+
+fn narrow(cache: &mut ChatLineCache, posts: &[ChannelPostView], expand_all: bool) -> Vec<String> {
+    let groups = GroupState {
+        plans: &HashMap::new(),
+        records: None,
+        open: &HashMap::new(),
+        expand_all,
+        turn_live: false,
+    };
+    cache.update(
+        (&VecDeque::new(), posts),
+        (32, Measure::GRID),
+        &Theme::cyber(),
+        "*",
+        &groups,
+    );
+    cache
+        .blocks()
+        .map(|block| {
+            for line in &block.lines {
+                assert!(line.width() <= 32, "width {}: {}", line.width(), line);
+            }
+            block
+                .lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn archive_burst_grows_in_place_and_replays_with_every_diagnostic() {
+    let posts = burst_posts();
+    let mut cache = ChatLineCache::default();
+    for count in 1..=3 {
+        let rows = narrow(&mut cache, &posts[..count], false);
+        assert_eq!(rows.len(), 1);
+        for word in [
+            "Archived",
+            "incomplete",
+            "unpushed",
+            "retry",
+            "Sign",
+            "Ctrl+O",
+        ] {
+            assert!(rows[0].contains(word), "{rows:?}");
+        }
+        assert!(!rows[0].contains("aura-vm"));
+        if count > 1 {
+            assert!(rows[0].contains("RUS1052"));
+        }
+        assert_eq!(rows[0].contains("RUS1050"), count == 3);
+    }
+    let replay = narrow(&mut ChatLineCache::default(), &posts, false);
+    let raw = narrow(&mut cache, &posts, true);
+    assert_eq!(raw.len(), 3);
+    for (row, post) in raw.iter().zip(&posts) {
+        assert_eq!(
+            row.split_once("Archived,")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .collect::<String>(),
+            post.text
+                .strip_prefix("Archived,")
+                .unwrap()
+                .split_whitespace()
+                .collect::<String>()
+        );
+    }
+    assert_eq!(narrow(&mut cache, &posts, false), replay);
+}
+
+#[test]
+fn archive_bursts_stop_at_messages_replies_other_outcomes_and_time_gaps() {
+    let posts = burst_posts();
+    let chat = timed(MessageRole::Assistant, "Keep this reply")
+        .with_timestamp(chrono::DateTime::from_timestamp_millis(1050).unwrap());
+    let mut view = ChannelView::new(vec![&chat], &posts, false);
+    let shown = view.messages();
+    assert_eq!(shown.len(), 3);
+    assert_eq!(shown[1].content(), chat.content());
+    assert_eq!(shown[2].author(), Some("Recovery"));
+    for change in 0..5 {
+        let mut posts = burst_posts();
+        match change {
+            0 => posts[1].author = crate::events::ChannelPostAuthor::User,
+            1 => posts[1].reply_to = Some(1),
+            2 => posts[1].text = warning(2).text,
+            3 => posts[1].text = "Ordinary post".into(),
+            _ => posts[1].at_ms += 70_000,
+        }
+        let mut view = ChannelView::new(Vec::new(), &posts, false);
+        let shown = view.messages();
+        assert_eq!(shown.len(), 3);
+        if matches!(change, 0 | 1 | 3) {
+            assert_eq!(shown[1].content(), posts[1].text);
+        }
+    }
+}

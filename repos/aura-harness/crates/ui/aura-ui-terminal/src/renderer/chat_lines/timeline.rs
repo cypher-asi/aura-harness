@@ -173,6 +173,10 @@ fn post_message(post: &ChannelPostView, text: &str) -> Message {
     } else {
         author.to_string()
     };
+    labeled_post(post, role, label, text)
+}
+
+fn labeled_post(post: &ChannelPostView, role: MessageRole, label: String, text: &str) -> Message {
     let mut hasher = std::hash::DefaultHasher::new();
     (&label, text, post.at_ms).hash(&mut hasher);
     let at = i64::try_from(post.at_ms)
@@ -192,7 +196,8 @@ fn post_message(post: &ChannelPostView, text: &str) -> Message {
 pub(super) fn interleave_posts<'a>(
     history: Vec<&'a Message>,
     posts: &[ChannelPostView],
-    post_messages: &'a [Message],
+    post_messages: &'a mut [Message],
+    expanded: bool,
 ) -> Vec<&'a Message> {
     if posts.is_empty() {
         return history;
@@ -207,14 +212,25 @@ pub(super) fn interleave_posts<'a>(
         })
         .collect();
     let mut history = history.into_iter();
-    let mut post_messages = post_messages.iter();
-    merge_timeline(&stamps, posts)
-        .into_iter()
-        .filter_map(|item| match item {
-            TimelineItem::Message(_) => history.next(),
-            TimelineItem::Post(_) => post_messages.next(),
-        })
-        .collect()
+    let mut rendered = post_messages.iter_mut();
+    let timeline = merge_timeline(&stamps, posts);
+    let mut shown = Vec::with_capacity(timeline.len());
+    for run in timeline.chunk_by(|a, b| !expanded && channel::same_burst(a, b)) {
+        match run.first() {
+            Some(TimelineItem::Post(first)) => {
+                if let Some(message) = rendered.next() {
+                    if run.len() > 1 {
+                        *message = channel::burst(first, run);
+                        rendered.nth(run.len() - 2);
+                    }
+                    shown.push(&*message);
+                }
+            }
+            Some(TimelineItem::Message(_)) => shown.extend(history.next()),
+            None => {}
+        }
+    }
+    shown
 }
 
 /// Put the footer of a turn's latest reply, `meta`, under its last block
