@@ -34,6 +34,9 @@ pub(crate) struct Account {
     pub(crate) plans: Vec<String>,
     /// Every linked plan with its details, usable or not, in link order
     pub(crate) linked: Vec<LinkedPlanView>,
+    pub(crate) usage: Vec<crate::events::PlanUsageView>,
+    pub(crate) checks: std::collections::HashMap<String, super::subscription::Check>,
+    pub(crate) refresh_rows: Vec<(ratatui::layout::Rect, String)>,
     /// The active agent's current plan
     pub(crate) active_plan: Option<PlanView>,
     /// Model selector state: tab, filter and highlighted row

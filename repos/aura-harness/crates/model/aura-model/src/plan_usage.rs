@@ -259,7 +259,8 @@ fn chatgpt(headers: &HeaderMap, now_unix: u64) -> Vec<PlanUsage> {
 }
 
 /// `300` → `5h`, `10080` → `7d`, `90` → `90m`.
-fn window_name(minutes: u64) -> String {
+#[must_use]
+pub fn window_name(minutes: u64) -> String {
     const DAY: u64 = 24 * 60;
     if minutes.is_multiple_of(DAY) {
         format!("{}d", minutes / DAY)

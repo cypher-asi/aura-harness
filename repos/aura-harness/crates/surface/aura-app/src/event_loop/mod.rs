@@ -54,6 +54,7 @@ pub(crate) mod origin;
 pub(crate) mod os_processes;
 mod pacing;
 pub(crate) mod plan_mode;
+mod plan_usage;
 pub(crate) mod policies;
 mod power_stop;
 pub(crate) mod processes;

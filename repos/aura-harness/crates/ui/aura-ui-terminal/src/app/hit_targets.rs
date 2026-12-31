@@ -21,6 +21,8 @@ pub(crate) enum HoverTarget {
     /// what fills the context above it, which shows while the pointer is
     /// on either.
     ContextRing,
+    /// The current subscription usage and its hover card.
+    PlanRing,
     /// The placement switch at the right end of the footer, before the
     /// context ring.
     PlacementSwitch,

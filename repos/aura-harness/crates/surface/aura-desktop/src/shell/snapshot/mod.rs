@@ -32,6 +32,7 @@ mod panel_projects;
 mod panel_rest;
 mod panels;
 mod plan_badge;
+mod plan_usage;
 mod programmed;
 mod screens;
 mod side_bar_labels;
