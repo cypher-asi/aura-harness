@@ -32,6 +32,8 @@ pub(crate) mod fake;
 mod reply;
 #[cfg(test)]
 mod tests;
+#[cfg(any(windows, test))]
+mod windows_plans;
 mod worker;
 
 // The platform's backend, as `platform::backend`.

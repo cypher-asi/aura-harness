@@ -190,6 +190,7 @@ impl App {
         if self.shell.app == ShellApp::Notes {
             self.leave_notes();
         }
+        self.account.pending_unlink = None;
         self.shell.app = app;
         self.shell.hover = None;
         self.shell.areas.list.clear();

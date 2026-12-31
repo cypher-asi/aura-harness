@@ -180,6 +180,9 @@ impl App {
             } => {
                 self.note_sign_in(user.as_deref(), account.as_ref());
                 self.account.zid = account;
+                if self.account.linked != linked {
+                    self.account.pending_unlink = None;
+                }
                 self.account.linked = linked;
                 self.cmd_set_models(options, current, route, user, plans, thinking);
             }

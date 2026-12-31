@@ -34,6 +34,8 @@ pub(crate) struct Account {
     pub(crate) plans: Vec<String>,
     /// Every linked plan with its details, usable or not, in link order
     pub(crate) linked: Vec<LinkedPlanView>,
+    /// Stable link id awaiting confirmation on the current account page.
+    pub(crate) pending_unlink: Option<String>,
     /// The active agent's current plan
     pub(crate) active_plan: Option<PlanView>,
     /// Model selector state: tab, filter and highlighted row

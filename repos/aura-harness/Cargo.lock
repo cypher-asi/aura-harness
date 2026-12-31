@@ -653,6 +653,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "winsafe",
  "workspace-hack",
 ]
 
@@ -9794,6 +9795,7 @@ dependencies = [
  "windows-sys 0.48.0",
  "windows-sys 0.59.0",
  "windows-sys 0.61.2",
+ "winsafe",
  "x11rb",
  "x11rb-protocol",
  "zerocopy",
