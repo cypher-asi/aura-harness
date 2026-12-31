@@ -8,7 +8,11 @@ use super::{Backend, KeyringError, KEYRING_SERVICE};
 use std::time::Duration;
 
 pub(super) fn backend() -> Box<dyn Backend> {
-    Box::new(NativeBackend)
+    #[cfg(windows)]
+    let backend = super::windows_plans::PlanStore(NativeBackend);
+    #[cfg(not(windows))]
+    let backend = NativeBackend;
+    Box::new(backend)
 }
 
 struct NativeBackend;

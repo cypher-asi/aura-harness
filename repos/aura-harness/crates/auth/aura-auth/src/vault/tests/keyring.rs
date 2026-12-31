@@ -8,6 +8,74 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
+fn assert_no_plan_parts(part: impl Fn(usize, usize) -> ::keyring::Entry) {
+    for bank in 0..2 {
+        for i in 0..32 {
+            assert!(matches!(
+                part(bank, i).get_password(),
+                Err(::keyring::Error::NoEntry)
+            ));
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "writes and removes disposable Windows Credential Manager entries"]
+fn oversized_chatgpt_tokens_in_windows_credential_manager() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = format!("size-test-{}", uuid::Uuid::new_v4());
+    let user = format!("chatgpt:{id}");
+    let plan = link(&id, Owner::Local, ProviderKind::Chatgpt);
+    let keyring = Keyring::system();
+    let vault = Vault::with_keyring(dir.path(), keyring.clone());
+    let mut large = tokens(&"synthetic-".repeat(410));
+    large.id_token = Some("example".repeat(300));
+    let raw = ::keyring::Entry::new("aura", &user).unwrap();
+    assert!(matches!(raw.get_password(), Err(::keyring::Error::NoEntry)));
+    assert!(matches!(
+        raw.set_password(&serde_json::to_string(&large).unwrap()),
+        Err(::keyring::Error::TooLong(_, 2560))
+    ));
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), AuthError> {
+            vault.put_link(&plan, &large)?;
+            let part = |bank, index| {
+                ::keyring::Entry::new("aura", &format!("plan-part:{user}:{bank}:{index}")).unwrap()
+            };
+            assert!(part(0, 0).get_password().is_ok());
+            let reopened = Vault::with_keyring(dir.path(), keyring.clone());
+            let saved = reopened.read_tokens(&plan)?.unwrap();
+            assert_eq!(saved.access_token, large.access_token);
+            assert_eq!(saved.id_token, large.id_token);
+            assert_eq!(saved.refresh_token, large.refresh_token);
+            let refreshed = tokens(&"updated".repeat(420));
+            reopened.save_tokens(&plan, &refreshed)?;
+            assert!(matches!(
+                part(0, 0).get_password(),
+                Err(::keyring::Error::NoEntry)
+            ));
+            assert!(part(1, 0).get_password().is_ok());
+            reopened.forget_tokens(&plan);
+            assert_eq!(
+                reopened.read_tokens(&plan)?.unwrap().access_token,
+                refreshed.access_token
+            );
+            assert!(!dir
+                .path()
+                .join("auth/secrets")
+                .join(format!("{id}.json"))
+                .exists());
+            reopened.remove_link(&plan)?;
+            assert!(matches!(raw.get_password(), Err(::keyring::Error::NoEntry)));
+            assert_no_plan_parts(part);
+            Ok(())
+        }));
+    keyring.delete(&user).unwrap();
+    outcome.unwrap().unwrap();
+}
+
+#[cfg(windows)]
 #[test]
 #[ignore = "writes and removes a disposable Windows Credential Manager entry"]
 fn remove_plan_from_windows_credential_manager() {
