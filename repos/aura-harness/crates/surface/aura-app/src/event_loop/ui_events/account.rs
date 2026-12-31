@@ -22,6 +22,7 @@ pub(super) async fn handle(
         }
         UiEvent::LinkCode(code) => auth::handle_link_code(state, &code).await,
         UiEvent::Unlink(provider) => auth::handle_unlink(state, &provider).await,
+        UiEvent::RefreshPlanUsage(id) => crate::event_loop::plan_usage::refresh(state, id),
         UiEvent::UnlockKeyring => super::keyring::unlock(state).await,
         UiEvent::Billing(request) => crate::event_loop::billing::handle(state, request),
         // The phone link takes it before the session does; it gets here

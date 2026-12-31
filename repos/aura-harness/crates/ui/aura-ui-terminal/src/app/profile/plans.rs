@@ -116,7 +116,14 @@ impl App {
         plans
             .iter()
             .enumerate()
-            .flat_map(|(at, plan)| plan_rows(plan, &heading_of(plans, plan, at)))
+            .flat_map(|(at, plan)| {
+                let mut rows = plan_rows(plan, &heading_of(plans, plan, at));
+                if Self::tracks_usage(plan) {
+                    rows.extend(self.usage_rows(plan, at));
+                    rows.push(PageRow::info("", ""));
+                }
+                rows
+            })
             .collect()
     }
 

@@ -17,6 +17,7 @@ fn sweep_timer() -> tokio::time::Interval {
 
 /// One thing that reached the loop.
 enum Arrived {
+    PlanUsage,
     Sweep,
     Done(Box<WorkDone>),
     CloudEnded(cloud::Ended),
@@ -55,10 +56,26 @@ enum Arrived {
 }
 
 impl Arrived {
+    fn updates_usage(&self) -> bool {
+        matches!(
+            self,
+            Self::Done(_)
+                | Self::Link(_)
+                | Self::Ui(
+                    UiEvent::SelectAgent(_)
+                        | UiEvent::FocusAgent(_)
+                        | UiEvent::SelectModel(_)
+                        | UiEvent::CreateAgent(_)
+                        | UiEvent::Unlink(_)
+                )
+        )
+    }
+
     /// What the timings call it.
     const fn kind(&self) -> &'static str {
         match self {
             Self::Sweep => "stall sweep",
+            Self::PlanUsage => "plan usage",
             Self::Done(_) => "work done",
             Self::CloudEnded(_) => "cloud turn ended",
             Self::CloudConnected(_) => "cloud connected",
@@ -97,6 +114,7 @@ struct Waits {
     repo_setups: mpsc::UnboundedReceiver<channels::SetUpDone>,
     staged: mpsc::UnboundedReceiver<uploads::staging::Staged>,
     sweeps: tokio::time::Interval,
+    usage: tokio::time::Interval,
 }
 
 impl Waits {
@@ -117,6 +135,11 @@ impl Waits {
             repo_setups: hub.loop_work.repo_setups.take().unwrap_or_else(none),
             staged: hub.loop_work.staging.take().unwrap_or_else(none),
             sweeps: sweep_timer(),
+            usage: {
+                let mut timer = tokio::time::interval(std::time::Duration::from_secs(3));
+                timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                timer
+            },
             hub,
         }
     }
@@ -141,6 +164,7 @@ async fn next_arrival(
     let startup_ready = startup.may_run(state);
     let arrived = tokio::select! {
         _ = waits.sweeps.tick() => Arrived::Sweep,
+        _ = waits.usage.tick() => Arrived::PlanUsage,
         Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
         hub = state.cloud.connected() => Arrived::CloudConnected(hub),
@@ -181,6 +205,7 @@ pub(super) async fn run_loop(
     super::auth::sync_router_token(state).await;
     cloud::restore_owner(state);
     let mut waits = Waits::new(state);
+    let mut readings = Vec::new();
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
             return LoopEnd::Quit;
@@ -194,6 +219,11 @@ pub(super) async fn run_loop(
                 .record("startup step", started.elapsed());
             continue;
         }
+        if matches!(arrived, Arrived::PlanUsage) {
+            plan_usage::sync(state, &mut readings).await;
+            continue;
+        }
+        let updates_usage = arrived.updates_usage();
         let kind = arrived.kind();
         let saves = !matches!(arrived, Arrived::SaveDue);
         let started = Instant::now();
@@ -202,6 +232,9 @@ pub(super) async fn run_loop(
         hub.loop_work.timings.record(kind, started.elapsed());
         if let Some(end) = end {
             return end;
+        }
+        if updates_usage {
+            plan_usage::sync(state, &mut readings).await;
         }
         // A due save saved already; saving after it again would only
         // make the next one due.
@@ -239,6 +272,7 @@ async fn handle(
 ) -> Option<LoopEnd> {
     match arrived {
         Arrived::Sweep => sweep(state).await,
+        Arrived::PlanUsage => {}
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
         Arrived::CloudConnected(hub) => {

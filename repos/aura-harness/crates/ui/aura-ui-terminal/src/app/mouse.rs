@@ -33,11 +33,8 @@ impl App {
         self.hover
     }
 
-    /// Forget what the pointer was over, as when it left the window or
-    /// went on to what the front end handles itself (the desktop's chat):
-    /// what it lit goes back to rest, the drawers under the chat and the
-    /// plan bar included, and the context card closes. Returns whether
-    /// anything was lit.
+    /// Clear hover highlights and footer cards when the pointer leaves the
+    /// grid. Returns whether anything was lit.
     pub fn clear_hover(&mut self) -> bool {
         let before = self.pointer_look();
         self.hover = None;
@@ -392,7 +389,7 @@ impl App {
             return None;
         }
         if self.on_context_card(column, row) {
-            return Some(HoverTarget::ContextRing);
+            return self.hover;
         }
         // A copy button lights itself, not the heading or row under it.
         if let Some(key) = self.copy_button_at(column, row).map(|spot| spot.key) {
@@ -463,6 +460,9 @@ impl App {
         }
         if contains(self.context_ring_button(), column, row) {
             return Some(HoverTarget::ContextRing);
+        }
+        if contains(self.areas.plan_ring, column, row) {
+            return Some(HoverTarget::PlanRing);
         }
         if self.on_placement_switch(column, row) {
             return Some(HoverTarget::PlacementSwitch);

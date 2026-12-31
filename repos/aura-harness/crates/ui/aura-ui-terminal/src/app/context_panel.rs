@@ -143,7 +143,10 @@ impl App {
     /// card, so a later move onto where it was does not reopen it before
     /// the next frame.
     pub(super) fn keep_context_card_with_hover(&mut self) {
-        if self.hover != Some(HoverTarget::ContextRing) {
+        if !matches!(
+            self.hover,
+            Some(HoverTarget::ContextRing | HoverTarget::PlanRing)
+        ) {
             self.context_card = ContextCard::default();
         }
     }
@@ -158,9 +161,21 @@ impl App {
         }
         let rows = isize::try_from(WHEEL_ROWS).unwrap_or(isize::MAX);
         match mouse.kind {
-            MouseEventKind::Moved => self.hover = Some(HoverTarget::ContextRing),
+            MouseEventKind::Moved => {}
             MouseEventKind::ScrollUp => self.context_card.scroll_by(-rows),
             MouseEventKind::ScrollDown => self.context_card.scroll_by(rows),
+            MouseEventKind::Down(MouseButton::Left)
+                if self.hover == Some(HoverTarget::PlanRing) =>
+            {
+                if let Some((_, id)) = self
+                    .account
+                    .refresh_rows
+                    .iter()
+                    .find(|(area, _)| contains(Some(*area), mouse.column, mouse.row))
+                {
+                    self.refresh_usage(id.clone());
+                }
+            }
             MouseEventKind::Down(MouseButton::Left) => self.open_context_panel(),
             MouseEventKind::Down(_) | MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {}
             MouseEventKind::Drag(_) | MouseEventKind::Up(_) => return false,
@@ -171,6 +186,11 @@ impl App {
     /// A left press on the context ring opens the panel. Returns whether
     /// it took the press.
     pub(super) fn click_context_ring(&mut self, column: u16, row: u16) -> bool {
+        if contains(self.areas.plan_ring, column, row) {
+            self.switch_shell_app(super::ShellApp::Profile);
+            self.pick_shell_area(1);
+            return true;
+        }
         if !contains(self.context_ring_button(), column, row) {
             return false;
         }

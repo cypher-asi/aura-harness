@@ -36,6 +36,7 @@ mod saved;
 mod select;
 #[cfg(test)]
 mod tests;
+mod usage;
 
 pub use limits::{routed_effort, ModelLimits};
 use saved::*;

@@ -101,7 +101,7 @@ fn heading(meta: Option<String>, theme: &Theme) -> Line<'static> {
 /// The card's left column and width: `want` columns, its right edge on
 /// the ring's, kept within `chat`'s columns. `None` under the hover
 /// cards' [`MIN_WIDTH`].
-fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
+pub(super) fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
     let right = ring.right().min(chat.right());
     let mut width = want.min(chat.width);
     let mut x = right.saturating_sub(width);
@@ -115,7 +115,7 @@ fn card_columns(chat: Rect, ring: Rect, want: u16) -> Option<(u16, u16)> {
 /// The card's top row and height for `lines` of body: its bottom border
 /// on the row above `ring`, no higher than `chat`'s top. `None` without
 /// room for one line.
-fn card_rows(chat: Rect, ring: Rect, lines: usize) -> Option<(u16, u16)> {
+pub(super) fn card_rows(chat: Rect, ring: Rect, lines: usize) -> Option<(u16, u16)> {
     let floor = ring.y;
     let frame_rows = u16::try_from(FRAME_ROWS).unwrap_or(u16::MAX);
     let height = u16::try_from(lines)

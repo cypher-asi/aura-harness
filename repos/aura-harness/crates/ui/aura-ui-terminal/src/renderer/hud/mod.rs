@@ -219,12 +219,30 @@ pub(super) fn render_footer(frame: &mut Frame, area: Rect, app: &mut App, theme:
     let room = usize::from(row.width).saturating_sub(status_width + STATUS_GAP);
 
     let (parts, buttons) = footer_parts(app, theme);
-    let (stats, placed) = fitting(parts, room, theme);
+    let ring = super::plan_popup::indicator(app, theme, room);
+    let reserve = ring
+        .as_ref()
+        .map_or(0, |r| r.width() + display_width(SEPARATOR));
+    let (mut stats, placed) = fitting(parts, room.saturating_sub(reserve), theme);
+    let mut ring_area = None;
+    if let Some(ring) = ring {
+        if !stats.is_empty() {
+            stats.push(Span::styled(
+                SEPARATOR,
+                Style::default().fg(theme.colors.faint),
+            ));
+        }
+        let x = row.x + u16::try_from(spans_width(&stats)).unwrap_or_default();
+        let width = u16::try_from(ring.width()).unwrap_or_default();
+        ring_area = Some(Rect::new(x, row.y, width, 1));
+        stats.push(ring);
+    }
     let stats_width = spans_width(&stats);
     cell_lines::paragraph(frame.buffer_mut(), row, Line::from(stats), (0, false));
     let status = Line::from(status).alignment(Alignment::Right);
     cell_lines::paragraph(frame.buffer_mut(), row, status, (0, false));
     buttons::draw_buttons(frame, row, &placed, buttons, app, theme);
+    app.set_plan_ring(ring_area);
 
     let left_of_status = Rect {
         width: u16::try_from(room).unwrap_or(u16::MAX),
