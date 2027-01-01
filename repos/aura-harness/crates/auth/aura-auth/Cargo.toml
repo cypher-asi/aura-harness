@@ -16,6 +16,7 @@ aura-auth-zid = { path = "../aura-auth-zid" }
 aura-auth-chatgpt = { path = "../aura-auth-chatgpt" }
 aura-auth-claude = { path = "../aura-auth-claude" }
 aura-auth-openrouter = { path = "../aura-auth-openrouter" }
+aura-auth-grok = { path = "../aura-auth-grok" }
 # Sealing the fallback credentials files: the local store's AES-256-GCM
 # `SealCipher` and key-file format (#93).
 aura-store-db = { path = "../../store/aura-store-db" }

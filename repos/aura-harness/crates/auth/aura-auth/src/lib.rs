@@ -12,6 +12,7 @@
 //! | ChatGPT    | `aura-auth-chatgpt`    | subscription; OpenAI Responses                                          |
 //! | Claude     | `aura-auth-claude`     | subscription; Anthropic Messages                                        |
 //! | OpenRouter | `aura-auth-openrouter` | subscription; OpenRouter Messages API, billed to the account's credits |
+//! | Grok       | `aura-auth-grok`       | subscription; Grok CLI chat proxy                                       |
 //!
 //! Shared OAuth plumbing is in `aura-auth-kit`; the provider traits and
 //! primitives are in `aura-core-auth`. This crate adds the [`Vault`]
@@ -45,6 +46,7 @@ pub use manager::{
 };
 pub use vault::Vault;
 
+pub use aura_auth_grok::GROK_PROXY_HEADERS;
 pub use aura_auth_kit::{open_browser, redact_error};
 pub use aura_auth_zid::{ZidClient, ZidIdentity, ZAUTH_URL};
 

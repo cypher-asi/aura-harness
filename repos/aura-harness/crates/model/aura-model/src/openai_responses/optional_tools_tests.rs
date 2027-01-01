@@ -47,7 +47,7 @@ fn unrelated_tools_keep_optional_fields_and_mutually_exclusive_modes() {
         .try_build()
         .unwrap();
 
-    let body = convert::request_body(&request);
+    let body = convert::request_body(&request, super::ResponsesPlan::Chatgpt);
 
     for (sent, original) in body["tools"].as_array().unwrap().iter().zip(&tools) {
         assert_eq!(

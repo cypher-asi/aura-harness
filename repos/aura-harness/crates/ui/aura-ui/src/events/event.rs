@@ -227,9 +227,10 @@ pub enum UiEvent {
 
     /// User pasted the code for the pending plan link
     LinkCode(String),
-
     /// User asked to unlink a personal plan: its id, then the account when named (`claude a@x.com`)
     Unlink(String),
+    /// Read the provider's current usage for this linked account.
+    RefreshPlanUsage(String),
 
     /// User requested auth status
     Whoami,

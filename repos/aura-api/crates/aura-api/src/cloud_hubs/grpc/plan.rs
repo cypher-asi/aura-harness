@@ -18,6 +18,7 @@ fn set_request(org: String, plan: ManagedPlan, name: &str, value: &str) -> proto
     let host = match plan {
         ManagedPlan::Claude => "api.anthropic.com",
         ManagedPlan::Chatgpt => "chatgpt.com",
+        ManagedPlan::Grok => "cli-chat-proxy.grok.com",
     };
     proto::SetVarRequest {
         org,

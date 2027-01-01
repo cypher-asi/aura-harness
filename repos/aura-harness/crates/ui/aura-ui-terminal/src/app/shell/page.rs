@@ -42,8 +42,18 @@ pub(crate) enum RowAction {
     /// Link a plan of the provider named by its `/login` id, as `/login
     /// <provider>` does, on Home
     LinkPlan(&'static str),
+    /// Grok's masked sign-in field and its actions on the Plans page.
+    GrokCode,
+    SubmitGrok,
+    CancelGrok,
+    /// Ask before removing one linked account, or cancel the request.
+    RemovePlan(usize),
+    /// Confirm the account by stable link id before dispatch.
+    ConfirmRemovePlan(usize),
     /// Bring Settings › Models to the front
     OpenModelSettings,
+    /// Check the linked account at this index.
+    RefreshPlan(usize),
     /// Day or night mode
     Night,
     /// How the panels' tabs are drawn
@@ -77,6 +87,8 @@ pub(crate) enum RowAction {
 /// What kind of row it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowKind {
+    /// A non-interactive spacer between groups.
+    Gap,
     /// A group's name, drawn as a `ListHeading` (which writes it in
     /// capitals)
     Heading,
@@ -98,6 +110,13 @@ pub(crate) struct PageRow {
 }
 
 impl PageRow {
+    pub(crate) fn gap() -> Self {
+        Self {
+            kind: RowKind::Gap,
+            ..Self::heading("")
+        }
+    }
+
     pub(crate) fn heading(label: &str) -> Self {
         Self {
             label: label.to_string(),
@@ -135,7 +154,7 @@ impl PageRow {
     pub(crate) const fn action(&self) -> Option<RowAction> {
         match self.kind {
             RowKind::Control(action) => Some(action),
-            RowKind::Heading | RowKind::Info => None,
+            RowKind::Gap | RowKind::Heading | RowKind::Info => None,
         }
     }
 }
@@ -174,13 +193,45 @@ impl App {
 
     /// Work `action`, stepping a choice `step`.
     pub(crate) fn run_row_action(&mut self, action: RowAction, step: Step) {
+        let pending = self.account.pending_unlink.take();
         match action {
+            RowAction::GrokCode => {}
+            RowAction::SubmitGrok => self.send_grok_code(false),
+            RowAction::CancelGrok => self.send_grok_code(true),
+            RowAction::RemovePlan(at) if step == Step::Next => {
+                if let Some(plan) = self.account.linked.get(at) {
+                    if pending.as_ref() != Some(&plan.id) {
+                        self.account.pending_unlink = Some(plan.id.clone());
+                    }
+                }
+            }
+            RowAction::ConfirmRemovePlan(at) if step == Step::Next => {
+                if let Some(plan) = self.account.linked.get(at) {
+                    if pending.as_ref() == Some(&plan.id) && !plan.id.is_empty() {
+                        if plan.provider_id == "grok" {
+                            self.pending.grok = Default::default();
+                        }
+                        self.send_command_event(crate::events::UiEvent::Unlink(format!(
+                            "{} {}",
+                            plan.provider_id, plan.id
+                        )));
+                    }
+                }
+            }
+            RowAction::RemovePlan(_) | RowAction::ConfirmRemovePlan(_) => {}
             RowAction::SignIn
             | RowAction::SignOut
             | RowAction::AccountDetails
             | RowAction::LinkPlan(_)
             | RowAction::OpenModelSettings => {
                 self.run_account_action(action);
+            }
+            RowAction::RefreshPlan(at) => {
+                if step == Step::Next {
+                    if let Some(plan) = self.account.linked.get(at) {
+                        self.refresh_usage(plan.id.clone());
+                    }
+                }
             }
             _ => self.run_setting(action, step),
         }
@@ -199,6 +250,10 @@ impl App {
 
     /// Pick area `area` of the app in front, its page from the top.
     pub(crate) fn pick_shell_area(&mut self, area: usize) {
+        if self.on_plans_page() && area != 1 {
+            self.leave_grok_sign_in();
+        }
+        self.account.pending_unlink = None;
         let count = self.shell_area_names().len();
         if let Some(screen) = self.shell_screen_mut() {
             if area < count && screen.area != area {

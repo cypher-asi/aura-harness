@@ -55,6 +55,7 @@ mod overlays;
 mod panel_themes;
 mod plan_bar;
 mod plan_doc;
+mod plan_popup;
 mod plans;
 mod policies;
 mod popups;
@@ -196,6 +197,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         app.clear_panel_scrollbars();
         app.clear_fold_controls();
         app.set_context_ring_area(None);
+        app.set_plan_ring(None);
         app.set_context_indicator(None);
         app.clear_shell_areas();
         let panels = (layout.swarm, layout.chat_column[0], layout.right);

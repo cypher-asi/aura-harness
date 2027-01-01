@@ -155,7 +155,7 @@ async fn an_owner_gets_host_bound_secrets_unlinked_ones_included() {
     let (sync, fake, creds) = sync();
     creds.link(&alice(), ProviderKind::Claude, "sk-ant-alice-1");
     let names = sync.ensure_owner(&alice()).await.expect("ensure");
-    assert_eq!(names.len(), 3 + 2 * (names::MAX_PLAN_ACCOUNTS - 1));
+    assert_eq!(names.len(), 1 + 3 * names::MAX_PLAN_ACCOUNTS);
     assert!(names[3..]
         .iter()
         .all(|name| fake.secret_value(name).as_deref() == Some(UNLINKED)));
@@ -169,6 +169,7 @@ async fn an_owner_gets_host_bound_secrets_unlinked_ones_included() {
     assert_eq!(secrets[&names[0]].domains, ["api.anthropic.com"]);
     assert_eq!(secrets[&names[1]].domains, ["chatgpt.com"]);
     assert_eq!(secrets[&names[2]].domains, ["openrouter.ai"]);
+    assert_eq!(secrets[&names[3]].domains, ["cli-chat-proxy.grok.com"]);
     assert!(secrets.values().all(|s| s.replace_in == ["headers"]));
     let status = sync.status(&alice());
     assert!(status[0].linked && !status[1].linked && !status[2].linked);
@@ -274,7 +275,8 @@ fn templates_carry_headers_and_never_a_token() {
     let (sync, _fake, creds) = sync();
     creds.link(&alice(), ProviderKind::Claude, "sk-ant-secret");
     let templates = sync.templates(&alice());
-    assert_eq!(templates.len(), 3);
+    assert_eq!(templates.len(), PLAN_KINDS.len());
+    assert_eq!(templates[3].provider, "grok");
     assert_eq!(templates[0].provider, "claude");
     assert_eq!(templates[0].headers[0].0, "anthropic-beta");
     assert!(templates[0].system_preamble.is_some());

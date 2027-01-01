@@ -73,9 +73,10 @@ pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
     match model.split_once('/') {
         Some(("chatgpt", id)) if valid(id) => Ok(Some(ProviderKind::Chatgpt)),
         Some(("claude", id)) if valid(id) => Ok(Some(ProviderKind::Claude)),
+        Some(("grok", id)) if valid(id) => Ok(Some(ProviderKind::Grok)),
         None if model != "gate" && valid(model) => Ok(None),
         _ => Err(CloudError::ManagedModel(
-            "Choose a ChatGPT, Claude, or Aura Gateway model for this managed VM.".into(),
+            "Choose a ChatGPT, Claude, Grok, or Aura Gateway model for this managed VM.".into(),
         )),
     }
 }
@@ -307,6 +308,7 @@ mod tests {
         for (id, kind) in [
             ("claude/claude-sonnet-4-6", Some(ProviderKind::Claude)),
             ("chatgpt/gpt-5.4", Some(ProviderKind::Chatgpt)),
+            ("grok/grok-4.7", Some(ProviderKind::Grok)),
             ("claude-sonnet-4-6", None),
         ] {
             assert_eq!(plan_for(id).unwrap(), kind);
@@ -316,6 +318,7 @@ mod tests {
             "gate",
             "local/small",
             "chatgpt/",
+            "grok/",
             "other/model",
             "claude/a\n",
         ] {

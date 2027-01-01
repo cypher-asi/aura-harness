@@ -12,11 +12,17 @@ use aura_auth::{
 use aura_core_types::{SystemKind, Transaction, TransactionType};
 use aura_ui::notice::line::NoticeKind;
 use aura_ui::UiCommand;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 
 use super::handlers::show_system_message;
 use super::LoopState;
+
+/// The masked prompt either completes a manual link or feeds a browser wait.
+pub(crate) enum LinkInput {
+    Manual(Box<PendingLink>),
+    Grok(Option<oneshot::Sender<String>>),
+}
 
 /// A background browser sign-in that finished.
 pub(crate) type LinkOutcome = (ProviderKind, Result<LinkedAccount, AuthError>);
@@ -33,6 +39,7 @@ pub fn auth_summary(auth: &AuthManager, router_token: Option<&str>) -> AuthSumma
     summary
 }
 
+mod grok;
 mod zid;
 
 pub(super) use zid::{handle_login, handle_logout, sync_router_token};
@@ -164,6 +171,11 @@ pub(super) async fn handle_link(
         send(state, UiCommand::EndLink).await;
         return;
     };
+    state.pending_link = None;
+    if kind == ProviderKind::Grok && !paste {
+        grok::begin(state, outcomes).await;
+        return;
+    }
     if let Some(notice) = sign_in_notice(kind) {
         show_system_message(state, notice.to_string()).await;
     }
@@ -219,7 +231,7 @@ async fn await_pasted_code(
         ),
     )
     .await;
-    state.pending_link = Some(pending);
+    state.pending_link = Some(LinkInput::Manual(Box::new(pending)));
     send(
         state,
         UiCommand::PromptLinkCode {
@@ -273,7 +285,11 @@ async fn await_browser(
 }
 
 pub(super) async fn handle_link_code(state: &mut LoopState<'_>, code: &str) {
-    let Some(pending) = state.pending_link.take() else {
+    if code.is_empty() {
+        state.pending_link = None;
+        return;
+    }
+    let Some(input) = state.pending_link.take() else {
         send(
             state,
             UiCommand::ShowWarning("No sign-in is waiting for a code".to_string()),
@@ -282,6 +298,16 @@ pub(super) async fn handle_link_code(state: &mut LoopState<'_>, code: &str) {
         send(state, UiCommand::EndLink).await;
         return;
     };
+    let pending = match input {
+        LinkInput::Grok(tx) => {
+            state.pending_link = Some(LinkInput::Grok(None));
+            if let Some(tx) = tx {
+                let _ = tx.send(code.to_owned());
+            }
+            return;
+        }
+        LinkInput::Manual(pending) => *pending,
+    };
     let kind = pending.provider();
     let result = state.auth.finish_link(pending, Some(code)).await;
     handle_link_outcome(state, (kind, result)).await;
@@ -289,6 +315,13 @@ pub(super) async fn handle_link_code(state: &mut LoopState<'_>, code: &str) {
 
 pub(super) async fn handle_link_outcome(state: &mut LoopState<'_>, outcome: LinkOutcome) {
     let (kind, result) = outcome;
+    let plans =
+        kind == ProviderKind::Grok && matches!(state.pending_link, Some(LinkInput::Grok(_)));
+    if plans {
+        state.pending_link = None;
+        let status = result.as_ref().map(|_| ()).map_err(|e| e.to_string());
+        send(state, UiCommand::GrokLinkResult(status)).await;
+    }
     match result {
         Ok(link) => {
             record_auth_change(
@@ -302,16 +335,19 @@ pub(super) async fn handle_link_outcome(state: &mut LoopState<'_>, outcome: Link
                 }),
             )
             .await;
-            send(
-                state,
-                UiCommand::ShowSuccess(format!("{} linked", kind.label())),
-            )
-            .await;
-            let note = link_note(state, kind, &link);
-            show_system_message(state, note).await;
+            if !plans {
+                send(
+                    state,
+                    UiCommand::ShowSuccess(format!("{} linked", kind.label())),
+                )
+                .await;
+                let note = link_note(state, kind, &link);
+                show_system_message(state, note).await;
+            }
             publish_auth(state).await;
             super::recover::signed_in(state).await;
         }
+        Err(_) if plans => {}
         Err(e) => {
             send(
                 state,

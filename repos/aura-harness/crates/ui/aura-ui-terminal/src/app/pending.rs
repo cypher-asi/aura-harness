@@ -20,6 +20,8 @@ pub(crate) struct Pending {
     /// Calls of one turn ask together, so one prompt must not replace
     /// another.
     pub(crate) approvals: VecDeque<PendingApproval>,
+    /// Browser sign-in that also accepts a Grok authorization code.
+    pub(crate) grok: super::profile::grok::SignIn,
     /// Cloud model to select once the in-chat login completes
     pub(crate) model: Option<String>,
     /// Agent (hex id) whose queue the last key put a message in. The next

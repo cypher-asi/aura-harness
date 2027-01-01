@@ -54,6 +54,53 @@ async fn browser_link_uses_loopback_callback() {
 }
 
 #[tokio::test]
+async fn browser_with_paste_uses_one_attempt_and_checks_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, _) = manager(
+        dir.path(),
+        FakeSub {
+            loopback: true,
+            expires_in: 3600,
+            ..FakeSub::default()
+        },
+    );
+    let begin = || manager.begin_link(ProviderKind::Claude, LinkMode::Browser);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    drop(tx);
+    assert!(manager
+        .finish_browser_with_paste(begin().await.unwrap(), rx)
+        .await
+        .unwrap()
+        .is_none());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tx.send("good#wrong".to_string()).unwrap();
+    assert!(manager
+        .finish_browser_with_paste(begin().await.unwrap(), rx)
+        .await
+        .is_err());
+    assert!(manager.links().is_empty());
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tx.send("good".to_string()).unwrap();
+    let linked = manager
+        .finish_browser_with_paste(begin().await.unwrap(), rx)
+        .await
+        .unwrap()
+        .unwrap();
+    let pending = begin().await.unwrap();
+    let redirect = pending.url().split_once("redirect_uri=").unwrap().1;
+    let url = format!("{redirect}?code=good&state={}", url_state(pending.url()));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (result, response) = tokio::join!(
+        manager.finish_browser_with_paste(pending, rx),
+        reqwest::get(url)
+    );
+    assert!(response.unwrap().status().is_success());
+    assert_eq!(result.unwrap().unwrap().id, linked.id);
+    assert!(tx.send("late".to_string()).is_err());
+}
+
+#[tokio::test]
 async fn the_summary_carries_the_zid_account_while_signed_in() {
     let dir = tempfile::tempdir().unwrap();
     let (manager, _) = manager(dir.path(), FakeSub::default());

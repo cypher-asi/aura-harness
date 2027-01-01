@@ -37,6 +37,38 @@ fn test_unlinked_plan_pick_starts_link_then_selects() {
 }
 
 #[test]
+fn grok_code_prompt_masks_paste_and_cancels_without_sending_chat() {
+    let (mut app, mut rx) = app_with_models(None);
+    app.handle_paste("original draft");
+    for key_code in [KeyCode::Enter, KeyCode::Esc] {
+        app.process_command(UiCommand::PromptLinkCode {
+            provider: "Grok".into(),
+        });
+        app.paste_clipboard(Ok(crate::clipboard::Clipboard::Text("demo-code".into())));
+        assert!(app.on_plans_page());
+        assert_eq!(app.input(), "original draft");
+        assert!(!format!("{:?}", app.pending.grok).contains("demo-code"));
+        app.handle_key(key(key_code));
+        let Ok(UiEvent::LinkCode(code)) = rx.try_recv() else {
+            panic!("expected link input")
+        };
+        assert_eq!(
+            code,
+            if key_code == KeyCode::Enter {
+                "demo-code"
+            } else {
+                ""
+            }
+        );
+        app.process_command(UiCommand::GrokLinkResult(Ok(())));
+        app.process_command(UiCommand::EndLink);
+        app.handle_paste("late-code");
+        assert_eq!(app.input(), "original draft");
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn test_failed_link_drops_pending_model() {
     let (mut app, mut rx) = app_with_models(Some("alice"));
     app.handle_command("/model claude/claude-sonnet-4-6");

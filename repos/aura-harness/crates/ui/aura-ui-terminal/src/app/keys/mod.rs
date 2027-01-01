@@ -65,6 +65,9 @@ impl App {
             return KeyResult::continue_running();
         }
         self.begin_key();
+        if self.grok_sign_in_key(key) {
+            return KeyResult::continue_running();
+        }
         let just_queued = self.pending.just_queued.take();
 
         // Enter right after queueing a message sends it now: the event

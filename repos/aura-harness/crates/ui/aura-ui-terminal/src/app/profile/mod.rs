@@ -18,6 +18,7 @@
 //!   its progress, and whether the API and the database sync are up.
 
 pub(crate) mod billing;
+pub(crate) mod grok;
 mod plans;
 
 #[cfg(test)]
@@ -140,7 +141,9 @@ impl App {
                 self.send_command_event(crate::events::UiEvent::Whoami);
             }
             RowAction::LinkPlan(provider) => {
-                self.switch_shell_app(ShellApp::Home);
+                if provider != "grok" {
+                    self.switch_shell_app(ShellApp::Home);
+                }
                 self.start_link(provider, false);
             }
             RowAction::OpenModelSettings => self.open_settings("models"),

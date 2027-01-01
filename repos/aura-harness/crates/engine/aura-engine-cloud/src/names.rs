@@ -63,20 +63,20 @@ pub fn one_operator(current: &Owner, left: &str, right: &str) -> bool {
 }
 
 /// The plans whose tokens cloud machines can use, in a fixed order.
-pub const PLAN_KINDS: [ProviderKind; 3] = [
+pub const PLAN_KINDS: [ProviderKind; 4] = [
     ProviderKind::Claude,
     ProviderKind::Chatgpt,
     ProviderKind::OpenRouter,
+    ProviderKind::Grok,
 ];
 
-/// Name of the boxd secret holding `owner_tag`'s `kind` plan token for
-/// install `install`: `AURA_<owner8>_<install6>_CLAUDE`. `None` for
-/// providers that are not plans ([`PLAN_KINDS`]).
+/// Boxd secret for one owner, install and plan. Non-plan providers have no secret.
 #[must_use]
 pub fn plan_secret(owner_tag: &str, install: &str, kind: ProviderKind) -> Option<String> {
     let suffix = match kind {
         ProviderKind::Claude => "CLAUDE",
         ProviderKind::Chatgpt => "CHATGPT",
+        ProviderKind::Grok => "GROK",
         ProviderKind::OpenRouter => "OPENROUTER",
         ProviderKind::Local | ProviderKind::Zid => return None,
     };
@@ -109,10 +109,8 @@ pub const fn plan_slots(kind: ProviderKind) -> usize {
     }
 }
 
-/// Name of the boxd secret holding the token of `owner_tag`'s account in
-/// `slot` (from 0) of the `kind` plan: slot 0 is [`plan_secret`], the one
-/// name older nodes use; slot 1 on is `AURA_<owner8>_<install6>_2_CLAUDE`
-/// and so on. `None` past the plan's [`plan_slots`].
+/// Slot zero keeps the original [`plan_secret`] name. Later slots add
+/// the account number before the provider suffix, up to [`plan_slots`].
 #[must_use]
 pub fn plan_slot_secret(
     owner_tag: &str,
@@ -136,7 +134,7 @@ pub fn plan_slot_secret(
 pub fn is_plan_secret_of(name: &str, owner_tag: &str) -> bool {
     let prefix = format!("AURA_{}_", owner_tag.to_ascii_uppercase());
     name.starts_with(&prefix)
-        && ["_CLAUDE", "_CHATGPT", "_OPENROUTER"]
+        && ["_CLAUDE", "_CHATGPT", "_GROK", "_OPENROUTER"]
             .iter()
             .any(|suffix| name.ends_with(suffix))
 }
@@ -415,6 +413,8 @@ mod tests {
         );
         assert!(is_plan_secret_of(&second, &tag), "older nodes take it");
         assert!(slot(ProviderKind::Chatgpt, MAX_PLAN_ACCOUNTS - 1).is_some());
+        let grok = slot(ProviderKind::Grok, 1).unwrap();
+        assert!(is_plan_secret_of(&grok, &tag));
         assert_eq!(slot(ProviderKind::Claude, MAX_PLAN_ACCOUNTS), None);
         assert_eq!(slot(ProviderKind::OpenRouter, 1), None, "one key");
     }

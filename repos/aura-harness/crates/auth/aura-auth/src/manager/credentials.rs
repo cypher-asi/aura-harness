@@ -187,6 +187,15 @@ impl AuthManager {
         // Re-read under the lock: another task may have just refreshed.
         let link = self.usable_link(owner, provider, link_id)?;
         let tokens = self.stored_tokens(&link)?;
+        if provider == ProviderKind::Grok && !aura_auth_grok::can_infer(&tokens) {
+            let mut link = link;
+            let reason = "Grok requires API access. Sign in again in Profile > Plans.".to_string();
+            link.status = LinkStatus::ReauthRequired {
+                reason: reason.clone(),
+            };
+            let _ = self.vault.update_link(&link);
+            return Err(ProviderError::ReauthRequired(reason));
+        }
         let now = Utc::now();
         let early = early && self.may_refresh_early(&link.id);
         let due = |tokens: &OAuthTokens| {

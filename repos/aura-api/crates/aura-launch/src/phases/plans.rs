@@ -66,6 +66,7 @@ pub(crate) fn access<'a>(
 pub(crate) fn refused(launch: &Launch, reconnect: bool) -> LaunchFailure {
     let name = match launch.body.plan {
         Some(PlanChoice::Claude) => "Claude",
+        Some(PlanChoice::Grok) => "Grok",
         Some(PlanChoice::Chatgpt) => "ChatGPT",
         None => "selected",
     };

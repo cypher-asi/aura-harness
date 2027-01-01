@@ -56,6 +56,7 @@ impl Tabs {
             | UiCommand::BenchUpsert(_)
             | UiCommand::BenchSessions { .. }
             | UiCommand::BenchEstimate { .. }
+            | UiCommand::GrokLinkResult(_)
             | UiCommand::EndLink
             | UiCommand::SetAgentDefinitions(_)
             | UiCommand::SetProgrammedInstances(_)

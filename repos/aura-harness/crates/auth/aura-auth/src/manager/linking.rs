@@ -1,6 +1,6 @@
 //! Linking and unlinking subscription plans and refreshing their tiers.
 
-use super::{AuthManager, LinkMode, PendingLink, REFRESH_MARGIN_SECS};
+use super::{refresh_lock, AuthManager, LinkMode, PendingLink, REFRESH_MARGIN_SECS};
 use crate::error::AuthError;
 use crate::identity::Identity;
 use aura_auth_kit::{LoopbackListener, CALLBACK_TIMEOUT};
@@ -88,7 +88,10 @@ impl AuthManager {
         let (listener, request) = match (mode, strategy.loopback, strategy.manual) {
             (LinkMode::Browser, Some(loopback), _) | (LinkMode::Paste, Some(loopback), None) => {
                 let mut request = aura_auth_kit::new_attempt(client_id, String::new(), login_hint);
-                let listener = LoopbackListener::bind(loopback, request.state.clone()).await?;
+                let origin = (provider == ProviderKind::Grok).then_some("https://accounts.x.ai");
+                let listener =
+                    LoopbackListener::bind_with_origin(loopback, request.state.clone(), origin)
+                        .await?;
                 request.redirect_uri = listener.redirect_uri().to_string();
                 (Some(listener), request)
             }
@@ -192,6 +195,38 @@ impl AuthManager {
             .await
     }
 
+    /// Accept one browser redirect or manual code for the same PKCE attempt.
+    /// Dropping the sender cancels the wait without exchanging a code.
+    ///
+    /// # Errors
+    ///
+    /// Fails on an invalid callback, timeout, exchange or storage failure.
+    pub async fn finish_browser_with_paste(
+        &self,
+        mut pending: PendingLink,
+        input: tokio::sync::oneshot::Receiver<String>,
+    ) -> Result<Option<LinkedAccount>, AuthError> {
+        let listener = pending
+            .listener
+            .take()
+            .ok_or_else(|| ProviderError::Invalid("This sign-in has no browser callback".into()))?;
+        let callback = tokio::select! {
+            biased;
+            code = input => {
+                let Ok(code) = code else { return Ok(None) };
+                aura_auth_kit::parse_pasted_code(&code, &pending.request.state)?
+            }
+            result = listener.wait(CALLBACK_TIMEOUT) => result?,
+        };
+        let adapter = self.subscription(pending.provider)?;
+        let grant = self
+            .exchange_callback(adapter.as_ref(), &pending, &callback)
+            .await?;
+        self.store_grant(adapter.as_ref(), pending.provider, &pending.owner, grant)
+            .await
+            .map(Some)
+    }
+
     /// Wait for (or parse the pasted) authorization code and exchange it.
     pub(super) async fn exchange_code(
         &self,
@@ -202,15 +237,25 @@ impl AuthManager {
         if let Some(device) = pending.device.clone() {
             return self.finish_device(adapter, &pending.owner, &device).await;
         }
-        let callback = match pending.listener {
+        let mut pending = pending;
+        let callback = match pending.listener.take() {
             Some(listener) => listener.wait(CALLBACK_TIMEOUT).await?,
             None => aura_auth_kit::parse_pasted_code(
                 pasted.unwrap_or_default(),
                 &pending.request.state,
             )?,
         };
+        self.exchange_callback(adapter, &pending, &callback).await
+    }
+
+    async fn exchange_callback(
+        &self,
+        adapter: &dyn SubscriptionProvider,
+        pending: &PendingLink,
+        callback: &aura_core_auth::CallbackParams,
+    ) -> Result<LinkGrant, AuthError> {
         self.ensure_owner(&pending.owner)?;
-        match adapter.exchange(&pending.request, &callback).await {
+        match adapter.exchange(&pending.request, callback).await {
             Ok(grant) => Ok(grant),
             Err(e) => {
                 let existing = self.vault.link(&pending.owner, pending.provider);
@@ -267,6 +312,15 @@ impl AuthManager {
         owner: &Owner,
         grant: LinkGrant,
     ) -> Result<LinkedAccount, AuthError> {
+        // A Grok grant without a verified subject must never match the first saved link.
+        if provider == ProviderKind::Grok
+            && grant.subject.as_deref().is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(ProviderError::Malformed(
+                "Grok did not identify this account. Try signing in again.".into(),
+            )
+            .into());
+        }
         let existing =
             self.vault
                 .links_of(owner, provider)
@@ -344,6 +398,22 @@ impl AuthManager {
         let Some(link) = link else {
             return Ok(None);
         };
+        // A refresh can outlive its caller. Serialize removal with the write
+        // of any rotated grant, including refreshes in another Aura process.
+        let path = refresh_lock::lock_path(self.vault.root(), &link.id);
+        let _held = refresh_lock::lock(path, refresh_lock::REFRESH_LOCK_WAIT)
+            .await
+            .map_err(ProviderError::Unavailable)?;
+        let Some(link) = self
+            .vault
+            .link_by_id(&link.owner, &link.id)
+            .filter(|current| {
+                current.provider == provider && current.created_at == link.created_at
+            })
+        else {
+            return Ok(None);
+        };
+        self.vault.forget_tokens(&link);
         if let (Ok(adapter), Some(tokens)) = (self.subscription(provider), self.vault.tokens(&link))
         {
             adapter.revoke(&link, &tokens).await;
@@ -370,7 +440,8 @@ impl AuthManager {
 fn pick_account<'a>(links: &'a [LinkedAccount], wanted: &str) -> Option<&'a LinkedAccount> {
     links
         .iter()
-        .find(|l| l.id == wanted || l.label.eq_ignore_ascii_case(wanted))
+        .find(|l| l.id == wanted)
+        .or_else(|| links.iter().find(|l| l.label.eq_ignore_ascii_case(wanted)))
         .or_else(|| {
             let place: usize = wanted.parse().ok()?;
             links.get(place.checked_sub(1)?)

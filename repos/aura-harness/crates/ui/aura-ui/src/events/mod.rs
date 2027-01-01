@@ -51,7 +51,9 @@ pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
 pub use terminal::{TerminalRequest, TerminalUpdate};
 pub use todo_edit::{TodoChange, TodoEdit};
-pub use views::account::{masked_token, LinkedPlanStatus, LinkedPlanView, ZidAccountView};
+pub use views::account::{
+    masked_token, LinkedPlanStatus, LinkedPlanView, PlanUsageView, UsageWindowView, ZidAccountView,
+};
 pub use views::agents::{
     empty_projects, starts_project, AgentDefinitionSummary, AgentSummary, FactoryStage,
     MemberFactoryView, NowLine, ProjectOpened, ProjectSummary, SpawnedByView, StartStep,

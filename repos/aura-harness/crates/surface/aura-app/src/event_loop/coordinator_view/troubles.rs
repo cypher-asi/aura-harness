@@ -305,8 +305,9 @@ fn quoted(why: &str) -> String {
 /// The plan `why` names, of those that link accounts.
 pub(crate) fn plan_named(why: &str) -> Option<ProviderKind> {
     let why = why.to_ascii_lowercase();
-    [ProviderKind::Claude, ProviderKind::Chatgpt]
+    ProviderKind::SUBSCRIPTIONS
         .into_iter()
+        .filter(|plan| plan.allows_several())
         .find(|plan| why.contains(&format!("{} plan", plan.label().to_ascii_lowercase())))
 }
 

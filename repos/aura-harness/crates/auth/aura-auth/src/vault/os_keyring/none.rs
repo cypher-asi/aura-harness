@@ -20,7 +20,8 @@ impl Backend for NoKeyring {
     }
 
     fn delete(&mut self, _user: &str) -> Result<(), KeyringError> {
-        Err(no_keyring())
+        // This platform has no backend, so the entry is absent by definition.
+        Ok(())
     }
 
     fn unlock(&mut self, _limit: Duration) -> Result<(), KeyringError> {

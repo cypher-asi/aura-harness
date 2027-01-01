@@ -116,6 +116,7 @@ mod context_panel;
 mod copy_buttons;
 mod dock_scroll;
 mod dock_selection;
+pub(crate) mod subscription;
 pub(crate) use copy_buttons::{CopyKey, CopySpot};
 pub(crate) use dock_scroll::{DockList, DockView};
 mod detail;

@@ -3,12 +3,12 @@
 //!
 //! ```text
 //! CLAUDE MAX 20X                 one heading per linked plan
-//!   Provider   Claude
-//!   Plan       Max 20x           `unknown` when the provider gave none
 //!   Email      ada@x.com
 //!   Token      ••••abcd          only the last four characters, ever
 //!   Linked     2025-06-15 15:06 UTC
 //!   Status     active            or: sign in again: <reason>
+//!   Remove credential
+//!
 //! LINK A PLAN
 //!   Claude      add another account
 //!   ChatGPT     sign in
@@ -32,9 +32,10 @@ const UNKNOWN: &str = "unknown";
 
 /// The plans that can be linked: the `/login` id, the name, and what
 /// linking does once one is linked.
-const LINKABLE: [(&str, &str, &str); 3] = [
+const LINKABLE: [(&str, &str, &str); 4] = [
     ("claude", "Claude", "add another account"),
     ("chatgpt", "ChatGPT", "add another account"),
+    ("grok", "Grok", "add another account"),
     ("openrouter", "OpenRouter", "replace the key"),
 ];
 
@@ -79,8 +80,6 @@ fn status_row(plan: &LinkedPlanView) -> PageRow {
 fn plan_rows(plan: &LinkedPlanView, heading: &str) -> Vec<PageRow> {
     vec![
         PageRow::heading(heading),
-        PageRow::info("Provider", plan.provider.as_str()),
-        detail("Plan", plan.tier.clone()),
         detail("Email", plan.email.clone()),
         detail("Token", plan.token_tail.as_deref().map(masked_token)),
         PageRow::info("Linked", sign_in_date(plan.linked_at_ms)),
@@ -116,7 +115,38 @@ impl App {
         plans
             .iter()
             .enumerate()
-            .flat_map(|(at, plan)| plan_rows(plan, &heading_of(plans, plan, at)))
+            .flat_map(|(at, plan)| {
+                let mut rows = plan_rows(plan, &heading_of(plans, plan, at));
+                if Self::tracks_usage(plan) {
+                    rows.extend(self.usage_rows(plan, at));
+                }
+                if !plan.id.is_empty() && linkable(&plan.provider_id).is_some() {
+                    if self.account.pending_unlink.as_ref() == Some(&plan.id) {
+                        // A second click in the same place cancels, never deletes.
+                        rows.push(PageRow::control(
+                            "Cancel",
+                            "keep credential",
+                            RowAction::RemovePlan(at),
+                        ));
+                        rows.push(
+                            PageRow::control(
+                                "Confirm removal",
+                                plan.email.as_deref().unwrap_or(&plan.provider),
+                                RowAction::ConfirmRemovePlan(at),
+                            )
+                            .tone(Value::Error),
+                        );
+                    } else {
+                        rows.push(PageRow::control(
+                            "Remove credential",
+                            "unlink on this device",
+                            RowAction::RemovePlan(at),
+                        ));
+                    }
+                }
+                rows.push(PageRow::gap());
+                rows
+            })
             .collect()
     }
 
@@ -142,8 +172,13 @@ impl App {
     /// Profile › Plans: the linked plans, linking another, and where the
     /// model defaults are.
     pub(super) fn profile_plans(&self) -> Vec<PageRow> {
-        let mut rows = self.linked_plan_rows();
+        let mut rows = self.pending.grok.rows();
+        if self.pending.grok.active() {
+            return rows;
+        }
+        rows.extend(self.linked_plan_rows());
         rows.extend(self.link_plan_rows());
+        rows.push(PageRow::gap());
         rows.push(PageRow::heading("Models"));
         rows.push(PageRow::control(
             "Model defaults",

@@ -54,6 +54,14 @@ const CHATGPT_MODELS: &[(&str, &str, ModelTier)] = &[
     ("chatgpt/gpt-6-luna", "GPT-6 Luna", ModelTier::Fast),
 ];
 
+/// Curated models offered with a linked Grok plan, until its live list
+/// first loads.
+const GROK_MODELS: &[(&str, &str, ModelTier)] = &[
+    ("grok/grok-4.7", "Grok 4.7", ModelTier::Frontier),
+    ("grok/grok-4.6", "Grok 4.6", ModelTier::Frontier),
+    ("grok/grok-build-0.1", "Grok Build", ModelTier::Standard),
+];
+
 /// Curated models offered through OpenRouter.
 const OPENROUTER_MODELS: &[(&str, &str, ModelTier)] = &[
     (
@@ -97,6 +105,7 @@ pub fn catalog_with_plans(
         (ROUTER_MODELS, ModelBackend::Router),
         (CLAUDE_MODELS, ModelBackend::Claude),
         (CHATGPT_MODELS, ModelBackend::Chatgpt),
+        (GROK_MODELS, ModelBackend::Grok),
         (OPENROUTER_MODELS, ModelBackend::OpenRouter),
     ] {
         let live: Vec<&ModelOption> = plan_models

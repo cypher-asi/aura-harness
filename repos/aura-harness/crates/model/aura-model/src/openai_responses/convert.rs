@@ -1,4 +1,4 @@
-//! `ModelRequest` → Responses API body for a ChatGPT plan.
+//! `ModelRequest` → Responses API body for a Responses plan.
 //!
 //! The Codex backend rejects sampling and limit fields
 //! (`max_output_tokens`, `temperature`, `top_p`, ...), and requires
@@ -6,11 +6,11 @@
 
 use serde_json::{json, Map, Value};
 
-use super::reasoning_items;
+use super::{reasoning_items, ResponsesPlan};
 use crate::{cache_scope, ContentBlock, ModelRequest, Role, ToolChoice, ToolResultContent};
 
 /// Build the JSON body for `POST /responses`.
-pub(super) fn request_body(request: &ModelRequest) -> Value {
+pub(super) fn request_body(request: &ModelRequest, plan: ResponsesPlan) -> Value {
     let mut body = Map::new();
     body.insert("model".into(), json!(request.model.as_str()));
     let salt = request.cache_salt.as_deref();
@@ -25,7 +25,7 @@ pub(super) fn request_body(request: &ModelRequest) -> Value {
     if !instructions.is_empty() {
         body.insert("instructions".into(), json!(instructions));
     }
-    body.insert("input".into(), Value::Array(input_items(request)));
+    body.insert("input".into(), Value::Array(input_items(request, plan)));
     if !request.tools.is_empty() {
         body.insert("tools".into(), Value::Array(function_tools(request, salt)));
         body.insert("tool_choice".into(), tool_choice(&request.tool_choice));
@@ -74,12 +74,12 @@ fn tool_choice(choice: &ToolChoice) -> Value {
     }
 }
 
-fn input_items(request: &ModelRequest) -> Vec<Value> {
+fn input_items(request: &ModelRequest, plan: ResponsesPlan) -> Vec<Value> {
     let mut items = Vec::new();
     for message in &*request.messages {
         match message.role {
             Role::User => user_items(&message.content, &mut items),
-            Role::Assistant => assistant_items(&message.content, &mut items),
+            Role::Assistant => assistant_items(&message.content, &mut items, plan),
         }
     }
     items
@@ -127,12 +127,13 @@ fn flush_user(parts: &mut Vec<Value>, items: &mut Vec<Value>) {
     }
 }
 
-fn assistant_items(blocks: &[ContentBlock], items: &mut Vec<Value>) {
+fn assistant_items(blocks: &[ContentBlock], items: &mut Vec<Value>, plan: ResponsesPlan) {
     for block in blocks {
         match block {
             ContentBlock::Thinking { signature, .. } => {
-                // Claude thinking blocks cannot be replayed to OpenAI.
-                if let Some(replayed) = signature.as_deref().and_then(reasoning_items) {
+                // Only replay reasoning from this provider.
+                if let Some(replayed) = signature.as_deref().and_then(|s| reasoning_items(plan, s))
+                {
                     items.extend(replayed);
                 }
             }

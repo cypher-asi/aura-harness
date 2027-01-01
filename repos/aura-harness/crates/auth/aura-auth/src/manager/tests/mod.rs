@@ -338,3 +338,44 @@ mod refused;
 mod zid;
 
 use zid::FakeZid;
+
+#[tokio::test]
+async fn grok_existing_link_without_api_access_needs_consent_and_keeps_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, sub) = manager(dir.path(), FakeSub::default());
+    let m = m.with_subscription(Arc::new(aura_auth_grok::GrokProvider::new()));
+    let mut old = grant("original", 3600, 0);
+    old.tokens.scope = "openid profile grok-cli:access".into();
+    let link = m
+        .store_grant(sub.as_ref(), ProviderKind::Grok, &Owner::Local, old)
+        .await
+        .unwrap();
+    let result = m
+        .credential_when(&Owner::Local, ProviderKind::Grok, &link.id, 0, false)
+        .await;
+    assert!(matches!(result, Err(ProviderError::ReauthRequired(_))));
+    assert!(!m.summary().can_use(ProviderKind::Grok));
+    assert_eq!(m.vault.tokens(&link).unwrap().access_token, "original");
+}
+
+#[tokio::test]
+async fn grok_no_userinfo_does_not_replace_existing_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let (m, sub) = manager(dir.path(), FakeSub::default());
+    let k = ProviderKind::Grok;
+    let a = m
+        .store_grant(sub.as_ref(), k, &Owner::Local, grant("first", 3600, 0))
+        .await
+        .unwrap();
+    let mut next = grant("second", 3600, 0);
+    next.subject = None;
+    next.label = None;
+    assert!(m
+        .store_grant(sub.as_ref(), k, &Owner::Local, next)
+        .await
+        .is_err());
+    assert!(
+        m.vault.tokens(&a).unwrap().access_token == "first",
+        "unidentified new login replaced the first credential"
+    );
+}

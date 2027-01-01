@@ -33,6 +33,7 @@ impl ModelLimits {
             ModelBackend::Router
             | ModelBackend::Claude
             | ModelBackend::Chatgpt
+            | ModelBackend::Grok
             | ModelBackend::OpenRouter => {
                 config.stream_timeout = limits.stream_timeout;
                 config.stream_event_timeout = limits.stream_event_timeout;

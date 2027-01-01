@@ -100,7 +100,7 @@ pub fn billed_tokens(model: &str, usage: &Usage) -> BilledTokens {
     // the name an answer comes back with does not say which endpoint
     // reported it.
     let openai = match backend_for(model) {
-        ModelBackend::Chatgpt => true,
+        ModelBackend::Chatgpt | ModelBackend::Grok => true,
         ModelBackend::Router => model_key(model).starts_with("gpt-"),
         ModelBackend::Local | ModelBackend::Claude | ModelBackend::OpenRouter => false,
     };

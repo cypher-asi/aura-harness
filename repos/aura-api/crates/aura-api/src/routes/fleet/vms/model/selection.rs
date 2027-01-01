@@ -28,6 +28,7 @@ pub(super) fn attachment(owner: &str, labels: &Labels) -> Result<Option<String>,
     let kind = match labels.get(PLAN).map(String::as_str) {
         None if !labels.contains_key(ACCOUNT) => return Ok(None),
         Some("claude") => ManagedPlan::Claude,
+        Some("grok") => ManagedPlan::Grok,
         Some("chatgpt") => ManagedPlan::Chatgpt,
         _ => return Err(Error::Fleet),
     };

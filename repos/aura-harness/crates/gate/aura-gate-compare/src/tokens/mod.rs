@@ -94,9 +94,10 @@ impl ModelCall {
             ModelBackend::OpenRouter => openrouter_id(&self.model)
                 .and_then(|id| by(&id))
                 .or_else(|| by(route)),
-            ModelBackend::Claude | ModelBackend::Chatgpt | ModelBackend::Router => {
-                by(&self.model).or_else(|| by(route))
-            }
+            ModelBackend::Claude
+            | ModelBackend::Chatgpt
+            | ModelBackend::Grok
+            | ModelBackend::Router => by(&self.model).or_else(|| by(route)),
         }
     }
 

@@ -76,6 +76,9 @@ pub const CLAUDE_PREFIX: &str = "claude/";
 /// Prefix that marks a model as served directly with a ChatGPT subscription.
 pub const CHATGPT_PREFIX: &str = "chatgpt/";
 
+/// Prefix that marks a model as served directly with a Grok subscription.
+pub const GROK_PREFIX: &str = "grok/";
+
 /// Prefix that marks a model as served by OpenRouter with the user's
 /// OpenRouter key. What follows is OpenRouter's model slug,
 /// `vendor/model` with an optional `:variant` (`:nitro`, `:free`), sent
@@ -114,6 +117,8 @@ pub enum ModelBackend {
     Claude,
     /// OpenAI Responses API with the user's ChatGPT subscription.
     Chatgpt,
+    /// Grok CLI chat proxy with the user's Grok subscription.
+    Grok,
     /// OpenRouter's Anthropic-compatible API with the user's OpenRouter key.
     OpenRouter,
 }
@@ -127,6 +132,7 @@ impl ModelBackend {
             Self::Router => "cloud",
             Self::Claude => "claude plan",
             Self::Chatgpt => "chatgpt plan",
+            Self::Grok => "grok plan",
             Self::OpenRouter => "openrouter",
         }
     }
@@ -139,6 +145,7 @@ impl ModelBackend {
             Self::Router => "aura-gateway",
             Self::Claude => "Claude plan",
             Self::Chatgpt => "ChatGPT plan",
+            Self::Grok => "Grok plan",
             Self::OpenRouter => "OpenRouter",
         }
     }
@@ -151,6 +158,7 @@ impl ModelBackend {
             Self::Router => Some(ProviderKind::Zid),
             Self::Claude => Some(ProviderKind::Claude),
             Self::Chatgpt => Some(ProviderKind::Chatgpt),
+            Self::Grok => Some(ProviderKind::Grok),
             Self::OpenRouter => Some(ProviderKind::OpenRouter),
         }
     }
@@ -198,7 +206,12 @@ pub fn infer_tier(model: &str) -> ModelTier {
         ModelTier::Fast
     } else if has(&["sonnet", "terra"]) {
         ModelTier::Standard
-    } else if has(&["opus", "fable", "mythos"]) || key.starts_with("gpt-") {
+    } else if has(&["opus", "fable", "mythos"])
+        || key.starts_with("gpt-")
+        || (backend_for(model) == ModelBackend::Grok
+            && key.starts_with("grok-4")
+            && !key.contains("build"))
+    {
         ModelTier::Frontier
     } else {
         ModelTier::Standard
@@ -264,6 +277,8 @@ pub fn backend_for(model: &str) -> ModelBackend {
         ModelBackend::Claude
     } else if model.starts_with(CHATGPT_PREFIX) {
         ModelBackend::Chatgpt
+    } else if model.starts_with(GROK_PREFIX) {
+        ModelBackend::Grok
     } else if model.starts_with(OPENROUTER_PREFIX) {
         ModelBackend::OpenRouter
     } else {
@@ -280,6 +295,7 @@ pub fn upstream_model_name(model: &str) -> &str {
         LOCAL_PREFIX,
         CLAUDE_PREFIX,
         CHATGPT_PREFIX,
+        GROK_PREFIX,
         OPENROUTER_PREFIX,
     ]
     .iter()

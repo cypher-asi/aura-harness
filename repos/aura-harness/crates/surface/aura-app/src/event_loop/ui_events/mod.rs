@@ -112,7 +112,9 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::WorkflowRequest(_) | E::Vault(_) | E::Programmed(_) => Domain::Places,
         E::ReleaseFeed(_) | E::Notes(_) | E::Github(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
-        E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) => Domain::Account,
+        E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) | E::RefreshPlanUsage(_) => {
+            Domain::Account
+        }
         E::UnlockKeyring | E::Billing(_) | E::SetPhoneLink(_) => Domain::Account,
     }
 }

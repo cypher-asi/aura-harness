@@ -1,0 +1,1 @@
+- Link SuperGrok and X Premium accounts the same way as Claude and ChatGPT: `/login grok`, several accounts of the plan, and `grok/*` models billed to that plan.

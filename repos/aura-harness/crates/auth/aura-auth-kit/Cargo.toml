@@ -21,10 +21,14 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
 tokio = { workspace = true }
+tower-http = { workspace = true }
 tracing = { workspace = true }
 url = "2.5"
 uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.19", features = ["shell"] }
 
 [dev-dependencies]
 tokio = { workspace = true }

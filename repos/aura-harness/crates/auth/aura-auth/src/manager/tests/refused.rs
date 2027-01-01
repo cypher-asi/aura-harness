@@ -23,6 +23,38 @@ async fn bearer(manager: &AuthManager) -> String {
 }
 
 #[tokio::test]
+async fn removing_a_plan_waits_for_a_refresh_and_clears_the_rotated_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let (auth, sub) = manager(
+        dir.path(),
+        FakeSub {
+            expires_in: -1,
+            refresh_pause: Some(Default::default()),
+            ..FakeSub::default()
+        },
+    );
+    let link = link_by_paste(&auth).await;
+    let (started, resume) = sub.refresh_pause.as_ref().unwrap();
+    let unlink = async {
+        started.notified().await;
+        let removal = auth.unlink(ProviderKind::Claude, Some(&link.id));
+        tokio::pin!(removal);
+        tokio::select! {
+            biased;
+            result = &mut removal => panic!("removed during refresh: {result:?}"),
+            () = tokio::task::yield_now() => resume.notify_one(),
+        }
+        removal.await.unwrap().unwrap()
+    };
+    let (rotated, removed) = tokio::join!(bearer(&auth), unlink);
+    assert_eq!(rotated, "access-1");
+    assert_eq!(removed.id, link.id);
+    let reopened = Vault::files_at(dir.path());
+    assert!(reopened.link_by_id(&link.owner, &link.id).is_none());
+    assert!(reopened.tokens(&link).is_none());
+}
+
+#[tokio::test]
 async fn cancelling_a_model_call_cannot_lose_a_rotated_grant() {
     let dir = tempfile::tempdir().unwrap();
     let (auth, sub) = manager(

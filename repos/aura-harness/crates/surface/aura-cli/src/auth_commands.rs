@@ -21,7 +21,7 @@ fn parse_provider(raw: &str) -> anyhow::Result<ProviderKind> {
     }
     let kind: ProviderKind = raw.parse()?;
     if kind == ProviderKind::Local {
-        anyhow::bail!("`local` needs no sign-in; use zid, claude, chatgpt or openrouter");
+        anyhow::bail!("`local` needs no sign-in; use zid, claude, chatgpt, grok or openrouter");
     }
     Ok(kind)
 }

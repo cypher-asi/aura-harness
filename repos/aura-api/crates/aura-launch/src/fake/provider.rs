@@ -327,6 +327,7 @@ impl Provider for FakeProvider {
     fn plan_labels(&self, generation: &str, plan: &PlanAccess) -> Option<BTreeMap<String, String>> {
         let id = match plan.choice() {
             PlanChoice::Claude => "claude",
+            PlanChoice::Grok => "grok",
             PlanChoice::Chatgpt => "chatgpt",
         };
         Some(BTreeMap::from([

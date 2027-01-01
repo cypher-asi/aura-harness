@@ -13,6 +13,9 @@ const ACCOUNT: &str = "aura.plan_binding";
 #[derive(Deserialize)]
 #[serde(tag = "provider", rename_all = "lowercase", deny_unknown_fields)]
 pub(in crate::routes) enum Plan {
+    Grok {
+        access_token: String,
+    },
     Claude {
         access_token: String,
     },
@@ -79,13 +82,16 @@ impl Plan {
     fn kind(&self) -> ManagedPlan {
         match self {
             Self::Claude { .. } => ManagedPlan::Claude,
+            Self::Grok { .. } => ManagedPlan::Grok,
             Self::Chatgpt { .. } => ManagedPlan::Chatgpt,
         }
     }
 
     fn access(&self) -> Result<&str, Error> {
         let token = match self {
-            Self::Claude { access_token } | Self::Chatgpt { access_token, .. } => access_token,
+            Self::Grok { access_token }
+            | Self::Claude { access_token }
+            | Self::Chatgpt { access_token, .. } => access_token,
         };
         if !(1..=16384).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(Error::Fleet);
@@ -108,6 +114,7 @@ impl Plan {
                 account_id.as_str()
             }
             Self::Claude { .. } => "claude",
+            Self::Grok { .. } => "grok",
         };
         Ok(blake3::hash(format!("{generation}:{account}").as_bytes())
             .to_hex()
@@ -124,6 +131,14 @@ impl Plan {
 
     fn template(&self, env: &str) -> Value {
         match self {
+            Self::Grok { .. } => json!({
+                "provider":"grok", "env":env,
+                "headers":[["X-XAI-Token-Auth","xai-grok-cli"],
+                           ["x-grok-client-version","1.0.13"],
+                           ["x-grok-client-identifier","aura"],
+                           ["x-grok-client-mode","cli"],
+                           ["x-authenticateresponse","authenticate-response"]]
+            }),
             Self::Claude { .. } => json!({
                 "provider":"claude", "env":env,
                 "headers":[["anthropic-beta","oauth-2025-04-20"]],

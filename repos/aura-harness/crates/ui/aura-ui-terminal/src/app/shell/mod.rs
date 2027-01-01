@@ -182,6 +182,9 @@ impl App {
         if app == self.shell.app {
             return;
         }
+        if self.on_plans_page() {
+            self.leave_grok_sign_in();
+        }
         if self.shell.app.is_home() {
             self.context_menu = None;
             self.clear_pending_confirmations();
@@ -190,6 +193,7 @@ impl App {
         if self.shell.app == ShellApp::Notes {
             self.leave_notes();
         }
+        self.account.pending_unlink = None;
         self.shell.app = app;
         self.shell.hover = None;
         self.shell.areas.list.clear();

@@ -35,6 +35,30 @@ fn claim(f: &Fixture) -> Value {
 }
 
 #[tokio::test]
+async fn grok_claim_has_only_the_host_bound_placeholder_and_fixed_headers() {
+    let f = fixture(Plan::Grok {
+        access_token: ACCESS.to_owned(),
+    });
+    let receipt = f.launch(&mut Diagnostic::default()).await.unwrap();
+    assert_eq!(receipt["machines"][0]["labels"]["aura.plan"], "grok");
+    assert!(!receipt.to_string().contains(ACCESS));
+    let input = claim(&f);
+    let plan = &input["plans"][0];
+    assert_eq!(plan["provider"], "grok");
+    assert!(plan["env"].as_str().unwrap().ends_with("_GROK"));
+    assert_eq!(
+        plan["headers"],
+        serde_json::json!([
+            ["X-XAI-Token-Auth", "xai-grok-cli"],
+            ["x-grok-client-version", "1.0.13"],
+            ["x-grok-client-identifier", "aura"],
+            ["x-grok-client-mode", "cli"],
+            ["x-authenticateresponse", "authenticate-response"]
+        ])
+    );
+}
+
+#[tokio::test]
 async fn bootstrap_attaches_only_the_allocation_placeholder_before_claim() {
     let f = fixture(chatgpt(ACCOUNT));
     let receipt = f.launch(&mut Diagnostic::default()).await.unwrap();

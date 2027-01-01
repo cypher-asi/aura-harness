@@ -94,7 +94,7 @@ fn turn_price(id: &str, backend: ModelBackend) -> Option<f64> {
 /// OpenRouter (billed per call to the user's key), then anything else.
 const fn route_rank(backend: ModelBackend) -> u8 {
     match backend {
-        ModelBackend::Claude | ModelBackend::Chatgpt => 0,
+        ModelBackend::Claude | ModelBackend::Chatgpt | ModelBackend::Grok => 0,
         ModelBackend::Router => 1,
         ModelBackend::OpenRouter => 2,
         ModelBackend::Local => 3,

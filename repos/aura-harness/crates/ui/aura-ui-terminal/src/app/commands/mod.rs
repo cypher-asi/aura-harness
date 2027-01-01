@@ -46,6 +46,10 @@ impl App {
     }
 
     fn cmd_prompt_link_code(&mut self, provider: &str) {
+        if provider.eq_ignore_ascii_case("grok") {
+            self.begin_grok_sign_in();
+            return;
+        }
         self.chat_state = AppState::LinkCode;
         self.input.text.clear();
         self.input.cursor_pos = 0;
@@ -167,6 +171,8 @@ impl App {
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
             UiCommand::SetPhoneLink(on) => self.account.phone_link = Some(on),
+            UiCommand::SetPlanUsage(usage) => self.account.usage = usage,
+            UiCommand::PlanUsageChecked { link_id, ok } => self.checked_plan(&link_id, ok),
             UiCommand::PowerProgress(progress) => self.power_progress(progress),
             UiCommand::SetModels {
                 options,
@@ -180,10 +186,17 @@ impl App {
             } => {
                 self.note_sign_in(user.as_deref(), account.as_ref());
                 self.account.zid = account;
+                if self.account.linked != linked {
+                    self.account.pending_unlink = None;
+                    self.account
+                        .checks
+                        .retain(|id, _| linked.iter().any(|link| link.id == *id));
+                }
                 self.account.linked = linked;
                 self.cmd_set_models(options, current, route, user, plans, thinking);
             }
             UiCommand::PromptLinkCode { provider } => self.cmd_prompt_link_code(&provider),
+            UiCommand::GrokLinkResult(result) => self.finish_grok_sign_in(result),
             UiCommand::EndLink => self.cmd_end_link(),
             _ => {}
         }

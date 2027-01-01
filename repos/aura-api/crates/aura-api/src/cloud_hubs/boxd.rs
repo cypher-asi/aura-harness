@@ -38,6 +38,7 @@ pub const LABEL_USER: &str = "aura.user";
 /// Owner plans supported by the managed fleet.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum ManagedPlan {
+    Grok,
     Claude,
     Chatgpt,
 }
@@ -48,6 +49,7 @@ impl ManagedPlan {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
+            Self::Grok => "grok",
             Self::Chatgpt => "chatgpt",
         }
     }

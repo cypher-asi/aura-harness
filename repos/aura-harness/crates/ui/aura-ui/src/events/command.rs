@@ -387,11 +387,9 @@ pub enum UiCommand {
     /// What a BENCH tab action did (pick, apply, dismiss, ...), or why it
     /// could not
     BenchNotice(Result<String, String>),
-    /// The LOG tab's content for `view.agent_id`. Ignored by a UI showing
-    /// another agent.
+    /// LOG tab for `view.agent_id`, ignored while showing another agent.
     LogView(Box<LogView>),
-    /// Why the LOG tab of `agent_id` has nothing to show (no run yet,
-    /// tracing off, ...)
+    /// Why the LOG tab of `agent_id` has nothing to show.
     LogNotice { agent_id: String, notice: String },
 
     /// Set the API status (URL and whether it's active)
@@ -402,13 +400,15 @@ pub enum UiCommand {
         active: bool,
     },
 
-    /// The Postgres sync's line for the header (`AURA_DB_MODE=primary`):
-    /// `Database offline, 3 changes waiting to sync`, or `None` to clear
-    /// it.
+    /// Postgres sync status in the header, or `None` to clear it.
     SetDbSync(Option<String>),
     /// Whether the phone link (Settings › Account) is on now: sent at the
     /// start and after each [`UiEvent::SetPhoneLink`]
     SetPhoneLink(bool),
+    /// Local usage snapshots of this identity's subscription accounts.
+    SetPlanUsage(Vec<PlanUsageView>),
+    /// Result of an explicit check. A failed check leaves prior readings intact.
+    PlanUsageChecked { link_id: String, ok: bool },
     /// A power stop moved on (`UiEvent::PowerStop`); every tab shows it
     PowerProgress(PowerProgress),
 
@@ -437,9 +437,9 @@ pub enum UiCommand {
         /// Provider label shown in the prompt
         provider: String,
     },
-
-    /// A plan link attempt finished (successfully or not); drop any model
-    /// pick that was waiting on it
+    /// Finish Grok's private Plans prompt without sending a message to chat.
+    GrokLinkResult(Result<(), String>),
+    /// Drop a pending model pick after linking.
     EndLink,
 
     /// The active agent's current plan, `None` when it has none

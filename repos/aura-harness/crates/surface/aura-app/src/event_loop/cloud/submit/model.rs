@@ -106,7 +106,7 @@ fn machine_model(
     ))
 }
 
-/// Managed Gate may pick either linked subscription, but choosing Gate
+/// Managed Gate may pick a linked subscription, but choosing Gate
 /// does not authorize a metered turn when those plans are unavailable.
 fn gate_machine_pick(
     models: &ModelSelection,
@@ -119,13 +119,13 @@ fn gate_machine_pick(
         runnable.retain(|candidate| {
             matches!(
                 plan_of_model(&candidate.id),
-                Some(ProviderKind::Claude | ProviderKind::Chatgpt)
+                Some(ProviderKind::Claude | ProviderKind::Chatgpt | ProviderKind::Grok)
             )
         });
         if runnable.is_empty() {
             return Err(
                 "Gate needs an available plan on this managed machine. Link one with \
-                 `/login claude` or `/login chatgpt`, or explicitly choose a Gateway model \
+                 `/login claude`, `/login chatgpt` or `/login grok`, or explicitly choose a Gateway model \
                  with `/model`."
                     .into(),
             );
@@ -135,7 +135,7 @@ fn gate_machine_pick(
         .map(|pick| pick.id.clone())
         .ok_or_else(|| {
             "Gate has no model this cloud agent's machine can run. Link a plan \
-             (`/login claude`, `/login chatgpt`), sign in with `/login`, or choose a cloud \
+             (`/login claude`, `/login chatgpt`, `/login grok`), sign in with `/login`, or choose a cloud \
              model for it."
                 .to_string()
         })
@@ -162,7 +162,7 @@ fn plan_refusal(model: &str, linked: &[ProviderKind]) -> Option<String> {
     })
 }
 
-/// The plan a model id is served by (`claude/...`, `chatgpt/...`,
+/// The plan a model id is served by (`claude/...`, `chatgpt/...`, `grok/...`,
 /// `openrouter/...`), if any.
 pub(in crate::event_loop::cloud) fn plan_of_model(model: &str) -> Option<ProviderKind> {
     let (prefix, _) = model.split_once('/')?;
@@ -191,7 +191,11 @@ mod tests {
 
     #[test]
     fn managed_gate_prefers_each_linked_plan_and_direct_gate_keeps_its_pick() {
-        for plan in [ProviderKind::Chatgpt, ProviderKind::Claude] {
+        for plan in [
+            ProviderKind::Chatgpt,
+            ProviderKind::Claude,
+            ProviderKind::Grok,
+        ] {
             let models =
                 with_gateway("aura-claude-opus-4-7", &[plan]).for_choice(Some(GATE_MODEL_ID));
             let selected = machine_model(&models, &[plan], true).unwrap();

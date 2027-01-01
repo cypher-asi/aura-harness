@@ -25,7 +25,7 @@ pub fn context_window_for_model(model: &str) -> u64 {
     let live = || live_context_window(model);
     if matches!(
         backend_for(model),
-        ModelBackend::OpenRouter | ModelBackend::Chatgpt
+        ModelBackend::OpenRouter | ModelBackend::Chatgpt | ModelBackend::Grok
     ) {
         if let Some(window) = live() {
             return window;

@@ -6,7 +6,7 @@ use clap::{Args, Subcommand};
 #[derive(Args, Debug)]
 pub struct LoginArgs {
     /// `zid` (default) to sign in with ZID (email and password through
-    /// zauth), `claude` / `chatgpt` to use your own plan directly (again with another
+    /// zauth), `claude` / `chatgpt` / `grok` to use your plan (again with another
     /// account to add it: calls go to the account with the most usage
     /// left), or `openrouter` for models billed to your OpenRouter
     /// credits.
@@ -14,8 +14,7 @@ pub struct LoginArgs {
     pub provider: String,
     /// Headless sign-in instead of a local browser redirect. Claude and
     /// OpenRouter show a code to paste (OpenRouter also accepts an
-    /// `sk-or-` API key). ChatGPT shows a device code and waits for it
-    /// to be approved.
+    /// `sk-or-` API key). ChatGPT and Grok show a device code and wait for approval.
     #[arg(long)]
     pub paste: bool,
 }
@@ -23,7 +22,7 @@ pub struct LoginArgs {
 /// Arguments for `aura logout`.
 #[derive(Args, Debug)]
 pub struct LogoutArgs {
-    /// `zid` (default) to sign out, or `claude` / `chatgpt` /
+    /// `zid` (default) to sign out, or `claude` / `chatgpt` / `grok` /
     /// `openrouter` to unlink.
     #[arg(default_value = "zid", conflicts_with = "all")]
     pub provider: String,

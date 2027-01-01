@@ -54,6 +54,7 @@ pub(crate) mod origin;
 pub(crate) mod os_processes;
 mod pacing;
 pub(crate) mod plan_mode;
+mod plan_usage;
 pub(crate) mod policies;
 mod power_stop;
 pub(crate) mod processes;
@@ -119,7 +120,7 @@ pub use uploads::media::{GenerateMediaTool, PublishMediaTool};
 use crate::model_selection::ModelSelection;
 use aura_agent::AgentLoop;
 use aura_agent_kernel::Kernel;
-use aura_auth::{AuthManager, PendingLink};
+use aura_auth::AuthManager;
 use aura_core_types::{AgentId, Transaction};
 use aura_ui::{UiCommand, UiEvent};
 use delivery::{start_next, submit};
@@ -210,7 +211,7 @@ pub(super) struct LoopState<'a> {
     pub(super) processes: Arc<ProcessTable>,
     pub(super) auth: Arc<AuthManager>,
     /// Plan sign-in waiting for a pasted code.
-    pub(super) pending_link: Option<PendingLink>,
+    pub(super) pending_link: Option<auth::LinkInput>,
     pub(super) approvals: Arc<TerminalApprovals>,
     /// The comparison waiting for `/compare go`, and the one running.
     pub(super) compare: compare::CompareState,

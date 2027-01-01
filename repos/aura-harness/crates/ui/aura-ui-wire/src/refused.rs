@@ -74,6 +74,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::LinkSubscription { .. }
         | UiEvent::LinkCode { .. }
         | UiEvent::Unlink { .. }
+        | UiEvent::RefreshPlanUsage(_)
         | UiEvent::Whoami
         | UiEvent::UnlockKeyring
         | UiEvent::ShowLogPath
