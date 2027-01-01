@@ -23,10 +23,22 @@ fn assert_no_plan_parts(part: impl Fn(usize, usize) -> ::keyring::Entry) {
 #[test]
 #[ignore = "writes and removes disposable Windows Credential Manager entries"]
 fn oversized_chatgpt_tokens_in_windows_credential_manager() {
+    round_trip_large_plan(ProviderKind::Chatgpt);
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "writes and removes disposable Windows Credential Manager entries"]
+fn oversized_grok_tokens_in_windows_credential_manager() {
+    round_trip_large_plan(ProviderKind::Grok);
+}
+
+#[cfg(windows)]
+fn round_trip_large_plan(kind: ProviderKind) {
     let dir = tempfile::tempdir().unwrap();
     let id = format!("size-test-{}", uuid::Uuid::new_v4());
-    let user = format!("chatgpt:{id}");
-    let plan = link(&id, Owner::Local, ProviderKind::Chatgpt);
+    let user = format!("{}:{id}", kind.id());
+    let plan = link(&id, Owner::Local, kind);
     let keyring = Keyring::system();
     let vault = Vault::with_keyring(dir.path(), keyring.clone());
     let mut large = tokens(&"synthetic-".repeat(410));
@@ -79,10 +91,17 @@ fn oversized_chatgpt_tokens_in_windows_credential_manager() {
 #[test]
 #[ignore = "writes and removes a disposable Windows Credential Manager entry"]
 fn remove_plan_from_windows_credential_manager() {
+    for kind in [ProviderKind::Chatgpt, ProviderKind::Grok] {
+        remove_windows_plan(kind);
+    }
+}
+
+#[cfg(windows)]
+fn remove_windows_plan(kind: ProviderKind) {
     let dir = tempfile::tempdir().unwrap();
     let id = format!("unlink-test-{}", uuid::Uuid::new_v4());
-    let user = format!("chatgpt:{id}");
-    let plan = link(&id, Owner::Local, ProviderKind::Chatgpt);
+    let user = format!("{}:{id}", kind.id());
+    let plan = link(&id, Owner::Local, kind);
     let keyring = Keyring::system();
     assert!(keyring.read(&user).unwrap().is_none());
     let vault = Vault::with_keyring(dir.path(), keyring.clone());

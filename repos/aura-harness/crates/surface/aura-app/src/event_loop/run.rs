@@ -206,6 +206,7 @@ pub(super) async fn run_loop(
     cloud::restore_owner(state);
     let mut waits = Waits::new(state);
     let mut readings = Vec::new();
+    let mut grok = plan_usage::GrokPoll::default();
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
             return LoopEnd::Quit;
@@ -220,6 +221,7 @@ pub(super) async fn run_loop(
             continue;
         }
         if matches!(arrived, Arrived::PlanUsage) {
+            grok.tick(state);
             plan_usage::sync(state, &mut readings).await;
             continue;
         }

@@ -2,6 +2,7 @@
 //! plan can actually use instead of a list baked into the binary.
 
 mod chatgpt;
+mod grok;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +21,7 @@ use crate::model_catalog::{
 use crate::ReasonerError;
 
 pub use chatgpt::fetch_chatgpt_models;
+pub use grok::fetch_grok_models;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Guards against a server that keeps reporting `has_more`.

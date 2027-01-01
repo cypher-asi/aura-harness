@@ -51,7 +51,10 @@ pub(crate) const COMMANDS: [(&str, &str); 33] = [
     ("/approval [level]", "What asks for approval"),
     ("/plan /build [path]", "Plan mode; channel: review"),
     ("/login /whoami", "Login for cloud models, status"),
-    ("/login <plan> [paste]", "Link a claude or chatgpt plan"),
+    (
+        "/login <plan> [paste]",
+        "Link a Claude, ChatGPT or Grok plan",
+    ),
     ("/logout [plan]", "Sign out / unlink"),
     ("/expand", "Chat panel full screen"),
     ("/quit /shutdown", "Exit; or stop, check the build"),

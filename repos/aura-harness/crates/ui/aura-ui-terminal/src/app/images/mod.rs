@@ -216,7 +216,7 @@ impl App {
     pub fn paste_clipboard(&mut self, clipboard: std::io::Result<Clipboard>) {
         self.ticks.redraw = true;
         match clipboard {
-            Ok(Clipboard::Image(_)) if self.modal().is_some() => {}
+            Ok(Clipboard::Image(_)) if self.modal().is_some() || self.on_plans_page() => {}
             Ok(Clipboard::Image(_)) if self.terminal_pane() => {
                 self.notifications.show(Some((
                     "The clipboard holds an image; only text can be pasted at the terminal prompt"
@@ -258,6 +258,9 @@ impl App {
     /// is typed; other text is inserted at the cursor, newlines included,
     /// instead of sending the message at the first one.
     pub fn handle_paste(&mut self, text: &str) {
+        if self.paste_grok_code(text) {
+            return;
+        }
         if let Some(modal) = self.modal() {
             // Of the modals, only the forms have fields to paste into.
             if modal == ModalKind::Dialog(Dialog::Form) {

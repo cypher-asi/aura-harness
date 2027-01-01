@@ -33,6 +33,7 @@ pub struct RoutedProvider {
     router: SharedProvider,
     claude: Option<SharedProvider>,
     chatgpt: Option<SharedProvider>,
+    grok: Option<SharedProvider>,
     openrouter: Option<SharedProvider>,
     /// Where a `claude/*` call goes at its plan's limit, for requests
     /// that don't say
@@ -52,6 +53,7 @@ impl RoutedProvider {
             router,
             claude: None,
             chatgpt: None,
+            grok: None,
             openrouter: None,
             plan_fallback: PlanLimitFallback::Off,
             fallback_until: Mutex::new(None),
@@ -86,6 +88,13 @@ impl RoutedProvider {
     #[must_use]
     pub fn with_chatgpt(mut self, provider: SharedProvider) -> Self {
         self.chatgpt = Some(provider);
+        self
+    }
+
+    /// Serve `grok/*` models with `provider`.
+    #[must_use]
+    pub fn with_grok(mut self, provider: SharedProvider) -> Self {
+        self.grok = Some(provider);
         self
     }
 
@@ -152,6 +161,7 @@ impl RoutedProvider {
             ModelBackend::Router => return Ok((self.router.as_ref(), request)),
             ModelBackend::Claude => self.claude.as_deref(),
             ModelBackend::Chatgpt => self.chatgpt.as_deref(),
+            ModelBackend::Grok => self.grok.as_deref(),
             ModelBackend::OpenRouter => self.openrouter.as_deref(),
         };
         subscription

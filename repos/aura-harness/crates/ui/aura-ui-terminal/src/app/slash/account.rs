@@ -53,7 +53,9 @@ impl App {
             (None, _) if arg.is_empty() || arg.eq_ignore_ascii_case("zid") => UiEvent::Logout,
             (None, _) => {
                 self.notifications.show(Some((
-                    format!("Unknown provider: {arg}. Use zid, claude, chatgpt or openrouter."),
+                    format!(
+                        "Unknown provider: {arg}. Use zid, claude, chatgpt, grok or openrouter."
+                    ),
                     NotificationType::Warning,
                 )));
                 return;
@@ -78,7 +80,9 @@ impl App {
             self.start_link(provider, paste);
         } else {
             self.notifications.show(Some((
-                format!("Unknown provider: {target}. Use zid, claude, chatgpt or openrouter."),
+                format!(
+                    "Unknown provider: {target}. Use zid, claude, chatgpt, grok or openrouter."
+                ),
                 NotificationType::Warning,
             )));
         }
@@ -103,7 +107,9 @@ impl App {
     /// Ask the event loop to link a personal plan.
     pub(in crate::app) fn start_link(&mut self, provider: &str, paste: bool) {
         self.close_dialog();
-        self.status = format!("Linking {provider}...");
+        if provider != "grok" || paste {
+            self.status = format!("Linking {provider}...");
+        }
         if let Some(tx) = &self.link.event_tx {
             let _ = tx.try_send(UiEvent::LinkSubscription {
                 provider: provider.to_string(),
@@ -246,6 +252,7 @@ fn plan_provider(arg: &str) -> Option<&'static str> {
         "claude" | "anthropic" => Some("claude"),
         "chatgpt" | "openai" => Some("chatgpt"),
         "openrouter" | "open-router" | "or" => Some("openrouter"),
+        "grok" | "xai" | "x-ai" => Some("grok"),
         _ => None,
     }
 }

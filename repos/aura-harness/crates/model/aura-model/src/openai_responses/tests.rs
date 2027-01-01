@@ -27,12 +27,15 @@ fn request(messages: Vec<Message>) -> ModelRequest {
 }
 
 fn reasoning_signature() -> String {
-    encode_reasoning(&[json!({
-        "type": "reasoning",
-        "id": "rs_1",
-        "summary": [],
-        "encrypted_content": "opaque",
-    })])
+    encode_reasoning(
+        ResponsesPlan::Chatgpt,
+        &[json!({
+            "type": "reasoning",
+            "id": "rs_1",
+            "summary": [],
+            "encrypted_content": "opaque",
+        })],
+    )
     .unwrap()
 }
 
@@ -80,7 +83,7 @@ fn tool_loop_request() -> ModelRequest {
 
 #[test]
 fn body_follows_chatgpt_contract() {
-    let body = convert::request_body(&tool_loop_request());
+    let body = convert::request_body(&tool_loop_request(), ResponsesPlan::Chatgpt);
 
     assert_eq!(body["model"], "gpt-5.4");
     assert_eq!(body["instructions"], "be helpful");
@@ -121,7 +124,7 @@ fn assign_wire_keeps_optional_selectors_and_enums() {
         )])
         .try_build()
         .unwrap();
-    let body = convert::request_body(&req);
+    let body = convert::request_body(&req, ResponsesPlan::Chatgpt);
     let function = &body["tools"][0];
     assert_eq!(function["strict"], false);
     assert_eq!(function["parameters"], schema);
@@ -129,7 +132,7 @@ fn assign_wire_keeps_optional_selectors_and_enums() {
 
 #[test]
 fn body_input_maps_history_to_responses_items() {
-    let body = convert::request_body(&tool_loop_request());
+    let body = convert::request_body(&tool_loop_request(), ResponsesPlan::Chatgpt);
 
     let input = body["input"].as_array().unwrap();
     let kinds: Vec<&str> = input
@@ -167,7 +170,12 @@ fn reasoning_signatures_are_recognised() {
     };
     assert!(is_openai_reasoning(&ours));
     assert!(!is_openai_reasoning(&theirs));
-    assert_eq!(reasoning_items(&reasoning_signature()).unwrap().len(), 1);
+    assert_eq!(
+        reasoning_items(ResponsesPlan::Chatgpt, &reasoning_signature())
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 fn sse(events: &[Value]) -> String {
@@ -213,7 +221,7 @@ fn accumulate(events: &[StreamEvent]) -> ModelResponse {
 
 #[test]
 fn decoder_builds_text_tool_and_reasoning() {
-    let mut decoder = Decoder::new("gpt-5.4");
+    let mut decoder = Decoder::new("gpt-5.4", ResponsesPlan::Chatgpt);
     let events: Vec<StreamEvent> = tool_turn_events()
         .iter()
         .flat_map(|e| decoder.event(e))
@@ -242,14 +250,15 @@ fn json_response_object_is_accepted() {
         "output": [{"type": "message", "content": [{"type": "output_text", "text": "hello"}]}],
         "usage": {"input_tokens": 5, "output_tokens": 1},
     });
-    let response = accumulate(&Decoder::new("gpt-5.4").response_object(&body));
+    let response =
+        accumulate(&Decoder::new("gpt-5.4", ResponsesPlan::Chatgpt).response_object(&body));
     assert_eq!(response.stop_reason, StopReason::EndTurn);
     assert_eq!(response.message.text_content(), "hello");
 }
 
 #[test]
 fn failed_and_truncated_streams_surface_errors() {
-    let mut decoder = Decoder::new("gpt-5.4");
+    let mut decoder = Decoder::new("gpt-5.4", ResponsesPlan::Chatgpt);
     let events = decoder.event(&json!({"type": "response.failed",
         "response": {"error": {"message": "usage limit reached"}}}));
     assert!(
@@ -257,7 +266,7 @@ fn failed_and_truncated_streams_surface_errors() {
     );
 
     let mut acc = StreamAccumulator::new();
-    let mut decoder = Decoder::new("gpt-5.4");
+    let mut decoder = Decoder::new("gpt-5.4", ResponsesPlan::Chatgpt);
     for event in &tool_turn_events()[..4] {
         for e in decoder.event(event) {
             acc.process(&e);
@@ -396,11 +405,38 @@ async fn http_errors_are_classified() {
     );
 }
 
+#[tokio::test]
+async fn grok_limits_and_reasoning_are_provider_specific() {
+    let body = r#"{"error":{"type":"usage_limit_reached","message":"busy"}}"#;
+    let (addr, server) = serve_once(format!(
+        "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )).await;
+    let provider =
+        OpenAiResponsesProvider::for_plan(format!("http://{addr}/v1"), ResponsesPlan::Grok)
+            .unwrap();
+    let mut request = tool_loop_request();
+    let version = ("x-grok-client-version".into(), "1.0.13".into());
+    request.extra_headers.push(version);
+    let err = provider.complete(request).await.unwrap_err();
+    let ReasonerError::LimitReached(limit) = err else {
+        panic!("expected a Grok limit")
+    };
+    assert_eq!(limit.plan, Some(crate::Plan::Grok));
+    assert!(limit.message.starts_with("Grok:"));
+    let sent = server.await.unwrap();
+    assert!(!sent.contains("rs_1"));
+    assert!(sent.contains("x-grok-client-version: 1.0.13"));
+    let sig = encode_reasoning(ResponsesPlan::Grok, &[json!({"type":"reasoning"})]).unwrap();
+    assert!(reasoning_items(ResponsesPlan::Grok, &sig).is_some());
+    assert!(reasoning_items(ResponsesPlan::Chatgpt, &sig).is_none());
+}
+
 fn salted(salt: Option<&str>, preamble: Option<&str>) -> Value {
     let mut req = request(vec![Message::user("hi")]);
     req.cache_salt = salt.map(str::to_string);
     req.system_preamble = preamble.map(str::to_string);
-    convert::request_body(&req)
+    convert::request_body(&req, ResponsesPlan::Chatgpt)
 }
 
 #[test]
@@ -414,7 +450,10 @@ fn no_salt_sends_the_body_as_without_the_field() {
             .try_build()
             .unwrap();
         unsalted.system_preamble = preamble.map(str::to_string);
-        assert_eq!(salted(None, preamble), convert::request_body(&unsalted));
+        assert_eq!(
+            salted(None, preamble),
+            convert::request_body(&unsalted, ResponsesPlan::Chatgpt)
+        );
     }
     assert_eq!(salted(None, None)["tools"][0]["description"], "Read a file");
 }
@@ -447,12 +486,12 @@ fn salt_follows_the_required_preamble() {
     req.system = String::new();
     req.cache_salt = Some("x:B".into());
     assert_eq!(
-        convert::request_body(&req)["instructions"],
+        convert::request_body(&req, ResponsesPlan::Chatgpt)["instructions"],
         "[cache scope: x:B]"
     );
     req.system_preamble = Some("You are Codex.".into());
     assert_eq!(
-        convert::request_body(&req)["instructions"],
+        convert::request_body(&req, ResponsesPlan::Chatgpt)["instructions"],
         "You are Codex.\n\n[cache scope: x:B]"
     );
 }

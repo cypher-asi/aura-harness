@@ -156,7 +156,6 @@ pub fn routed_provider_with(
     if let Some(resolver) = subscriptions {
         let claude = AnthropicProvider::new(AnthropicConfig::anthropic_direct())?
             .without_router_body_extensions();
-        let chatgpt = OpenAiResponsesProvider::from_env()?;
         let openrouter = AnthropicProvider::new(AnthropicConfig::openrouter())?
             .with_sse_for_all_models()
             .without_router_body_extensions()
@@ -170,7 +169,13 @@ pub fn routed_provider_with(
             )))
             .with_chatgpt(Arc::new(PlanPool::new(
                 ProviderKind::Chatgpt,
-                Arc::new(chatgpt),
+                Arc::new(OpenAiResponsesProvider::from_env()?),
+                resolver.clone(),
+                book.clone(),
+            )))
+            .with_grok(Arc::new(PlanPool::new(
+                ProviderKind::Grok,
+                Arc::new(OpenAiResponsesProvider::grok()?),
                 resolver.clone(),
                 book,
             )))

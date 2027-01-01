@@ -276,3 +276,14 @@ fn the_cheapest_fast_model_classifies_else_the_local_default() {
     let (guest, _) = selection_on(AuthSummary::default(), GATE_MODEL_ID);
     assert_eq!(guest.classifier_model(), LOCAL);
 }
+
+#[test]
+fn grok_selection_needs_its_own_link() {
+    let (mut selection, mut config) = selection(Some("demo"));
+    let err = selection.select(&mut config, "grok/grok-4.7").unwrap_err();
+    assert!(err.contains("/login grok"), "{err}");
+    selection.set_auth(signed_in(Some("demo"), &[ProviderKind::Grok]));
+    selection
+        .select(&mut config, "grok/grok-4.7")
+        .expect("linked Grok plan");
+}

@@ -207,6 +207,7 @@ impl Capabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlanChoice {
+    Grok,
     Claude,
     Chatgpt,
 }
@@ -215,6 +216,9 @@ pub enum PlanChoice {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "lowercase")]
 pub enum PlanAccess {
+    Grok {
+        access_token: String,
+    },
     Claude {
         access_token: String,
     },
@@ -229,6 +233,7 @@ impl PlanAccess {
     pub const fn choice(&self) -> PlanChoice {
         match self {
             Self::Claude { .. } => PlanChoice::Claude,
+            Self::Grok { .. } => PlanChoice::Grok,
             Self::Chatgpt { .. } => PlanChoice::Chatgpt,
         }
     }

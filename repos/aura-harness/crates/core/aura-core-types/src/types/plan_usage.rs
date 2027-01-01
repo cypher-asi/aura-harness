@@ -13,6 +13,8 @@ pub enum Plan {
     Claude,
     /// ChatGPT Plus or Pro (`chatgpt/*` routes).
     Chatgpt,
+    /// SuperGrok or X Premium (`grok/*` routes).
+    Grok,
 }
 
 impl Plan {
@@ -22,6 +24,7 @@ impl Plan {
         match self {
             Self::Claude => "Claude plan",
             Self::Chatgpt => "ChatGPT plan",
+            Self::Grok => "Grok plan",
         }
     }
 }

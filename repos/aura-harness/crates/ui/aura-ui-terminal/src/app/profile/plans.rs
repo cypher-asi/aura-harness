@@ -32,9 +32,10 @@ const UNKNOWN: &str = "unknown";
 
 /// The plans that can be linked: the `/login` id, the name, and what
 /// linking does once one is linked.
-const LINKABLE: [(&str, &str, &str); 3] = [
+const LINKABLE: [(&str, &str, &str); 4] = [
     ("claude", "Claude", "add another account"),
     ("chatgpt", "ChatGPT", "add another account"),
+    ("grok", "Grok", "add another account"),
     ("openrouter", "OpenRouter", "replace the key"),
 ];
 
@@ -171,7 +172,11 @@ impl App {
     /// Profile › Plans: the linked plans, linking another, and where the
     /// model defaults are.
     pub(super) fn profile_plans(&self) -> Vec<PageRow> {
-        let mut rows = self.linked_plan_rows();
+        let mut rows = self.pending.grok.rows();
+        if self.pending.grok.active() {
+            return rows;
+        }
+        rows.extend(self.linked_plan_rows());
         rows.extend(self.link_plan_rows());
         rows.push(PageRow::gap());
         rows.push(PageRow::heading("Models"));

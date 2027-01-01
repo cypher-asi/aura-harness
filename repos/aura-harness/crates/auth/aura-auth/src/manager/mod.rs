@@ -68,6 +68,7 @@ pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
     match provider {
         ProviderKind::Claude => Some(aura_auth_claude::TERMS_NOTICE),
         ProviderKind::Chatgpt => Some(aura_auth_chatgpt::TERMS_NOTICE),
+        ProviderKind::Grok => Some(aura_auth_grok::TERMS_NOTICE),
         _ => None,
     }
 }
@@ -154,8 +155,8 @@ pub struct AuthManager {
 }
 
 impl AuthManager {
-    /// Production manager: `~/.aura` vault, ZID, ChatGPT, Claude and
-    /// OpenRouter.
+    /// Production manager: `~/.aura` vault, ZID, ChatGPT, Claude, Grok
+    /// and OpenRouter.
     ///
     /// # Errors
     ///
@@ -166,6 +167,7 @@ impl AuthManager {
             Self::with_identity(vault, Arc::new(aura_auth_zid::ZidIdentity::new()?))
                 .with_subscription(Arc::new(aura_auth_chatgpt::ChatgptProvider::new()))
                 .with_subscription(Arc::new(aura_auth_claude::ClaudeProvider::new()))
+                .with_subscription(Arc::new(aura_auth_grok::GrokProvider::new()))
                 .with_subscription(Arc::new(aura_auth_openrouter::OpenRouterProvider::new())),
         )
     }

@@ -95,6 +95,9 @@ fn capture(snapshot: &Snapshot) -> crate::cloud_hubs::boxd::Capture {
 /// The old path's plan, for the same labels, secret names and templates.
 fn plan(access: &PlanAccess) -> Plan {
     match access {
+        PlanAccess::Grok { access_token } => Plan::Grok {
+            access_token: access_token.clone(),
+        },
         PlanAccess::Claude { access_token } => Plan::Claude {
             access_token: access_token.clone(),
         },
@@ -220,6 +223,7 @@ impl Provider for BoxdProvider {
     async fn remove_plan(&self, generation: &str, choice: PlanChoice) -> Result<(), ProviderError> {
         let kind = match choice {
             PlanChoice::Claude => crate::cloud_hubs::boxd::ManagedPlan::Claude,
+            PlanChoice::Grok => crate::cloud_hubs::boxd::ManagedPlan::Grok,
             PlanChoice::Chatgpt => crate::cloud_hubs::boxd::ManagedPlan::Chatgpt,
         };
         crate::routes::fleet::vms::model::remove_launched(&self.hubs, &self.owner, generation, kind)

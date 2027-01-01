@@ -214,6 +214,44 @@ fn profile_plans_in_the_window_show_each_plan_with_its_token_masked() {
     }
 }
 
+#[test]
+fn grok_code_field_is_visible_and_masked_until_the_link_finishes() {
+    for seeded in [false, true] {
+        let mut stage = stage();
+        if seeded {
+            stage.seed(false);
+        }
+        stage.shell.commands([aura_ui::UiCommand::PromptLinkCode {
+            provider: "Grok".into(),
+        }]);
+        stage.shell.frame(stage.now);
+        let text = stage.shell.shown_text();
+        assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Profile);
+        assert!(
+            text.contains("Grok code") && text.contains("Paste Grok code here"),
+            "{text}"
+        );
+        for c in ["d", "e", "m", "o"] {
+            stage.shell.key_pressed(&Press::chord(c, c, c), stage.now);
+        }
+        stage.shell.frame(stage.now);
+        let text = stage.shell.shown_text();
+        assert!(text.contains("••••") && !text.contains("demo"), "{text}");
+        stage.shell.commands([
+            aura_ui::UiCommand::GrokLinkResult(Ok(())),
+            aura_ui::UiCommand::EndLink,
+        ]);
+        stage.shell.frame(stage.now);
+        let text = stage.shell.shown_text();
+        assert!(
+            !text.contains("Grok code") && text.contains("No further code needed"),
+            "{text}"
+        );
+        stage.shell.tabs.front_mut().tui.handle_paste("late-secret");
+        assert!(stage.shell.tabs.front().tui.input().is_empty());
+    }
+}
+
 /// Profile › Billing in the window, the session's first read asked.
 fn on_billing() -> super::Stage {
     let mut stage = stage();

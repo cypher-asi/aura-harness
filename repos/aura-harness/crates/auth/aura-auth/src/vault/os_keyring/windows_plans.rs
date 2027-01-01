@@ -15,7 +15,7 @@ const MAX_PARTS: usize = 32;
 pub(super) struct PlanStore<B>(pub(super) B);
 
 fn is_plan(user: &str) -> bool {
-    user.starts_with("chatgpt:") || user.starts_with("claude:")
+    user.starts_with("chatgpt:") || user.starts_with("claude:") || user.starts_with("grok:")
 }
 
 fn part_name(user: &str, bank: usize, index: usize) -> String {

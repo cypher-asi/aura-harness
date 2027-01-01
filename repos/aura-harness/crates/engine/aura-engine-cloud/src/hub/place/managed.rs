@@ -65,7 +65,7 @@ async fn report_route(model: Option<&str>, boot: &BootReporter) -> CloudResult<(
         if model.trim().is_empty() {
             return Err(CloudError::Auth(
                 "The selected model cannot run on this managed machine. Link its plan \
-                 (`/login chatgpt` or `/login claude`) or choose a cloud model with `/model`."
+                 (`/login chatgpt`, `/login claude` or `/login grok`) or choose a cloud model with `/model`."
                     .into(),
             ));
         }

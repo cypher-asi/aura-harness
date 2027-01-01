@@ -1,6 +1,7 @@
 //! What a failed `/responses` call says: its status, the provider's
 //! words and, for a 429, whether the plan's limit ran out.
 
+use super::ResponsesPlan;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -12,7 +13,10 @@ const ERROR_PREVIEW_CHARS: usize = 500;
 /// How Codex refuses a model the ChatGPT plan does not offer.
 const UNSUPPORTED_MODEL: &str = "is not supported when using Codex with a ChatGPT account";
 
-pub(super) async fn http_error(response: reqwest::Response) -> ReasonerError {
+pub(super) async fn http_error(
+    response: reqwest::Response,
+    provider: ResponsesPlan,
+) -> ReasonerError {
     let status = response.status().as_u16();
     let headers = response.headers();
     let retry_after = headers
@@ -25,7 +29,8 @@ pub(super) async fn http_error(response: reqwest::Response) -> ReasonerError {
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let now = crate::limit::now_unix();
-    let windows = crate::plan_usage::from_headers(headers, now);
+    let mut windows = crate::plan_usage::from_headers(headers, now);
+    windows.retain(|usage| usage.plan == provider.plan());
     let body = tokio::time::timeout(Duration::from_secs(30), response.text())
         .await
         .ok()
@@ -42,12 +47,17 @@ pub(super) async fn http_error(response: reqwest::Response) -> ReasonerError {
         })
         .unwrap_or_else(|| body.chars().take(ERROR_PREVIEW_CHARS).collect());
     let refused = Refused {
+        plan: provider.plan(),
         error: json.as_ref().and_then(|v| v.get("error")),
         retry_after,
         windows: &windows,
         now,
     };
-    let message = explained(status, format!("ChatGPT: {detail}"));
+    let message = format!("{}: {detail}", provider.name());
+    let message = match provider {
+        ResponsesPlan::Chatgpt => explained(status, message),
+        ResponsesPlan::Grok => message,
+    };
     classify(status, message, &refused, request_id)
 }
 
@@ -95,6 +105,7 @@ fn classify(
 
 /// What a 429 said of the refusal.
 struct Refused<'a> {
+    plan: Plan,
     /// The body's `error` object
     error: Option<&'a Value>,
     /// The `Retry-After` header
@@ -132,7 +143,7 @@ fn usage_limit(refused: &Refused<'_>, max_wait: Duration) -> Option<LimitReached
         .or(refused.retry_after);
     let long = wait.is_some_and(|wait| wait > max_wait);
     (reached || long).then(|| LimitReached {
-        plan: Some(Plan::Chatgpt),
+        plan: Some(refused.plan),
         status: 429,
         window: spent.map(|window| window.window.clone()),
         resets_at,
@@ -157,6 +168,7 @@ mod tests {
         windows: &'a [PlanUsage],
     ) -> Refused<'a> {
         Refused {
+            plan: Plan::Chatgpt,
             error: Some(error),
             retry_after: retry_after.map(Duration::from_secs),
             windows,

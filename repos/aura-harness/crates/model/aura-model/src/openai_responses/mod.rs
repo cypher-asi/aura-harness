@@ -1,7 +1,7 @@
-//! OpenAI Responses API client for a ChatGPT plan signed in through Codex.
+//! Responses API client for ChatGPT and Grok plans.
 //!
 //! Used behind [`crate::CredentialedProvider`], which supplies the
-//! ChatGPT access token. Always streams with `store: false`; reasoning
+//! linked plan access token. Always streams with `store: false`; reasoning
 //! state is carried between turns inside thinking-block signatures.
 
 mod convert;
@@ -41,7 +41,49 @@ pub fn chatgpt_api_base() -> String {
         .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
 }
 
-const REASONING_PREFIX: &str = "openai-responses:";
+/// Grok CLI chat proxy base; override with `AURA_GROK_API_URL`.
+pub const DEFAULT_GROK_API_BASE: &str = "https://cli-chat-proxy.grok.com/v1";
+
+/// Grok API base: `AURA_GROK_API_URL`, else [`DEFAULT_GROK_API_BASE`].
+#[must_use]
+pub fn grok_api_base() -> String {
+    std::env::var("AURA_GROK_API_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_GROK_API_BASE.to_string())
+}
+
+// The wire format is shared, but encrypted reasoning belongs to its issuer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ResponsesPlan {
+    #[default]
+    Chatgpt,
+    Grok,
+}
+
+impl ResponsesPlan {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Chatgpt => "ChatGPT",
+            Self::Grok => "Grok",
+        }
+    }
+
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::Chatgpt => "openai-responses:",
+            Self::Grok => "grok-responses:",
+        }
+    }
+
+    const fn plan(self) -> crate::Plan {
+        match self {
+            Self::Chatgpt => crate::Plan::Chatgpt,
+            Self::Grok => crate::Plan::Grok,
+        }
+    }
+}
+
 const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Whether `block` is replayable OpenAI reasoning (and therefore must
@@ -50,26 +92,27 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 pub fn is_openai_reasoning(block: &ContentBlock) -> bool {
     matches!(
         block,
-        ContentBlock::Thinking { signature: Some(sig), .. } if sig.starts_with(REASONING_PREFIX)
+        ContentBlock::Thinking { signature: Some(sig), .. } if sig.starts_with(ResponsesPlan::Chatgpt.prefix()) || sig.starts_with(ResponsesPlan::Grok.prefix())
     )
 }
 
-fn encode_reasoning(items: &[Value]) -> Option<String> {
+fn encode_reasoning(plan: ResponsesPlan, items: &[Value]) -> Option<String> {
     if items.is_empty() {
         return None;
     }
     let json = serde_json::to_string(items).ok()?;
-    Some(format!("{REASONING_PREFIX}{json}"))
+    Some(format!("{}{json}", plan.prefix()))
 }
 
-fn reasoning_items(signature: &str) -> Option<Vec<Value>> {
-    let json = signature.strip_prefix(REASONING_PREFIX)?;
+fn reasoning_items(plan: ResponsesPlan, signature: &str) -> Option<Vec<Value>> {
+    let json = signature.strip_prefix(plan.prefix())?;
     serde_json::from_str(json).ok()
 }
 
 /// Streams `POST {base}/responses`.
 pub struct OpenAiResponsesProvider {
     client: ClientSlot,
+    plan: ResponsesPlan,
     base_url: String,
 }
 
@@ -78,6 +121,14 @@ impl OpenAiResponsesProvider {
     ///
     /// Returns an error if the HTTP client cannot be built.
     pub fn new(base_url: impl Into<String>) -> Result<Self, ReasonerError> {
+        Self::for_plan(base_url, ResponsesPlan::Chatgpt)
+    }
+
+    pub(crate) fn grok() -> Result<Self, ReasonerError> {
+        Self::for_plan(grok_api_base(), ResponsesPlan::Grok)
+    }
+
+    fn for_plan(base_url: impl Into<String>, plan: ResponsesPlan) -> Result<Self, ReasonerError> {
         let client = ClientSlot::new(|| {
             reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(30))
@@ -86,6 +137,7 @@ impl OpenAiResponsesProvider {
         .map_err(|e| ReasonerError::Internal(format!("http client: {}", ErrorChain(&e))))?;
         Ok(Self {
             client,
+            plan,
             base_url: base_url.into().trim_end_matches('/').to_string(),
         })
     }
@@ -105,7 +157,7 @@ impl OpenAiResponsesProvider {
             .as_deref()
             .ok_or_else(|| ReasonerError::Api {
                 status: 401,
-                message: "no ChatGPT credential attached to the request".into(),
+                message: format!("no {} credential attached to the request", self.plan.name()),
             })?;
         let mut builder = self
             .client
@@ -113,7 +165,7 @@ impl OpenAiResponsesProvider {
             .post(format!("{}/responses", self.base_url))
             .bearer_auth(token)
             .header("accept", "text/event-stream")
-            .json(&convert::request_body(request));
+            .json(&convert::request_body(request, self.plan));
         for (name, value) in &request.extra_headers {
             builder = builder.header(name.as_str(), value.as_str());
         }
@@ -124,7 +176,7 @@ impl OpenAiResponsesProvider {
         if response.status().is_success() {
             return Ok(response);
         }
-        Err(errors::http_error(response).await)
+        Err(errors::http_error(response, self.plan).await)
     }
 }
 
@@ -183,7 +235,7 @@ impl SseState {
     }
 }
 
-fn http_meta(response: &reqwest::Response) -> StreamEvent {
+fn http_meta(response: &reqwest::Response, plan: ResponsesPlan) -> StreamEvent {
     let request_id = response
         .headers()
         .get("x-request-id")
@@ -191,42 +243,54 @@ fn http_meta(response: &reqwest::Response) -> StreamEvent {
         .map(str::to_string);
     StreamEvent::HttpMeta {
         request_id,
-        plan_usage: crate::plan_usage::from_headers_now(response.headers()),
+        plan_usage: crate::plan_usage::from_headers_now(response.headers())
+            .into_iter()
+            .filter(|usage| usage.plan == plan.plan())
+            .collect(),
     }
 }
 
-fn sse_stream(response: reqwest::Response, model: &str) -> StreamEventStream {
+fn sse_stream(response: reqwest::Response, model: &str, plan: ResponsesPlan) -> StreamEventStream {
+    let provider = plan.name();
     let mut pending = VecDeque::new();
-    pending.push_back(http_meta(&response));
+    pending.push_back(http_meta(&response, plan));
     let state = SseState {
         body: Box::pin(response.bytes_stream()),
         buffer: Vec::new(),
-        decoder: Decoder::new(model),
+        decoder: Decoder::new(model, plan),
         pending,
         done: false,
     };
-    Box::pin(futures_util::stream::unfold(state, |mut s| async move {
-        loop {
-            if let Some(event) = s.pending.pop_front() {
-                return Some((Ok(event), s));
-            }
-            if s.done {
-                return None;
-            }
-            match tokio::time::timeout(IDLE_TIMEOUT, s.body.next()).await {
-                Ok(Some(Ok(chunk))) => {
-                    s.buffer
-                        .extend(chunk.iter().copied().filter(|&b| b != b'\r'));
-                    s.drain_blocks(false);
+    Box::pin(futures_util::stream::unfold(
+        state,
+        move |mut s| async move {
+            loop {
+                if let Some(event) = s.pending.pop_front() {
+                    return Some((Ok(event), s));
                 }
-                Ok(Some(Err(e))) => {
-                    s.end(&format!("ChatGPT stream: {}", ErrorChain(&e.without_url())));
+                if s.done {
+                    return None;
                 }
-                Ok(None) => s.end("ChatGPT stream ended before the response completed"),
-                Err(_) => s.end("ChatGPT stream idle for too long"),
+                match tokio::time::timeout(IDLE_TIMEOUT, s.body.next()).await {
+                    Ok(Some(Ok(chunk))) => {
+                        s.buffer
+                            .extend(chunk.iter().copied().filter(|&b| b != b'\r'));
+                        s.drain_blocks(false);
+                    }
+                    Ok(Some(Err(e))) => {
+                        s.end(&format!(
+                            "{provider} stream: {}",
+                            ErrorChain(&e.without_url())
+                        ));
+                    }
+                    Ok(None) => s.end(&format!(
+                        "{provider} stream ended before the response completed"
+                    )),
+                    Err(_) => s.end(&format!("{provider} stream idle for too long")),
+                }
             }
-        }
-    }))
+        },
+    ))
 }
 
 #[async_trait]
@@ -257,14 +321,13 @@ impl ModelProvider for OpenAiResponsesProvider {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("json"));
         if !is_json {
-            return Ok(sse_stream(response, request.model.as_str()));
+            return Ok(sse_stream(response, request.model.as_str(), self.plan));
         }
-        let meta = http_meta(&response);
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|e| ReasonerError::Parse(format!("ChatGPT response: {}", ErrorChain(&e))))?;
-        let events = Decoder::new(request.model.as_str()).response_object(&body);
+        let meta = http_meta(&response, self.plan);
+        let body: Value = response.json().await.map_err(|e| {
+            ReasonerError::Parse(format!("{} response: {}", self.plan.name(), ErrorChain(&e)))
+        })?;
+        let events = Decoder::new(request.model.as_str(), self.plan).response_object(&body);
         Ok(Box::pin(futures_util::stream::iter(
             std::iter::once(meta).chain(events).map(Ok),
         )))

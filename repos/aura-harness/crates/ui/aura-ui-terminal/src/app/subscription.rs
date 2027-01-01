@@ -32,6 +32,7 @@ pub(crate) fn label(window: &str) -> String {
         "7d" => "Weekly".into(),
         "7d_opus" => "Weekly · Opus".into(),
         "7d_sonnet" => "Weekly · Sonnet".into(),
+        "period" => "Plan period".into(),
         _ => window.replace('_', " "),
     }
 }
@@ -70,7 +71,7 @@ pub(crate) fn bar(percent: u32, width: usize) -> String {
 impl App {
     pub(crate) fn tracks_usage(plan: &LinkedPlanView) -> bool {
         !plan.id.is_empty()
-            && matches!(plan.provider_id.as_str(), "chatgpt" | "claude")
+            && matches!(plan.provider_id.as_str(), "chatgpt" | "claude" | "grok")
             && plan.status == LinkedPlanStatus::Active
     }
 

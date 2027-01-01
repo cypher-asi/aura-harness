@@ -144,6 +144,7 @@ impl PlanPool {
     ) -> Self {
         let plan = match kind {
             ProviderKind::Chatgpt => Plan::Chatgpt,
+            ProviderKind::Grok => Plan::Grok,
             _ => Plan::Claude,
         };
         let routes_seen = AtomicU64::new(resolver.routes_generation());

@@ -575,6 +575,7 @@ dependencies = [
  "async-trait",
  "aura-auth-chatgpt",
  "aura-auth-claude",
+ "aura-auth-grok",
  "aura-auth-kit",
  "aura-auth-openrouter",
  "aura-auth-zid",
@@ -637,6 +638,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-auth-grok"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aura-auth-kit",
+ "aura-core-auth",
+ "axum",
+ "reqwest",
+ "sad-chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+ "workspace-hack",
+]
+
+[[package]]
 name = "aura-auth-kit"
 version = "0.1.0"
 dependencies = [
@@ -650,6 +669,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "tower-http",
  "tracing",
  "url",
  "uuid",

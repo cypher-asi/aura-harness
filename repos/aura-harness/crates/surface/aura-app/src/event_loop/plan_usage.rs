@@ -1,4 +1,4 @@
-//! Explicit, read-only provider checks. Ordinary updates use the local plan book.
+//! Read-only provider checks populate the shared plan book.
 use super::LoopState;
 use aura_auth::{AuthManager, CredentialResolver, ProviderKind};
 use aura_core_types::{Plan, PlanUsage};
@@ -22,6 +22,45 @@ pub(super) async fn sync(
     }
 }
 
+// Grok reports account usage through billing rather than inference headers.
+// Schedule one check on link and at most one per account every five minutes,
+// including on errors. Manual refresh stays available between checks.
+#[derive(Default)]
+pub(super) struct GrokPoll {
+    last: std::collections::HashMap<String, std::time::Instant>,
+}
+
+impl GrokPoll {
+    fn due(
+        &mut self,
+        ids: impl Iterator<Item = impl AsRef<str>>,
+        now: std::time::Instant,
+    ) -> Vec<String> {
+        let mut previous = std::mem::take(&mut self.last);
+        let mut due = Vec::new();
+        for id in ids {
+            let id = id.as_ref();
+            let last = previous
+                .remove(id)
+                .filter(|t| now.duration_since(*t) < Duration::from_secs(300));
+            if last.is_none() {
+                due.push(id.to_owned());
+            }
+            self.last.insert(id.to_owned(), last.unwrap_or(now));
+        }
+        due
+    }
+
+    pub(super) fn tick(&mut self, state: &LoopState<'_>) {
+        for id in self.due(state.models.grok_plan_ids(), std::time::Instant::now()) {
+            let auth = Arc::clone(&state.auth);
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(Duration::from_secs(20), check(&auth, &id)).await;
+            });
+        }
+    }
+}
+
 pub(super) fn refresh(state: &LoopState<'_>, link_id: String) {
     let auth = Arc::clone(&state.auth);
     let commands = state.commands.clone();
@@ -40,6 +79,7 @@ async fn check(auth: &AuthManager, id: &str) -> Option<()> {
     let url = match link.provider {
         ProviderKind::Chatgpt => "https://chatgpt.com/backend-api/wham/usage",
         ProviderKind::Claude => "https://api.anthropic.com/api/oauth/usage",
+        ProviderKind::Grok => "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
         _ => return None,
     };
     let credential = auth.account_credential(link.provider, id).await.ok()?;
@@ -74,6 +114,10 @@ async fn fetch(url: &str, credential: &aura_core_auth::InferenceCredential) -> O
             && key.eq_ignore_ascii_case("chatgpt-account-id"))
             || (credential.provider == ProviderKind::Claude
                 && key.eq_ignore_ascii_case("anthropic-beta"))
+            || (credential.provider == ProviderKind::Grok
+                && aura_auth::GROK_PROXY_HEADERS
+                    .iter()
+                    .any(|&(name, expected)| key.eq_ignore_ascii_case(name) && value == expected))
         {
             request = request.header(key.as_str(), value.as_str());
         }
@@ -123,11 +167,35 @@ fn parse(provider: ProviderKind, body: &Value, now: u64) -> Vec<PlanUsage> {
                 }
             }
         }
+        ProviderKind::Grok => readings.extend(grok_reading(body)),
         _ => {}
     }
     readings
         .retain(|r| r.used.is_finite() && r.used >= 0.0 && r.resets_at.is_none_or(|end| end > now));
     readings
+}
+
+fn grok_reading(body: &Value) -> Option<PlanUsage> {
+    let config = body.get("config").unwrap_or(body);
+    let percent = config["creditUsagePercent"]
+        .as_f64()
+        .or_else(|| config["credit_usage_percent"].as_f64())
+        .filter(|p| (0.0..=100.0).contains(p))?;
+    let reset = config["currentPeriod"]["end"]
+        .as_str()
+        .or_else(|| config["current_period"]["end"].as_str())
+        .or_else(|| config["billingPeriodEnd"].as_str())
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .and_then(|d| u64::try_from(d.timestamp()).ok());
+    let period = config["currentPeriod"]["type"]
+        .as_str()
+        .or_else(|| config["current_period"]["type"].as_str());
+    let name = match period {
+        Some("USAGE_PERIOD_TYPE_WEEKLY") => "7d",
+        Some("USAGE_PERIOD_TYPE_DAILY") => "1d",
+        _ => "period",
+    };
+    Some(reading(Plan::Grok, name, percent, reset))
 }
 
 fn reading(plan: Plan, window: &str, percent: f64, resets_at: Option<u64>) -> PlanUsage {
@@ -144,6 +212,40 @@ fn reading(plan: Plan, window: &str, percent: f64, resets_at: Option<u64>) -> Pl
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn grok_refresh_is_throttled_per_account_and_forgets_unlinked_accounts() {
+        let now = std::time::Instant::now();
+        let mut poll = GrokPoll::default();
+        assert_eq!(poll.due(["a"].into_iter(), now), ["a"]);
+        assert_eq!(poll.due(["a", "b"].into_iter(), now), ["b"]);
+        assert!(poll
+            .due(["a"].into_iter(), now + Duration::from_secs(299))
+            .is_empty());
+        assert_eq!(
+            poll.due(["a", "b"].into_iter(), now + Duration::from_secs(300)),
+            ["a", "b"]
+        );
+        assert!(poll.due(std::iter::empty::<&str>(), now).is_empty());
+        assert_eq!(poll.due(["a"].into_iter(), now), ["a"]);
+    }
+
+    #[test]
+    fn grok_usage_reads_the_period_and_rejects_stale_or_invalid_readings() {
+        let parse_grok = |body: Value| parse(ProviderKind::Grok, &body, 100);
+        let body = json!({"config":{"creditUsagePercent":65.0,
+            "currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"1970-01-01T00:05:00Z"}}});
+        assert_eq!(
+            parse_grok(body),
+            [reading(Plan::Grok, "7d", 65.0, Some(300))]
+        );
+        assert!(parse_grok(json!({"config":{}})).is_empty());
+        assert!(parse_grok(json!({"creditUsagePercent":101})).is_empty());
+        assert!(parse_grok(
+            json!({"creditUsagePercent":2,"billingPeriodEnd":"1970-01-01T00:00:10Z"})
+        )
+        .is_empty());
+    }
 
     #[tokio::test]
     async fn refresh_uses_a_get_for_one_account_and_does_not_follow_redirects() {

@@ -7,6 +7,7 @@ fn backend_follows_prefix() {
     assert_eq!(backend_for("qwen3:4b"), ModelBackend::Router);
     assert_eq!(backend_for("claude/claude-opus-4-7"), ModelBackend::Claude);
     assert_eq!(backend_for("chatgpt/gpt-5.4"), ModelBackend::Chatgpt);
+    assert_eq!(backend_for("grok/grok-4.7"), ModelBackend::Grok);
     assert_eq!(
         ModelBackend::Router.required_provider(),
         Some(ProviderKind::Zid)
@@ -91,8 +92,25 @@ fn source_label_names_who_pays() {
         (ModelBackend::Router, "aura-gateway"),
         (ModelBackend::Claude, "Claude plan"),
         (ModelBackend::Chatgpt, "ChatGPT plan"),
+        (ModelBackend::Grok, "Grok plan"),
         (ModelBackend::OpenRouter, "OpenRouter"),
     ] {
         assert_eq!(backend.source_label(), source);
     }
+}
+
+#[test]
+fn grok_tier_preserves_existing_routes() {
+    assert_eq!(infer_tier("openrouter/x-ai/grok-4.7"), ModelTier::Standard);
+    assert_eq!(infer_tier("grok/grok-4.7"), ModelTier::Frontier);
+}
+
+#[test]
+fn grok_direct_model_routing() {
+    assert_eq!(backend_for("grok/grok-4.7"), ModelBackend::Grok);
+    assert_eq!(upstream_model_name("grok/grok-4.7"), "grok-4.7");
+    assert_eq!(
+        backend_for("openrouter/x-ai/grok-4.7"),
+        ModelBackend::OpenRouter
+    );
 }

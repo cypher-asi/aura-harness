@@ -42,6 +42,19 @@ impl LoopbackListener {
         redirect: LoopbackRedirect,
         expected_state: String,
     ) -> Result<Self, AuthError> {
+        Self::bind_with_origin(redirect, expected_state, None).await
+    }
+
+    /// Allow a provider's browser page to read its own loopback acknowledgement.
+    /// State validation still applies to every callback.
+    ///
+    /// # Errors
+    /// Fails if the local callback port cannot be bound.
+    pub async fn bind_with_origin(
+        redirect: LoopbackRedirect,
+        expected_state: String,
+        origin: Option<&'static str>,
+    ) -> Result<Self, AuthError> {
         let listener = open_socket(redirect.ports).await?;
         let port = listener
             .local_addr()
@@ -56,6 +69,16 @@ impl LoopbackListener {
         let app = Router::new()
             .route(redirect.path, get(receive))
             .with_state(shared);
+        let app = if let Some(origin) = origin {
+            app.layer(
+                tower_http::cors::CorsLayer::new()
+                    .allow_origin(http::HeaderValue::from_static(origin))
+                    .allow_methods([http::Method::GET])
+                    .allow_private_network(true),
+            )
+        } else {
+            app
+        };
         // Browsers may resolve `localhost` to `::1`; serve it too when free.
         let v6 = if redirect.host == "localhost" {
             tokio::net::TcpListener::bind(("::1", port)).await.ok()
@@ -187,6 +210,58 @@ mod tests {
         );
         let params = listener.wait(Duration::from_secs(5)).await.unwrap();
         assert_eq!(params.code.as_deref(), Some("abc"));
+    }
+
+    #[tokio::test]
+    async fn grok_can_read_its_callback_and_preflight_without_consuming_state() {
+        const ORIGIN: &str = "https://accounts.x.ai";
+        let listener = LoopbackListener::bind_with_origin(REDIRECT, "state".into(), Some(ORIGIN))
+            .await
+            .unwrap();
+        let url = listener.redirect_uri();
+        let client = reqwest::Client::new();
+        let preflight = client
+            .request(reqwest::Method::OPTIONS, url)
+            .header("origin", ORIGIN)
+            .header("access-control-request-method", "GET")
+            .header("access-control-request-private-network", "true")
+            .send()
+            .await
+            .unwrap();
+        assert!(preflight.status().is_success());
+        assert_eq!(preflight.headers()["access-control-allow-origin"], ORIGIN);
+        assert_eq!(
+            preflight.headers()["access-control-allow-private-network"],
+            "true"
+        );
+        let bad = client
+            .get(format!("{url}?state=other&code=demo"))
+            .header("origin", "https://other.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bad.status(), 400);
+        assert_ne!(
+            bad.headers()["access-control-allow-origin"],
+            "https://other.example"
+        );
+        let ack = client
+            .get(format!("{url}?state=state&code=demo"))
+            .header("origin", ORIGIN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ack.status(), 200);
+        assert_eq!(ack.headers()["access-control-allow-origin"], ORIGIN);
+        assert_eq!(
+            listener
+                .wait(Duration::from_secs(1))
+                .await
+                .unwrap()
+                .code
+                .as_deref(),
+            Some("demo")
+        );
     }
 
     #[tokio::test]

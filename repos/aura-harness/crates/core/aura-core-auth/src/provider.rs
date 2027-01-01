@@ -27,11 +27,14 @@ pub enum ProviderKind {
     /// OpenRouter account (user-owned API key, billed to its credits).
     #[serde(rename = "openrouter")]
     OpenRouter,
+    /// Personal SuperGrok or X Premium plan.
+    Grok,
 }
 
 impl ProviderKind {
     /// Every subscription provider, in display order.
-    pub const SUBSCRIPTIONS: [Self; 3] = [Self::Chatgpt, Self::Claude, Self::OpenRouter];
+    pub const SUBSCRIPTIONS: [Self; 4] =
+        [Self::Chatgpt, Self::Claude, Self::Grok, Self::OpenRouter];
 
     /// Stable lowercase id used on the CLI and on disk.
     #[must_use]
@@ -42,6 +45,7 @@ impl ProviderKind {
             Self::Chatgpt => "chatgpt",
             Self::Claude => "claude",
             Self::OpenRouter => "openrouter",
+            Self::Grok => "grok",
         }
     }
 
@@ -54,13 +58,17 @@ impl ProviderKind {
             Self::Chatgpt => "ChatGPT",
             Self::Claude => "Claude",
             Self::OpenRouter => "OpenRouter",
+            Self::Grok => "Grok",
         }
     }
 
     /// Whether this provider supplies inference credentials linked to an identity.
     #[must_use]
     pub const fn is_subscription(self) -> bool {
-        matches!(self, Self::Chatgpt | Self::Claude | Self::OpenRouter)
+        matches!(
+            self,
+            Self::Chatgpt | Self::Claude | Self::Grok | Self::OpenRouter
+        )
     }
 
     /// Whether one identity may link several accounts of this provider,
@@ -69,7 +77,7 @@ impl ProviderKind {
     /// so a new link replaces the old one.
     #[must_use]
     pub const fn allows_several(self) -> bool {
-        matches!(self, Self::Chatgpt | Self::Claude)
+        matches!(self, Self::Chatgpt | Self::Claude | Self::Grok)
     }
 }
 
@@ -81,7 +89,7 @@ impl fmt::Display for ProviderKind {
 
 /// Returned when parsing an unrecognised provider id.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("unknown auth provider `{0}` (expected local, zid, chatgpt, claude or openrouter)")]
+#[error("unknown auth provider `{0}` (expected local, zid, chatgpt, claude, grok or openrouter)")]
 pub struct UnknownProvider(pub String);
 
 impl FromStr for ProviderKind {
@@ -94,6 +102,7 @@ impl FromStr for ProviderKind {
             "chatgpt" | "openai" => Ok(Self::Chatgpt),
             "claude" | "anthropic" => Ok(Self::Claude),
             "openrouter" | "open-router" | "or" => Ok(Self::OpenRouter),
+            "grok" | "xai" | "x-ai" => Ok(Self::Grok),
             other => Err(UnknownProvider(other.to_string())),
         }
     }
@@ -170,6 +179,7 @@ mod tests {
             ProviderKind::Chatgpt,
             ProviderKind::Claude,
             ProviderKind::OpenRouter,
+            ProviderKind::Grok,
         ] {
             assert_eq!(kind.id().parse::<ProviderKind>().unwrap(), kind);
             assert_eq!(

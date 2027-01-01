@@ -19,6 +19,7 @@ fn live_plan_models_replace_the_built_in_list() {
     assert_eq!(claude, ["claude/claude-opus-5-5"]);
     assert!(options.iter().any(|o| o.backend == ModelBackend::Router));
     assert!(options.iter().any(|o| o.backend == ModelBackend::Chatgpt));
+    assert!(options.iter().any(|o| o.backend == ModelBackend::Grok));
 }
 
 #[test]
@@ -38,6 +39,7 @@ fn catalog_offers_both_routes_for_claude() {
         .iter()
         .any(|o| o.id == "claude/claude-opus-4-7" && o.backend == ModelBackend::Claude));
     assert!(options.iter().any(|o| o.backend == ModelBackend::Chatgpt));
+    assert!(options.iter().any(|o| o.backend == ModelBackend::Grok));
 }
 
 #[test]

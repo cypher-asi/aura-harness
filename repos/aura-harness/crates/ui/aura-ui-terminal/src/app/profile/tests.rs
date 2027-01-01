@@ -108,6 +108,36 @@ fn usage_is_scoped_to_the_selected_link_and_refresh_does_not_drop_readings() {
 }
 
 #[test]
+fn grok_usage_ring_tracks_the_selected_account_and_refreshes_it() {
+    use crate::events::{PlanUsageView, UsageWindowView};
+    let (mut app, mut rx) = app_with_agents();
+    let grok = LinkedPlanView {
+        provider_id: "grok".into(),
+        provider: "Grok".into(),
+        tier: Some("SuperGrok".into()),
+        ..claude("grok@example.com", "demo")
+    };
+    app.process_command(session(vec![
+        claude("other@example.com", "test"),
+        grok.clone(),
+    ]));
+    app.process_command(UiCommand::SetPlanUsage(vec![PlanUsageView {
+        link_id: grok.id.clone(),
+        selected: true,
+        seen_at: 1,
+        windows: vec![UsageWindowView {
+            window: "7d".into(),
+            percent: 65,
+            applies: true,
+            resets_at: None,
+        }],
+    }]));
+    assert_eq!(app.plan_percent(), Some(65));
+    app.run_row_action(RowAction::RefreshPlan(1), Step::Next);
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::RefreshPlanUsage(id)) if id == grok.id));
+}
+
+#[test]
 fn a_linked_plan_shows_its_details_with_the_token_masked() {
     let (mut app, _rx) = app_with_agents();
     app.process_command(session(vec![claude("ada@x.com", "abcd")]));
@@ -195,6 +225,29 @@ fn removal_confirms_only_the_selected_link_and_cancels_on_account_changes() {
 }
 
 #[test]
+fn grok_stays_in_plans_and_clears_the_code_on_navigation() {
+    let (mut app, mut rx) = app_with_agents();
+    app.handle_paste("draft before linking");
+    app.switch_shell_app(ShellApp::Profile);
+    app.pick_shell_area(1);
+    app.run_row_action(RowAction::LinkPlan("grok"), Step::Next);
+    assert!(app.on_plans_page());
+    assert!(
+        matches!(rx.try_recv(), Ok(UiEvent::LinkSubscription { provider, paste:false }) if provider=="grok")
+    );
+    app.process_command(UiCommand::PromptLinkCode {
+        provider: "Grok".into(),
+    });
+    app.handle_paste("one-time-code");
+    assert!(!screen(&mut app).contains("one-time-code"));
+    app.pick_shell_area(0);
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::LinkCode(code)) if code.is_empty()));
+    app.pick_shell_area(1);
+    assert!(!app.pending.grok.active());
+    assert_eq!(app.input(), "draft before linking");
+}
+
+#[test]
 fn a_second_plan_is_linked_from_profile_and_shows_at_once() {
     let (mut app, mut rx) = app_with_agents();
     app.process_command(session(vec![claude("ada@x.com", "abcd")]));
@@ -253,7 +306,7 @@ fn with_no_plans_profile_says_so_and_offers_every_link() {
     let rows = plans_page(&app);
     assert_eq!(value_under(&rows, "Linked plans", "None"), "link one below");
     let links: Vec<_> = rows.iter().filter_map(PageRow::action).collect();
-    for id in ["claude", "chatgpt", "openrouter"] {
+    for id in ["claude", "chatgpt", "grok", "openrouter"] {
         assert!(links.contains(&RowAction::LinkPlan(id)), "{id}");
     }
 }

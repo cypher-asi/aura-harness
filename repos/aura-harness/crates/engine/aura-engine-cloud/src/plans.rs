@@ -1,9 +1,9 @@
-//! Plan tokens for cloud machines: each user's Claude, ChatGPT and
+//! Plan tokens for cloud machines: each user's Claude, ChatGPT, Grok and
 //! OpenRouter tokens as boxd host-bound secrets.
 //!
 //! Every owner (user) who places agents gets unattached boxd secrets, one
 //! per plan account ([`names::plan_slot_secret`]: up to
-//! [`names::MAX_PLAN_ACCOUNTS`] Claude and ChatGPT accounts, one
+//! [`names::MAX_PLAN_ACCOUNTS`] Claude, Grok and ChatGPT accounts, one
 //! OpenRouter key), each bound to its provider's API host. A machine
 //! lists only its owner's names, so it holds only `bxds_` placeholders
 //! for that owner's tokens, and boxd's egress proxy puts the real token
@@ -58,6 +58,7 @@ pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
     match kind {
         ProviderKind::Claude => Some("api.anthropic.com"),
         ProviderKind::Chatgpt => Some("chatgpt.com"),
+        ProviderKind::Grok => Some("cli-chat-proxy.grok.com"),
         ProviderKind::OpenRouter => Some("openrouter.ai"),
         ProviderKind::Local | ProviderKind::Zid => None,
     }

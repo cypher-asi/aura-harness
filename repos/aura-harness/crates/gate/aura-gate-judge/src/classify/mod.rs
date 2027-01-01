@@ -64,7 +64,7 @@ pub fn classifier(candidates: &[Candidate]) -> Option<&Candidate> {
         // `min_by_key` keeps the first of equals: the cheapest of a rank.
         .min_by_key(|c| match c.backend {
             ModelBackend::Local => 0,
-            ModelBackend::Claude | ModelBackend::Chatgpt => 1,
+            ModelBackend::Claude | ModelBackend::Chatgpt | ModelBackend::Grok => 1,
             ModelBackend::Router | ModelBackend::OpenRouter => 2,
         })
 }

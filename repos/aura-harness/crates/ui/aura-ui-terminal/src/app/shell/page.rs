@@ -42,6 +42,10 @@ pub(crate) enum RowAction {
     /// Link a plan of the provider named by its `/login` id, as `/login
     /// <provider>` does, on Home
     LinkPlan(&'static str),
+    /// Grok's masked sign-in field and its actions on the Plans page.
+    GrokCode,
+    SubmitGrok,
+    CancelGrok,
     /// Ask before removing one linked account, or cancel the request.
     RemovePlan(usize),
     /// Confirm the account by stable link id before dispatch.
@@ -191,6 +195,9 @@ impl App {
     pub(crate) fn run_row_action(&mut self, action: RowAction, step: Step) {
         let pending = self.account.pending_unlink.take();
         match action {
+            RowAction::GrokCode => {}
+            RowAction::SubmitGrok => self.send_grok_code(false),
+            RowAction::CancelGrok => self.send_grok_code(true),
             RowAction::RemovePlan(at) if step == Step::Next => {
                 if let Some(plan) = self.account.linked.get(at) {
                     if pending.as_ref() != Some(&plan.id) {
@@ -201,6 +208,9 @@ impl App {
             RowAction::ConfirmRemovePlan(at) if step == Step::Next => {
                 if let Some(plan) = self.account.linked.get(at) {
                     if pending.as_ref() == Some(&plan.id) && !plan.id.is_empty() {
+                        if plan.provider_id == "grok" {
+                            self.pending.grok = Default::default();
+                        }
                         self.send_command_event(crate::events::UiEvent::Unlink(format!(
                             "{} {}",
                             plan.provider_id, plan.id
@@ -240,6 +250,9 @@ impl App {
 
     /// Pick area `area` of the app in front, its page from the top.
     pub(crate) fn pick_shell_area(&mut self, area: usize) {
+        if self.on_plans_page() && area != 1 {
+            self.leave_grok_sign_in();
+        }
         self.account.pending_unlink = None;
         let count = self.shell_area_names().len();
         if let Some(screen) = self.shell_screen_mut() {

@@ -2,7 +2,9 @@
 
 use std::future::Future;
 
-use aura_model::plan_models::{fetch_chatgpt_models, fetch_claude_models, fetch_openrouter_models};
+use aura_model::plan_models::{
+    fetch_chatgpt_models, fetch_claude_models, fetch_grok_models, fetch_openrouter_models,
+};
 
 use super::*;
 
@@ -15,12 +17,13 @@ impl ModelSelection {
     /// plan's list.
     pub async fn refresh_plans(&mut self, resolver: &dyn CredentialResolver) -> Option<String> {
         let linked = |provider| self.auth.can_use(provider);
-        let (claude_listed, chatgpt_listed, openrouter_listed) = tokio::join!(
+        let (claude_listed, chatgpt_listed, grok_listed, openrouter_listed) = tokio::join!(
             listed_if(linked(ProviderKind::Claude), fetch_claude_models(resolver)),
             listed_if(
                 linked(ProviderKind::Chatgpt),
                 fetch_chatgpt_models(resolver)
             ),
+            listed_if(linked(ProviderKind::Grok), fetch_grok_models(resolver)),
             listed_if(
                 linked(ProviderKind::OpenRouter),
                 fetch_openrouter_models(resolver)
@@ -40,6 +43,13 @@ impl ModelSelection {
                 None
             }
         };
+        let grok_note = match grok_listed {
+            Some(listed) => self.grok_listed(listed),
+            None => {
+                self.set_backend_models(ModelBackend::Grok, Vec::new());
+                None
+            }
+        };
         let openrouter_note = match openrouter_listed {
             Some(listed) => self.openrouter_listed(listed),
             None => {
@@ -47,7 +57,7 @@ impl ModelSelection {
                 None
             }
         };
-        let notes: Vec<String> = [claude_note, chatgpt_note, openrouter_note]
+        let notes: Vec<String> = [claude_note, chatgpt_note, grok_note, openrouter_note]
             .into_iter()
             .flatten()
             .collect();
@@ -94,6 +104,28 @@ impl ModelSelection {
                 Some(format!(
                     "Couldn't load your Claude plan's model list ({problem}); {shown}. Any \
                      model works with /model claude/<model-id>."
+                ))
+            }
+        }
+    }
+
+    /// Take in the Grok plan's model list as `listed` just now, or why it
+    /// could not be.
+    pub(super) fn grok_listed(
+        &mut self,
+        listed: Result<Vec<ModelOption>, String>,
+    ) -> Option<String> {
+        match listed {
+            Ok(models) => {
+                self.set_backend_models(ModelBackend::Grok, models);
+                None
+            }
+            Err(problem) => {
+                warn!(error = %problem, "Failed to list Grok plan models");
+                self.set_backend_models(ModelBackend::Grok, Vec::new());
+                Some(format!(
+                    "Couldn't load your Grok plan's model list ({problem}); showing the built-in \
+                     list. Any model works with /model grok/<model-id>."
                 ))
             }
         }

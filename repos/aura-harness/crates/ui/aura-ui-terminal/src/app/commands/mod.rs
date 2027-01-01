@@ -46,6 +46,10 @@ impl App {
     }
 
     fn cmd_prompt_link_code(&mut self, provider: &str) {
+        if provider.eq_ignore_ascii_case("grok") {
+            self.begin_grok_sign_in();
+            return;
+        }
         self.chat_state = AppState::LinkCode;
         self.input.text.clear();
         self.input.cursor_pos = 0;
@@ -192,6 +196,7 @@ impl App {
                 self.cmd_set_models(options, current, route, user, plans, thinking);
             }
             UiCommand::PromptLinkCode { provider } => self.cmd_prompt_link_code(&provider),
+            UiCommand::GrokLinkResult(result) => self.finish_grok_sign_in(result),
             UiCommand::EndLink => self.cmd_end_link(),
             _ => {}
         }

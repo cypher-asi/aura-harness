@@ -437,9 +437,9 @@ pub enum UiCommand {
         /// Provider label shown in the prompt
         provider: String,
     },
-
-    /// A plan link attempt finished (successfully or not); drop any model
-    /// pick that was waiting on it
+    /// Finish Grok's private Plans prompt without sending a message to chat.
+    GrokLinkResult(Result<(), String>),
+    /// Drop a pending model pick after linking.
     EndLink,
 
     /// The active agent's current plan, `None` when it has none

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-use super::encode_reasoning;
+use super::{encode_reasoning, ResponsesPlan};
 use crate::{StopReason, StreamContentType, StreamEvent};
 
 /// Index used for the synthetic thinking block; real blocks use the
@@ -17,6 +17,7 @@ const REASONING_INDEX: u32 = u32::MAX;
 
 #[derive(Debug, Default)]
 pub(super) struct Decoder {
+    plan: ResponsesPlan,
     model: String,
     started: bool,
     open: HashSet<u32>,
@@ -28,8 +29,9 @@ pub(super) struct Decoder {
 }
 
 impl Decoder {
-    pub(super) fn new(model: &str) -> Self {
+    pub(super) fn new(model: &str, plan: ResponsesPlan) -> Self {
         Self {
+            plan,
             model: model.to_string(),
             ..Self::default()
         }
@@ -255,7 +257,7 @@ impl Decoder {
 
     /// Emit the collected reasoning items as one thinking block.
     fn push_reasoning_block(&self, out: &mut Vec<StreamEvent>) {
-        if let Some(signature) = encode_reasoning(&self.reasoning) {
+        if let Some(signature) = encode_reasoning(self.plan, &self.reasoning) {
             out.push(StreamEvent::ContentBlockStart {
                 index: REASONING_INDEX,
                 content_type: StreamContentType::Thinking,

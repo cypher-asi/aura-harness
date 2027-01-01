@@ -136,7 +136,7 @@ impl ModelSelection {
             None if may_be_alias(typed) => {
                 return Err(format!(
                     "No model matches \"{typed}\". Pick one in /model, or give its full id \
-                     (aura-…, claude/…, chatgpt/…, openrouter/…, local/…)."
+                     (aura-…, claude/…, chatgpt/…, grok/…, openrouter/…, local/…)."
                 ))
             }
             None => typed.to_string(),

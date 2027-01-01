@@ -447,6 +447,7 @@ fn group_heading(backend: ModelBackend, id: &str) -> String {
         ModelBackend::Router => "Cloud (aura-gateway)".to_string(),
         ModelBackend::Claude => "Claude plan (direct)".to_string(),
         ModelBackend::Chatgpt => "ChatGPT plan (direct)".to_string(),
+        ModelBackend::Grok => "Grok plan (direct)".to_string(),
         ModelBackend::OpenRouter => {
             let vendor = id
                 .strip_prefix(OPENROUTER_PREFIX)

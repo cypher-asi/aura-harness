@@ -247,7 +247,10 @@ impl Rank {
         Self {
             available: candidate.available,
             on_linked_plan: candidate.available
-                && matches!(backend, ModelBackend::Claude | ModelBackend::Chatgpt),
+                && matches!(
+                    backend,
+                    ModelBackend::Claude | ModelBackend::Chatgpt | ModelBackend::Grok
+                ),
             is_release: is_release(candidate.id),
             line_tier,
             version: version(&key),
@@ -268,6 +271,7 @@ const fn route_preference(backend: ModelBackend, available: bool) -> u8 {
         (ModelBackend::Router, false) => 5,
         (ModelBackend::Claude, _) => 4,
         (ModelBackend::Chatgpt, _) => 3,
+        (ModelBackend::Grok, _) => 3,
         (ModelBackend::Router, true) => 2,
         (ModelBackend::OpenRouter, _) => 1,
         (ModelBackend::Local, _) => 0,

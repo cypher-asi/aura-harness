@@ -4,6 +4,14 @@ use aura_model::plan_pool::{limits_model, AccountStatus};
 use aura_ui::events::{PlanUsageView, UsageWindowView};
 
 impl ModelSelection {
+    pub(crate) fn grok_plan_ids(&self) -> impl Iterator<Item = &str> {
+        self.auth
+            .accounts
+            .iter()
+            .filter(|a| a.provider == ProviderKind::Grok)
+            .map(|a| a.id.as_str())
+    }
+
     /// Read the same book and conversation affinity as the model pool.
     pub(crate) fn usage_views(&self, agent: &str) -> Vec<PlanUsageView> {
         let Some(book) = &self.plan_book else {
@@ -32,7 +40,12 @@ impl ModelSelection {
         self.auth
             .accounts
             .iter()
-            .filter(|a| matches!(a.provider, ProviderKind::Claude | ProviderKind::Chatgpt))
+            .filter(|a| {
+                matches!(
+                    a.provider,
+                    ProviderKind::Claude | ProviderKind::Chatgpt | ProviderKind::Grok
+                )
+            })
             .map(|a| {
                 let status = book.status(&a.id).unwrap_or_default();
                 PlanUsageView {
