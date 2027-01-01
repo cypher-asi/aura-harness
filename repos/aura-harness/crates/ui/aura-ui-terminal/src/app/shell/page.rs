@@ -48,6 +48,8 @@ pub(crate) enum RowAction {
     ConfirmRemovePlan(usize),
     /// Bring Settings › Models to the front
     OpenModelSettings,
+    /// Check the linked account at this index.
+    RefreshPlan(usize),
     /// Day or night mode
     Night,
     /// How the panels' tabs are drawn
@@ -213,6 +215,13 @@ impl App {
             | RowAction::LinkPlan(_)
             | RowAction::OpenModelSettings => {
                 self.run_account_action(action);
+            }
+            RowAction::RefreshPlan(at) => {
+                if step == Step::Next {
+                    if let Some(plan) = self.account.linked.get(at) {
+                        self.refresh_usage(plan.id.clone());
+                    }
+                }
             }
             _ => self.run_setting(action, step),
         }

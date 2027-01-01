@@ -116,6 +116,9 @@ impl App {
             .enumerate()
             .flat_map(|(at, plan)| {
                 let mut rows = plan_rows(plan, &heading_of(plans, plan, at));
+                if Self::tracks_usage(plan) {
+                    rows.extend(self.usage_rows(plan, at));
+                }
                 if !plan.id.is_empty() && linkable(&plan.provider_id).is_some() {
                     if self.account.pending_unlink.as_ref() == Some(&plan.id) {
                         // A second click in the same place cancels, never deletes.

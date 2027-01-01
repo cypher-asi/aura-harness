@@ -160,6 +160,48 @@ fn a_refused_model_is_dropped_until_sign_ins_change() {
 }
 
 #[test]
+fn usage_follows_the_selected_accounts_and_model_windows() {
+    let account = |id: &str| aura_auth::PlanAccount {
+        id: id.into(),
+        provider: ProviderKind::Claude,
+        label: format!("{id}@example.com"),
+        plan: None,
+    };
+    let auth = AuthSummary {
+        accounts: vec![account("a"), account("b")],
+        ..signed_in(None, &[ProviderKind::Claude])
+    };
+    let book = Arc::new(PlanBook::in_memory());
+    let (selection, _) = selection_on(auth, "claude/claude-sonnet-4-6");
+    let selection = selection.with_plan_book(Arc::clone(&book));
+    let now = aura_core_types::time::now_ms() / 1000;
+    let usage = |name: &str, used, end| aura_core_types::PlanUsage {
+        plan: aura_core_types::Plan::Claude,
+        account: None,
+        window: name.into(),
+        used,
+        resets_at: Some(end),
+    };
+    book.observe(
+        "b",
+        &[
+            usage("5h", 0.54, now + 600),
+            usage("7d_opus", 0.88, now + 900),
+            usage("7d", 0.99, now - 1),
+        ],
+        now,
+    );
+    book.served("b", "claude-sonnet-4-6", Some("chat"), now);
+    let views = selection.usage_views("chat");
+    assert_eq!(views.len(), 2);
+    assert!(!views[0].selected);
+    assert!(views[1].selected);
+    assert_eq!(views[1].windows.len(), 2);
+    assert_eq!(views[1].windows[0].percent, 54);
+    assert!(!views[1].windows[1].applies);
+}
+
+#[test]
 fn a_plan_whose_accounts_are_all_at_a_limit_is_passed_over() {
     let account = |id: &str| aura_auth::PlanAccount {
         id: id.to_string(),

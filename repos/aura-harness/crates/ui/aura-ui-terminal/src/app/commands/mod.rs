@@ -167,6 +167,8 @@ impl App {
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
             UiCommand::SetPhoneLink(on) => self.account.phone_link = Some(on),
+            UiCommand::SetPlanUsage(usage) => self.account.usage = usage,
+            UiCommand::PlanUsageChecked { link_id, ok } => self.checked_plan(&link_id, ok),
             UiCommand::PowerProgress(progress) => self.power_progress(progress),
             UiCommand::SetModels {
                 options,
@@ -182,6 +184,9 @@ impl App {
                 self.account.zid = account;
                 if self.account.linked != linked {
                     self.account.pending_unlink = None;
+                    self.account
+                        .checks
+                        .retain(|id, _| linked.iter().any(|link| link.id == *id));
                 }
                 self.account.linked = linked;
                 self.cmd_set_models(options, current, route, user, plans, thinking);

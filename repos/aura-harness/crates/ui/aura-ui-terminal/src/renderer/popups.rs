@@ -34,7 +34,10 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     let mut areas = Vec::new();
     let home = !app.page_in_chat_column();
     let card = home
-        .then(|| context_popup::render(frame, chat, app, theme))
+        .then(|| {
+            context_popup::render(frame, chat, app, theme)
+                .or_else(|| super::plan_popup::render(frame, chat, app, theme))
+        })
         .flatten();
     app.set_context_card(card);
     areas.extend(card.map(|(area, _)| area));

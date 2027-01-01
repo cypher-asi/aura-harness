@@ -56,6 +56,58 @@ fn value_under(rows: &[PageRow], heading: &str, label: &str) -> String {
 }
 
 #[test]
+fn usage_is_scoped_to_the_selected_link_and_refresh_does_not_drop_readings() {
+    use crate::events::{PlanUsageView, UsageWindowView};
+    let (mut app, mut rx) = app_with_agents();
+    let a = claude("first@example.com", "demo");
+    let b = claude("second@example.com", "test");
+    app.process_command(session(vec![a.clone(), b.clone()]));
+    let now = super::super::subscription::now();
+    let window = |name: &str, percent, applies, resets_at| UsageWindowView {
+        window: name.into(),
+        percent,
+        applies,
+        resets_at,
+    };
+    app.process_command(UiCommand::SetPlanUsage(vec![
+        PlanUsageView {
+            link_id: a.id,
+            selected: false,
+            seen_at: 1,
+            windows: vec![window("7d", 80, true, None)],
+        },
+        PlanUsageView {
+            link_id: b.id.clone(),
+            selected: true,
+            seen_at: 2,
+            windows: vec![
+                window("7d", 90, true, Some(now + 120)),
+                window("5h", 32, true, Some(now + 3600)),
+                window("1h_opus", 93, false, None),
+                window("30m", 99, true, Some(1)),
+            ],
+        },
+    ]));
+    assert_eq!(app.plan_percent(), Some(32));
+    assert!(!plans_page(&app).iter().any(|r| r.value.contains("99%")));
+    for _ in 0..2 {
+        app.run_row_action(RowAction::RefreshPlan(1), Step::Next);
+    }
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::RefreshPlanUsage(id)) if id==b.id));
+    assert!(rx.try_recv().is_err());
+    app.process_command(UiCommand::PlanUsageChecked {
+        link_id: b.id,
+        ok: false,
+    });
+    assert_eq!(app.plan_percent(), Some(32));
+    assert!(plans_page(&app)
+        .iter()
+        .any(|r| r.value.contains("Check failed")));
+    app.process_command(session(vec![]));
+    assert_eq!(app.plan_percent(), None);
+}
+
+#[test]
 fn a_linked_plan_shows_its_details_with_the_token_masked() {
     let (mut app, _rx) = app_with_agents();
     app.process_command(session(vec![claude("ada@x.com", "abcd")]));

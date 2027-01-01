@@ -12,6 +12,27 @@ pub struct ZidAccountView {
     pub signed_in_at_ms: i64,
 }
 
+/// Latest provider quota readings, keyed by the local link, without credentials.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PlanUsageView {
+    pub link_id: String,
+    /// Account the plan pool selects for the current conversation and model.
+    pub selected: bool,
+    /// Last account observation in Unix seconds.
+    pub seen_at: u64,
+    pub windows: Vec<UsageWindowView>,
+}
+
+/// One subscription window. Overages may exceed 100%.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UsageWindowView {
+    pub window: String,
+    pub percent: u32,
+    pub resets_at: Option<u64>,
+    /// Whether this window limits the current model.
+    pub applies: bool,
+}
+
 /// One linked subscription plan, as Profile lists it. It never holds a
 /// token: only the token's last characters, which are kept for this.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

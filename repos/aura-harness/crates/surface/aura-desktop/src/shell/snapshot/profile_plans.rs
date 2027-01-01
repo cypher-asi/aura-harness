@@ -55,7 +55,7 @@ fn remove_one_plan_in_the_window() {
     h.shell.key_pressed(&Press::of(NamedKey::Enter), h.now);
     snapshot("plans", &mut h);
     assert_eq!(h.shell.text().matches("Remove credential").count(), 2);
-    for key in [NamedKey::Enter, NamedKey::ArrowDown] {
+    for key in [NamedKey::ArrowDown, NamedKey::Enter, NamedKey::ArrowDown] {
         h.shell.key_pressed(&Press::of(key), h.now);
     }
     snapshot("plans_confirm", &mut h);
